@@ -91,6 +91,8 @@ pytest = "*"
 ruff = "*"
 tomlkit = "*"
 hatchling = "*"
+git-cliff = "2.*"
+pre-commit = "*"
 
 [feature.dev.pypi-dependencies]
 statsforge = { path = "packages/cli", editable = true }
@@ -147,5 +149,7 @@ dev = { cmd = "statsforge dev", description = "Run everything on this computer" 
 stop = { cmd = "statsforge stop", description = "Stop anything left running" }
 reset = { cmd = "statsforge reset", description = "Delete all local data" }
 test = { cmd = "pytest", description = "Run all tests" }
+hooks = { cmd = "pre-commit install --hook-type commit-msg", description = "Check commit messages as you write them" }
+changelog = { cmd = "bash release/changelog.sh", description = "Add a release to CHANGELOG.md, such as v0.2.0" }
 lint = { cmd = "ruff check . && ruff format --check .", description = "Check style" }
 fmt = { cmd = "ruff check --fix . && ruff format .", description = "Fix style" }

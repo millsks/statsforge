@@ -1,8 +1,8 @@
 # Changelog
 
-This covers the `statsforge` package. The platform hasn't been released yet.
+Only the `statsforge` package has been released so far. Changes to the rest of the platform are listed too.
 
-## 0.1.0 (December 28, 2026)
+## 0.1.0 - 2026-12-28
 
 The first release holds the SAS program scanner.
 
