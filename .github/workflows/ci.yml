@@ -114,3 +114,15 @@ jobs:
       - run: docker build -f deploy/images/Containerfile --build-arg ENVIRONMENT=${{ matrix.environment }} -t statsforge-test .
       - run: deploy/images/smoke.sh statsforge-test ${{ matrix.kind }}
       - run: docker image ls statsforge-test
+
+  # The one check the branch rule asks for. A new job has to be added to this list to count.
+  result:
+    name: CI result
+    if: always()
+    needs: [test, quickstart, package, demos, windows, image]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$RESULTS" && test "$FAILED" = false
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
