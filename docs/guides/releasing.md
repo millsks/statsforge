@@ -17,14 +17,14 @@ Someone with a PyPI account and admin access to the repository does this.
    | Workflow name | `publish.yml` |
    | Environment name | `pypi` |
 
-   GitHub proves to PyPI which workflow is asking, so there is no password or token to store. A pending publisher doesn't hold the name. The first release does.
+   GitHub proves to PyPI which workflow is asking, so there is no password or token to store. The first release claims the name.
 
-3. The release commit goes straight to `main`, which the branch rule only allows for the release GitHub App. Install that app on this repository with write access to its contents, and keep it on the rule's bypass list. Then open **Settings**, then **Secrets and variables**, then **Actions**, and add two repository secrets:
+3. The release commit goes straight to `main`, which the branch rule only allows for the release GitHub App. Install that app on this repository with write access to its contents, and keep it on the rule's bypass list. Then open **Settings**, then **Secrets and variables**, then **Actions**, and add these to the repository:
 
-   | Secret | Value |
-   | --- | --- |
-   | `APP_ID` | The app's ID |
-   | `APP_PRIVATE_KEY` | The app's private key, the whole `.pem` file |
+   | Name | Kind | Value |
+   | --- | --- | --- |
+   | `APP_CLIENT_ID` | Variable | The app's client ID, from its settings page |
+   | `APP_PRIVATE_KEY` | Secret | The app's private key, the whole `.pem` file |
 
 ## Release a version
 

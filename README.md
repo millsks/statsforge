@@ -13,9 +13,21 @@ This is an early skeleton. It isn't ready for real data.
 
 All of the data is made up. [See more examples](docs/demos/README.md), such as scanning SAS programs and checking results against SAS.
 
+## Scan your SAS programs
+
+Find out what your SAS programs use, and how hard each one looks to move to Python. You need Python 3.11 or later. The scanner doesn't run your programs or send anything over the network.
+
+```
+pip install statsforge
+statsforge scan path/to/programs --report scan.md
+```
+
+The [guide](docs/guides/scan-sas-programs.md) explains the report. This is the only part that can be installed on its own so far.
+
 ## Run it
 
-You need Linux or macOS on Apple silicon, and [Pixi](https://pixi.sh) 0.87. You don't need containers or a database server. On Windows, see the [development guide](docs/guides/development.md).
+
+This runs the whole platform on your computer. You need Linux or macOS on Apple silicon, and [Pixi](https://pixi.sh) 0.87. You don't need containers or a database server. On Windows, see the [development guide](docs/guides/development.md).
 
 ```
 git clone https://github.com/millsks/statsforge.git
