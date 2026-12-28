@@ -1,5 +1,5 @@
-# Each release adds its own section to CHANGELOG.md (`pixi run changelog vX.Y.Z`). The sections below it are never
-# regenerated, and 0.1.0 was written by hand.
+# Each release adds its own section to CHANGELOG.md, and the sections below it are never regenerated. The
+# Release workflow does this; `pixi run changelog vX.Y.Z` does it by hand.
 [changelog]
 header = ""
 body = """
