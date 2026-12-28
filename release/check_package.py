@@ -1,6 +1,6 @@
 """Build the statsforge package, then install it somewhere empty and use it.
 
-Run it with ``pixi run -e release package``. The release workflow passes the tag, which has to match.
+Run it with ``pixi run -e release package``. The publish workflow passes the tag, which has to match.
 """
 
 import re

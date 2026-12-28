@@ -91,7 +91,6 @@ pytest = "*"
 ruff = "*"
 tomlkit = "*"
 hatchling = "*"
-git-cliff = "2.*"
 pre-commit = "*"
 
 [feature.dev.pypi-dependencies]
@@ -119,11 +118,14 @@ record = { cmd = "python demos/record.py", description = "Record the demo videos
 # Builds and checks the package that goes to PyPI, on the oldest Python it supports.
 [feature.release.dependencies]
 python = "3.11.*"
+git-cliff = "2.*"
 hatchling = "*"
 pip = "*"
 twine = "*"
 
 [feature.release.tasks]
+prepare-release = { cmd = "python release/prepare.py", description = "Set the version, write the changelog and try the package" }
+changelog = { cmd = "bash release/changelog.sh", description = "Add a release to CHANGELOG.md, such as v0.2.0" }
 package = { cmd = "python release/check_package.py", description = "Build the package and try it outside the repository" }
 
 [environments]
@@ -150,6 +152,5 @@ stop = { cmd = "statsforge stop", description = "Stop anything left running" }
 reset = { cmd = "statsforge reset", description = "Delete all local data" }
 test = { cmd = "pytest", description = "Run all tests" }
 hooks = { cmd = "pre-commit install --hook-type commit-msg", description = "Check commit messages as you write them" }
-changelog = { cmd = "bash release/changelog.sh", description = "Add a release to CHANGELOG.md, such as v0.2.0" }
 lint = { cmd = "ruff check . && ruff format --check .", description = "Check style" }
 fmt = { cmd = "ruff check --fix . && ruff format .", description = "Fix style" }
