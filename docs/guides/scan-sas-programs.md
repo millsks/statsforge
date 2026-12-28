@@ -6,13 +6,16 @@ It only reads the files. It never runs them, changes them or sends anything over
 
 ## Run it
 
-[Set up Statsforge](../../README.md#run-it) first. You don't need to start it. Then, from the repository:
+The scanner is a small package of its own, so you don't need the rest of Statsforge. It needs Python 3.11 or later, on Linux, macOS or Windows.
 
 ```
-pixi run statsforge scan examples/sas-programs --report scan.md
+pip install statsforge
+statsforge scan path/to/programs --report scan.md
 ```
 
-Replace `examples/sas-programs` with your own folder. Folders inside it are included.
+Folders inside the one you name are included. With [uv](https://docs.astral.sh/uv/), you can run it without installing it: `uvx statsforge scan path/to/programs`. In a [Pixi](https://pixi.sh) project, add it with `pixi add python` and `pixi add --pypi statsforge`.
+
+To try it on made-up programs, use the [nine examples](../../examples/sas-programs) in the repository.
 
 | Report name | What you get |
 | --- | --- |
