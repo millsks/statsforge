@@ -13,13 +13,33 @@ def _groups(spawner):
     return [group.name for group in spawner.user.groups]
 
 
+def _has_a_place(session, users):
+    """Whether a session that has started, or asked to, counts toward the limits.
+
+    JupyterHub records a launch before it is checked, and for a while after it is refused. If those counted,
+    launches that arrive together would refuse each other and leave places empty.
+    """
+    user = users[session.user_id] if session.user_id in users else None
+    spawner = user.spawners[session.name] if user and session.name in user.spawners else None
+    if spawner is None:
+        return True
+    server, admitted = getattr(spawner, "launch_decision", (None, False))
+    if server is session.server:
+        return admitted
+    # Not decided yet. Sessions from before the hub restarted aren't starting, so they count.
+    return spawner.pending != "spawn"
+
+
 def _running_teams(spawner):
-    """Teams of every other session that is running or starting."""
+    """Teams of every other session that has a place."""
+    users = spawner.user.settings["users"]
     others = spawner.db.query(orm.Spawner).filter(orm.Spawner.server_id.isnot(None))
     return [
-        (other.user_options or {}).get("team")
+        team
         for other in others
-        if other is not spawner.orm_spawner and (other.user_options or {}).get("team")
+        if other is not spawner.orm_spawner
+        and (team := (other.user_options or {}).get("team"))
+        and _has_a_place(other, users)
     ]
 
 
@@ -54,8 +74,11 @@ def options_from_form(form):
 
 
 def make_apply_user_options(settings):
-    # JupyterHub calls this for every start, including ones made through its API.
+    # JupyterHub calls this for every start, including ones made through its API. It must never wait for anything:
+    # counting the sessions and taking a place have to happen in one step, or two launches could take the same one.
     def apply_user_options(spawner, user_options):
+        server = spawner.orm_spawner.server
+        spawner.launch_decision = (server, False)
         try:
             launch = resolve_launch(
                 settings,
@@ -77,5 +100,6 @@ def make_apply_user_options(settings):
         }
         spawner.log.info("audit %s", json.dumps(audit))
         spawner.apply_launch(launch, settings)
+        spawner.launch_decision = (server, True)
 
     return apply_user_options

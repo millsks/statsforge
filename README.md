@@ -120,7 +120,6 @@ See [Contributing](CONTRIBUTING.md). Report security problems privately, as the 
 - **Kubernetes is untested on a cluster.** The manifests build and pod settings have unit tests, but nothing has been deployed. CI builds and starts the images, but doesn't publish them. Each pack needs an `image` in its `pack.toml` first.
 - **Team volumes are created by hand** on Kubernetes, named `team-<organization>--<team>`.
 - **A session that touches nothing isn't rechecked.** Access is rechecked before each launch, on hub visits and when a session uses database libraries. A session that does none of these can keep its team folder after a role change.
-- **Session limits can be passed by one or two** if several launches start at the same moment.
 - **SAS and Parquet libraries are read-only.** Object storage isn't built yet.
 - **The gateway reads whole columns and rows, not totals.** Grouping happens in the session for now.
 - **The admin role** has no extra powers beyond `member` yet.
