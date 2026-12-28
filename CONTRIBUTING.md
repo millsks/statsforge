@@ -42,10 +42,30 @@ pixi run lint
 
 1. Create a branch from `main`.
 2. Keep to one topic, and update the docs in the same pull request.
-3. Say what changed and why. Write `Closes #123` if it finishes an issue.
-4. Wait for the checks to pass. They run on Linux, macOS and Windows, and build the container images.
+3. Write commit messages as described below.
+4. Say what changed and why. Write `Closes #123` if it finishes an issue.
+5. Wait for the checks to pass. They run on Linux, macOS and Windows, and build the container images.
 
 A maintainer reviews and merges it. [Releasing](docs/guides/releasing.md) covers what happens after that.
+
+### Commit messages
+
+The changelog is made from commit messages, so they follow [Conventional Commits](https://www.conventionalcommits.org): a type, an optional area, and what changed.
+
+```
+feat(scan): report programs that write to a database
+fix: keep missing values when a file is read in parts
+```
+
+| Type | Use it for | In the changelog |
+| --- | --- | --- |
+| `feat` | Something new | Yes |
+| `fix` | A bug fix | Yes |
+| `perf`, `refactor` | Faster or cleaner code | Yes |
+| `docs`, `test`, `ci`, `build` | Everything around the code | Yes |
+| `chore` | Upkeep, including releases | No |
+
+Run `pixi run hooks` once, and Git checks each message as you commit.
 
 ## Keep private things out
 

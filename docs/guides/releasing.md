@@ -21,15 +21,15 @@ GitHub proves to PyPI which workflow is asking, so there is no password or token
 
 ## Release a version
 
-1. Set `version` in `packages/cli/pyproject.toml`, and add the date to its entry in `CHANGELOG.md`.
+1. Set `version` in `packages/cli/pyproject.toml`, then run `pixi run changelog v0.2.0` with your version. It uses [git-cliff](https://git-cliff.org) to add a section to `CHANGELOG.md` from the commit messages since the last tag. Read it, and fix anything a user wouldn't understand.
 2. Run `pixi run -e release package`. It builds the package, installs it in an empty environment and scans the examples.
-3. Merge that in a pull request.
+3. Commit it as `chore(release): v0.2.0`, and merge that in a pull request.
 4. Tag the merged commit and push the tag:
 
    ```
    git switch main && git pull
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.2.0
+   git push origin v0.2.0
    ```
 
 5. On GitHub, open the Release run and approve it.
