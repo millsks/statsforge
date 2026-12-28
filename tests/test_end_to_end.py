@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import psutil
@@ -256,6 +257,55 @@ def test_a_team_that_is_not_set_up_waits(site):
     browser, _ = sign_in(url, "eli")
     page = browser.get(f"{url}/hub/spawn", timeout=30).text
     assert re.search("teams aren.{1,8}t set up yet", page)
+
+
+def stop_all(url, user):
+    browser, _ = sign_in(url, user)
+    headers, api = {"Referer": f"{url}/hub/home"}, f"{url}/hub/api/users/{user}"
+    for _ in range(60):
+        servers = browser.get(api, headers=headers, timeout=30).json()["servers"]
+        if not any(server["ready"] or server["pending"] for server in servers.values()):
+            return browser
+        for name, server in servers.items():
+            if server["ready"]:
+                path = f"{api}/servers/{name}" if name else f"{api}/server"
+                browser.delete(path, params={"_xsrf": xsrf(browser, "/hub/")}, headers=headers, timeout=30)
+        time.sleep(0.5)
+    raise AssertionError(f"{user} still has sessions")
+
+
+def test_launches_at_the_same_moment_fill_the_limit_exactly(site):
+    """Eight requests arrive together for a team that may run five sessions."""
+    url, _ = site
+    browsers = {user: stop_all(url, user) for user in ("ana", "fay", "cam")}
+    # One person may have four named sessions, and an earlier test used one of Ana's.
+    counts = {"ana": 3, "fay": 4, "cam": 1}
+    launches = [(user, f"burst{number}") for user, count in counts.items() for number in range(count)]
+
+    def launch(item):
+        user, name = item
+        return browsers[user].post(
+            f"{url}/hub/api/users/{user}/servers/{name}",
+            params={"_xsrf": xsrf(browsers[user], "/hub/")},
+            json={"team": FRAUD, "pack": PACK},
+            headers={"Referer": f"{url}/hub/home"},
+            timeout=90,
+        )
+
+    with ThreadPoolExecutor(len(launches)) as pool:
+        responses = list(pool.map(launch, launches))
+    outcomes = sorted(response.status_code // 100 for response in responses)
+    assert outcomes == [2] * 5 + [4] * 3, [(r.status_code, r.text[:200]) for r in responses]
+    messages = {response.json()["message"] for response in responses if not response.ok}
+    assert messages == {"Fraud Analytics is already running its limit of sessions."}
+
+    # A refused launch leaves nothing behind, so it can start once there is a place.
+    refused = launches[[response.ok for response in responses].index(False)]
+    assert launch(refused).status_code == 403
+    for user in browsers:
+        stop_all(url, user)
+    assert launch(refused).ok
+    stop_all(url, refused[0])
 
 
 def test_removing_a_role_stops_the_session(site):
