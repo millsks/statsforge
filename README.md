@@ -71,6 +71,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Decision log](docs/decisions/README.md): what is settled and what is open
 - [Development](docs/guides/development.md): local commands, problems and Windows
 - [Entitlements](docs/guides/entitlements.md): match your IdP's names
+- [Object storage](docs/guides/object-storage.md): Parquet in StorageGRID or another S3-compatible system
 - [Limit rows and columns](docs/guides/data-rules.md): hide part of a table from some of a team
 - [Processes and ports](docs/guides/processes-and-ports.md): what runs, what it listens on and who connects
 - [Database](docs/guides/database.md): schemas, roles and grants
@@ -122,7 +123,8 @@ See [Contributing](CONTRIBUTING.md). Report security problems privately, as the 
 
 - **Local sessions aren't isolated.** They all run as you. The settings file has to opt in, and it must never be used on a shared server.
 - **OpenShift is untested.** CI installs Statsforge into a small Kubernetes and checks that teams stay apart, but it hasn't run on OpenShift or with real shared storage. The project doesn't publish an image.
-- **SAS and Parquet libraries are read-only.** Object storage isn't built yet.
+- **SAS libraries are read-only.** New results go to PostgreSQL, object storage or the team folder.
+- **Object storage is tested with a small S3 server,** not yet with StorageGRID or AWS.
 - **The admin role** has no extra powers beyond `member` yet.
 
 ## License

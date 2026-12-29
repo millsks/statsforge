@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 from statsforge_hub.claims import CLAIM_GROUP, WRITER_ROLES
-from statsforge_hub.settings import Settings
+from statsforge_hub.settings import Settings, storage_folder
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 
 SERVER_SCOPE = "access:servers!server="
@@ -33,7 +33,8 @@ class Caller:
 
 @dataclass(frozen=True)
 class Target:
-    schema: str
+    kind: str  # postgres or s3
+    place: str  # a schema, or a bucket and folder
     can_write: bool
 
 
@@ -64,9 +65,10 @@ def decide(identity: dict, user: dict) -> Caller:
 def find_target(settings: Settings, caller: Caller, library: str) -> Target:
     team = settings.team(caller.team)
     found = team.libraries.get(library) if team else None
-    if not found or found["kind"] != "postgres":
-        raise AccessDenied(404, f"No database library {library!r} for this team.")
-    return Target(found["schema"], caller.can_write and found.get("access", "write") == "write")
+    if not found or found["kind"] not in ("postgres", "s3"):
+        raise AccessDenied(404, f"No database or object storage library {library!r} for this team.")
+    place = found["schema"] if found["kind"] == "postgres" else storage_folder(found)
+    return Target(found["kind"], place, caller.can_write and found.get("access", "write") == "write")
 
 
 class HubClient:

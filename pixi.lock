@@ -8165,6 +8165,16 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/vc-14.5-h17caf24_46.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/vc14_runtime-14.52.37029-h0e191be_46.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/vcomp14-14.52.37029-h54d7a3b_46.conda
+  storage:
+    channels:
+    - url: https://conda.anaconda.org/conda-forge/
+    packages:
+      linux-64:
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/versitygw-1.12.0-hfc2019e_0.conda
+      linux-aarch64:
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/versitygw-1.12.0-h22914b5_0.conda
+      mac:
+      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/versitygw-1.12.0-h2ef8fd1_0.conda
   visualization:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
@@ -15734,6 +15744,14 @@ packages:
     - uriparser >=1.0.3,<2.0a0
   size: 58956
   timestamp: 1796604113758
+- conda: https://conda.anaconda.org/conda-forge/linux-64/versitygw-1.12.0-hfc2019e_0.conda
+  sha256: a73c1db3d444dfdb9f4fa42a0f4ccbc7a078fa83dc88465f9ae27a49b995adee
+  md5: 0a736017d54929d54587faace866d0eb
+  license: Apache-2.0
+  license_family: APACHE
+  run_exports: {}
+  size: 16966336
+  timestamp: 1796759528321
 - conda: https://conda.anaconda.org/conda-forge/linux-64/vhs-2.0.1-hfc2019e_0.conda
   sha256: b2365ad429e58ec9a0286dbd40f6be3e050f98eb734865f3f536db579ac7a067
   md5: 6b56903294db34a14cfd0aa1b511c87f
@@ -22025,6 +22043,14 @@ packages:
     - uriparser >=1.0.3,<2.0a0
   size: 63036
   timestamp: 1796604117282
+- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/versitygw-1.12.0-h22914b5_0.conda
+  sha256: 89a0d2ce8c7fa8fac77b123ff59010ae3cb9c26ea6dbb82a4b158adf16fea65f
+  md5: 3dc1d15a9cc1293290137f9d56907dcb
+  license: Apache-2.0
+  license_family: APACHE
+  run_exports: {}
+  size: 15228546
+  timestamp: 1796759530556
 - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/vhs-2.0.1-h22914b5_0.conda
   sha256: 2744a804bdb8ead4d8de6c7d4ed629cb9189c21dda7283b5543b0c6f55c91375
   md5: 18610d08a7878404b044e1c693bc5975
@@ -31881,6 +31907,16 @@ packages:
     - uriparser >=1.0.3,<2.0a0
   size: 51300
   timestamp: 1796604063750
+- conda: https://conda.anaconda.org/conda-forge/osx-arm64/versitygw-1.12.0-h2ef8fd1_0.conda
+  sha256: d62a7610b8a6c658a6b01789b6c2e9e9d3b75dd0136f623710dab18ef1c1f3f7
+  md5: 630e501ffdac2178f6390cc6f5bf01ad
+  depends:
+  - __osx >=13.0
+  license: Apache-2.0
+  license_family: APACHE
+  run_exports: {}
+  size: 15236813
+  timestamp: 1796759535570
 - conda: https://conda.anaconda.org/conda-forge/osx-arm64/vhs-2.0.1-h2ef8fd1_0.conda
   sha256: f37daddb17b6bb12561acdd7722ac246d0b9282a95a9ba24feedc1f06bb9dfc4
   md5: d54260b2f76abece10c4a4df3a3bd682

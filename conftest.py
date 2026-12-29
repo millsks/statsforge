@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,38 @@ def postgres_server(tmp_path_factory):
     yield f"postgresql://postgres@127.0.0.1:{port}/postgres"
     subprocess.run([*control, "-m", "fast", "stop"], check=True, stdout=subprocess.DEVNULL, env=environment)
     shutil.rmtree(data, ignore_errors=True)
+
+
+@pytest.fixture(scope="session")
+def s3_server(maybe_s3_server):
+    if maybe_s3_server is None:
+        pytest.skip("needs `pixi install -e storage`")
+    return maybe_s3_server
+
+
+@pytest.fixture(scope="session")
+def maybe_s3_server(tmp_path_factory):
+    """An S3 server that checks signatures: its address, access key and secret key, and the folder behind it."""
+    program = Path(__file__).parent / ".pixi/envs/storage/bin/versitygw"
+    if not program.exists():
+        yield None
+        return
+    folder, extra = tmp_path_factory.mktemp("s3"), tmp_path_factory.mktemp("s3-details")
+    (folder / "analytics").mkdir()
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    options = ["--port", f"127.0.0.1:{port}", "--region", "us-east-1", "--quiet"]
+    environment = {**os.environ, "ROOT_ACCESS_KEY": "TESTKEY7Q2", "ROOT_SECRET_KEY": "a secret/key+1"}
+    process = subprocess.Popen([program, *options, "posix", "--sidecar", extra, folder], env=environment)
+    for _ in range(100):
+        with socket.socket() as waiting:
+            if waiting.connect_ex(("127.0.0.1", port)) == 0:
+                break
+        time.sleep(0.1)
+    yield f"http://127.0.0.1:{port}", ("TESTKEY7Q2", "a secret/key+1"), folder
+    process.kill()
+    process.wait()
 
 
 @pytest.fixture(scope="module")

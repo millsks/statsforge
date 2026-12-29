@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from statsforge_hub.launch import LaunchDenied, available_teams, resolve_launch, safe_name
-from statsforge_hub.settings import SettingsError, load_settings
+from statsforge_hub.settings import SettingsError, load_settings, storage_folder
 
 ROOT = Path(__file__).parents[3]
 FRAUD, CREDIT = "retail-banking/fraud-analytics", "commercial-banking/credit-risk"
@@ -212,3 +212,54 @@ def test_data_rules(tmp_path):
 def test_a_wrong_data_rule_stops_the_hub(tmp_path, rule):
     with pytest.raises(SettingsError, match="data.rules.limit"):
         with_rule(tmp_path, rule)
+
+
+STORAGE = '[object_storage]\nendpoint = "https://grid.example.com:10443"\n'
+
+
+def with_storage(
+    tmp_path, fraud='bucket = "data", prefix = "fraud"', credit='bucket = "data", prefix = "credit"', top=STORAGE
+):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    for title, library in (("Fraud Analytics", fraud), ("Credit Risk", credit)):
+        text = text.replace(f'title = "{title}"', f'title = "{title}"\nlibraries.lake = {{ kind = "s3", {library} }}')
+    return load(tmp_path, f"{text}\n{top}")
+
+
+def test_object_storage_libraries(tmp_path):
+    settings = with_storage(tmp_path)
+    assert settings.object_storage == {"endpoint": "https://grid.example.com:10443"}
+    assert sorted(storage_folder(library) for library in settings.libraries("s3")) == ["data/credit", "data/fraud"]
+    # The same folder can be shared on purpose, and similar names don't overlap.
+    with_storage(tmp_path, credit='bucket = "data", prefix = "fraud", access = "read"')
+    with_storage(tmp_path, credit='bucket = "data", prefix = "fraud2"')
+    with_storage(tmp_path, 'bucket = "one-bucket"', 'bucket = "another"')
+    (tmp_path / "ca.pem").write_text("x")
+    found = with_storage(tmp_path, top=STORAGE + 'ca_file = "ca.pem"').object_storage["ca_file"]
+    assert Path(found) == (tmp_path / "ca.pem").resolve()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"credit": 'bucket = "data"'},  # holds the other team's folder
+        {"credit": 'bucket = "data", prefix = "fraud/inner"'},
+        {"credit": 'bucket = "data", prefix = "../fraud"'},
+        {"credit": 'bucket = "data", prefix = "x//y"'},
+        {"credit": 'bucket = "data", prefix = "/x"'},
+        {"credit": 'bucket = "data", prefix = ""'},
+        {"credit": 'bucket = "data/fraud"'},
+        {"credit": 'prefix = "x"'},
+        {"credit": 'bucket = "data", prefix = "x", access = "all"'},
+        {"credit": 'bucket = "data", prefix = "x", key = "secret"'},
+        {"top": ""},
+        {"top": '[object_storage]\nendpoint = "http://grid.example.com"'},
+        {"top": '[object_storage]\nendpoint = "https://key:secret@grid.example.com"'},
+        {"top": '[object_storage]\nendpoint = "https://grid.example.com/bucket"'},
+        {"top": STORAGE + 'secret_key = "x"'},
+        {"top": STORAGE + 'ca_file = "missing.pem"'},
+    ],
+)
+def test_wrong_object_storage_settings_stop_the_hub(tmp_path, change):
+    with pytest.raises(SettingsError, match="object.storage|like a folder"):
+        with_storage(tmp_path, **change)

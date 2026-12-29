@@ -12,7 +12,8 @@ GUIDE = (ROOT / "docs" / "guides" / "secrets.md").read_text(encoding="utf-8")
 FILES = {
     "hub": {"hub-database-password", "oidc-client-secret", "crypt-keys", "cookie-secret", "proxy-token"}
     | {"gateway-token"},
-    "gateway": {"database-read-password", "database-write-password", "gateway-token"},
+    "gateway": {"database-read-password", "database-write-password", "gateway-token"}
+    | {"object-storage-access-key", "object-storage-secret-key"},
     "packages": {"gateway-token"},
 }
 

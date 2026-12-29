@@ -16,6 +16,8 @@ Files are safer than environment variables here. A file can change while the pro
 | `gateway-token` | Hub, Data gateway, Package gateway | Lets the gateways ask the hub who is calling |
 | `database-read-password` | Data gateway | The password for the user in `data.database_read_url` |
 | `database-write-password` | Data gateway | The password for the user in `data.database_write_url` |
+| `object-storage-access-key` | Data gateway | The access key for `object_storage`, if you use it |
+| `object-storage-secret-key` | Data gateway | The secret key that belongs to it |
 
 Make the keys and tokens with `openssl rand -hex 32`. A line break at the end of a file is ignored.
 
@@ -34,7 +36,7 @@ On Kubernetes, the manifests expect these Secrets, with the file names above as 
 | Secret | Keys |
 | --- | --- |
 | `statsforge-hub` | `hub-database-password`, `oidc-client-secret`, `crypt-keys`, `cookie-secret` |
-| `statsforge-data` | `database-read-password`, `database-write-password` |
+| `statsforge-data` | `database-read-password`, `database-write-password`, and the two `object-storage` keys if you use them |
 | `statsforge-internal` | `proxy-token`, `gateway-token` |
 
 ```
@@ -53,6 +55,7 @@ Kubernetes can take a minute or two to update the files after a Secret changes.
 | Secret | Restart? | What to do |
 | --- | --- | --- |
 | Database passwords | No | Change it in the database and the file at about the same time. Open connections keep working. New ones fail until both match, so alternating between two database users avoids any gap. If the database also closes the hub's open connection, one request can fail before the hub reconnects. |
+| Object storage keys | No | Make a second key, change both files, then delete the old one. |
 | `oidc-client-secret` | No | Add the new one at your identity provider, change the file, then remove the old one. The hub reads it for every sign-in. |
 | `crypt-keys` | Yes | Put the new key on the first line and keep the old one below it, then restart. Remove the old key after a week or so. Anyone whose details still use it signs in again. |
 | `cookie-secret` | Yes | Change the file and restart. Everyone signs in again. |

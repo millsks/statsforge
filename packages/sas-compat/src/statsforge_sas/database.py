@@ -1,6 +1,6 @@
-"""Database tables as named libraries, through the Statsforge data gateway.
+"""Database tables and object storage as named libraries, through the Statsforge data gateway.
 
-The gateway checks your team on every request. No database password exists in a session.
+The gateway checks your team on every request. No password or storage key exists in a session.
 """
 
 import os
@@ -63,7 +63,11 @@ class DatabaseLibrary:
         self[name].save(frame)
 
     def __repr__(self):
-        return f"DatabaseLibrary({self.name!r})"
+        return f"{type(self).__name__}({self.name!r})"
+
+
+class ObjectLibrary(DatabaseLibrary):
+    """Parquet in object storage. The gateway holds the key to it, so this works like a database library."""
 
 
 @dataclass(frozen=True)

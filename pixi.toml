@@ -104,6 +104,13 @@ platforms = ["win-64"]
 [feature.postgres17.dependencies]
 postgresql = "17.*"
 
+# A small S3 server for tests, because object storage is too different from a folder to pretend.
+[feature.storage]
+platforms = ["linux-64", "linux-aarch64", "mac"]
+
+[feature.storage.dependencies]
+versitygw = "*"
+
 # Records the short videos in docs/demos. Kept apart, so none of it reaches an image.
 [feature.demos]
 platforms = ["linux-64", "linux-aarch64", "mac"]
@@ -167,6 +174,7 @@ data-engineering = { features = ["py314", "session", "data-engineering"] }
 visualization = { features = ["py314", "session", "visualization"] }
 py315 = { features = ["py315", "hub", "gateway", "session", "dev"] }
 postgres17 = { features = ["postgres17"], no-default-feature = true }
+storage = { features = ["storage"], no-default-feature = true }
 demos = { features = ["demos"], no-default-feature = true }
 browser = { features = ["py314", "session", "dev", "browser"] }
 release = { features = ["release"], no-default-feature = true }

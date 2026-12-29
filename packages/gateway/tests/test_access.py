@@ -73,8 +73,8 @@ def test_anything_else_is_refused(identity, user):
 
 def test_libraries_belong_to_teams():
     settings = load_settings(Path(__file__).parents[3] / "statsforge.toml")
-    assert find_target(settings, Caller("ana", FRAUD, True), "warehouse").schema == "fraud"
-    assert find_target(settings, Caller("ben", CREDIT, False), "warehouse").schema == "credit"
+    assert find_target(settings, Caller("ana", FRAUD, True), "warehouse").place == "fraud"
+    assert find_target(settings, Caller("ben", CREDIT, False), "warehouse").place == "credit"
     assert find_target(settings, Caller("ben", CREDIT, False), "warehouse").can_write is False
     for name in ("fraud", "missing", "credit", ""):
         with pytest.raises(AccessDenied):

@@ -114,6 +114,10 @@ class Settings:
     packs: dict[str, Pack]
     organizations: dict[str, Organization]
     rules: tuple[DataRule, ...] = ()
+    object_storage: dict = field(default_factory=dict)
+
+    def libraries(self, kind: str) -> list[dict]:
+        return _libraries(self.organizations, kind)
 
     def team(self, key: str) -> Team | None:
         organization, _, team = key.partition("/")
@@ -232,8 +236,19 @@ def _library(where: str, library: dict, app_schema: str) -> dict:
             raise SettingsError(f"{where}: {app_schema!r} holds the hub's own tables and can't be a library")
         if set(library) - {"kind", "schema", "access"} or library.get("access", "write") not in ("read", "write"):
             raise SettingsError(f"{where}: a database library takes a schema and access = 'read' or 'write'")
+    elif kind == "s3":
+        if set(library) - {"kind", "bucket", "prefix", "access"} or library.get("access", "write") not in (
+            "read",
+            "write",
+        ):
+            raise SettingsError(f"{where}: an object storage library takes a bucket, a prefix and access")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", str(library.get("bucket", ""))):
+            raise SettingsError(f"{where}: an object storage library needs a bucket name")
+        parts = library["prefix"].split("/") if isinstance(library.get("prefix"), str) else [""]
+        if "prefix" in library and not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._=-]*", part) for part in parts):
+            raise SettingsError(f"{where}: write the prefix like a folder, such as fraud/data")
     else:
-        raise SettingsError(f"{where}: kind must be 'sas' or 'postgres'")
+        raise SettingsError(f"{where}: kind must be 'sas', 'postgres' or 's3'")
     return library
 
 
@@ -275,6 +290,42 @@ def _sources(data: dict, organizations: dict) -> dict[str, Source]:
     return sources
 
 
+def storage_folder(library: dict) -> str:
+    """The bucket and folder of an object storage library."""
+    return "/".join(part for part in (library["bucket"], library.get("prefix")) if part)
+
+
+def _libraries(organizations: dict, kind: str) -> list[dict]:
+    teams = [team for organization in organizations.values() for team in organization.teams.values()]
+    return [library for team in teams for library in team.libraries.values() if library["kind"] == kind]
+
+
+def _object_storage(options: dict, organizations: dict, folder: Path) -> dict:
+    folders = sorted({storage_folder(library) for library in _libraries(organizations, "s3")})
+    if not options:
+        if folders:
+            raise SettingsError("object_storage: set the endpoint, because a library uses object storage")
+        return {}
+    if set(options) - {"endpoint", "region", "ca_file"}:
+        raise SettingsError("object_storage: use only endpoint, region and ca_file")
+    endpoint = _web_address("object_storage.endpoint", options.get("endpoint"), secret=True)
+    if urlsplit(endpoint).path:
+        raise SettingsError("object_storage.endpoint: leave out the bucket, and anything else after the port")
+    # Someone with the outer folder would see the inner one as a table of theirs.
+    for outer in folders:
+        for inner in folders:
+            if inner.startswith(f"{outer}/"):
+                raise SettingsError(
+                    f"object_storage: {inner} is inside {outer}, so one library would show the other's data"
+                )
+    found = {**options, "endpoint": endpoint}
+    if "ca_file" in options:
+        found["ca_file"] = str((folder / options["ca_file"]).resolve())
+        if not Path(found["ca_file"]).is_file():
+            raise SettingsError(f"object_storage.ca_file: there is no file at {found['ca_file']}")
+    return found
+
+
 def _names(where: str, key: str, value) -> tuple[str, ...]:
     if not isinstance(value, list) or not value or not all(isinstance(item, str) and item for item in value):
         raise SettingsError(f"{where}: {key} must be a list of names")
@@ -283,10 +334,7 @@ def _names(where: str, key: str, value) -> tuple[str, ...]:
 
 def _data_rules(data: dict, organizations: dict) -> tuple[DataRule, ...]:
     """Everything here is checked closely, because a rule that is quietly ignored would show hidden data."""
-    libraries = [
-        found for org in organizations.values() for team in org.teams.values() for found in team.libraries.values()
-    ]
-    schemas = {library["schema"] for library in libraries if library["kind"] == "postgres"}
+    schemas = {library["schema"] for library in _libraries(organizations, "postgres")}
     if not isinstance(data, dict):
         raise SettingsError("data.rules: give each rule a name, such as [data.rules.hide-account-numbers]")
     rules = []
@@ -441,4 +489,5 @@ def load_settings(path: str | Path) -> Settings:
         packs={name: catalog[name] for name in enabled},
         organizations=organizations,
         rules=_data_rules(rules, organizations),
+        object_storage=_object_storage(data.get("object_storage", {}), organizations, path.parent),
     )
