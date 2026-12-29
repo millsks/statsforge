@@ -95,7 +95,8 @@ class Table(Handler):
             raise RequestError(400, "The request isn't valid JSON.") from None
         with tempfile.SpooledTemporaryFile(max_size=32 << 20) as sink:
             rows = await self.run(self.database.read, caller, schema, table, request, sink, self.max_bytes)
-            self.audit(caller, "read", library=library, table=table, rows=rows)
+            event = "totals" if "by" in request or "stats" in request else "read"
+            self.audit(caller, event, library=library, table=table, rows=rows)
             self.set_header("Content-Type", "application/vnd.apache.arrow.stream")
             sink.seek(0)
             while chunk := sink.read(CHUNK):
