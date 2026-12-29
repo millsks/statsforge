@@ -16,6 +16,7 @@ userinfo_url = "http://127.0.0.1:8090/userinfo"
 [kubernetes]
 home_storage_class = "shared-files"
 home_size = "1Gi"
+team_size = "1Gi"
 
 [data]
 url = "http://statsforge:8082"

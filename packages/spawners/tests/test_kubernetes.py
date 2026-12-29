@@ -8,9 +8,10 @@ import pytest
 
 pytest.importorskip("kubespawner", reason="the spawners don't run on Windows")
 
+from kubernetes_asyncio.client.rest import ApiException
 from statsforge_hub.launch import Launch
 from statsforge_hub.settings import Pack, Team
-from statsforge_spawners.kubernetes import TeamKubeSpawner, pod_settings
+from statsforge_spawners.kubernetes import NoTeamFolder, TeamKubeSpawner, pod_settings
 from statsforge_spawners.local import LocalTeamSpawner
 
 PROJECTS = {"channels": ["conda-forge"], "pypi_index": "https://pypi.org/simple"}
@@ -116,6 +117,9 @@ def start_session(monkeypatch, tmp_path, containers, options=None, launch=None):
                 spec=SimpleNamespace(containers=found, image_pull_secrets=[SimpleNamespace(name="registry")])
             )
 
+        async def create_namespaced_persistent_volume_claim(self, namespace, body):
+            pass
+
     async def started(spawner):
         return spawner.image, spawner.image_pull_secrets
 
@@ -178,3 +182,74 @@ def test_a_session_knows_when_its_longest_time_ends():
     environment = pod_settings(timed, {})["environment"]
     assert environment["STATSFORGE_IDLE_HOURS"] == "0"
     assert abs(int(environment["STATSFORGE_STOP_AT"]) - time.time() - 8 * 3600) < 60
+
+
+class Storage:
+    """A cluster that knows some claims, and may refuse to make more."""
+
+    def __init__(self, *existing, refuses=False):
+        self.claims, self.refuses, self.made = set(existing), refuses, []
+
+    async def create_namespaced_persistent_volume_claim(self, namespace, body):
+        if self.refuses:  # Kubernetes looks at quotas and rights before it looks for the name
+            raise ApiException(status=403, reason="exceeded quota")
+        if body.metadata.name in self.claims:
+            raise ApiException(status=409)
+        self.claims.add(body.metadata.name)
+        self.made.append(body)
+
+    async def read_namespaced_persistent_volume_claim(self, name, namespace):
+        if name not in self.claims:
+            raise ApiException(status=404)
+
+
+def start_on(monkeypatch, storage, options=None, team=None):
+    monkeypatch.setattr("kubespawner.spawner.load_config", lambda **_: None)
+    monkeypatch.setattr("kubespawner.spawner.shared_client", lambda *_: None)
+
+    async def started(spawner):
+        return "started"
+
+    monkeypatch.setattr("kubespawner.KubeSpawner.start", started)
+    spawner = TeamKubeSpawner(_mock=True, namespace="statsforge")
+    spawner.api = storage
+    launch = make()
+    launch = dataclasses.replace(launch, team=dataclasses.replace(launch.team, **(team or {})))
+    settings = SimpleNamespace(kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS)
+    spawner.apply_launch(launch, settings)
+    return asyncio.run(spawner.start())
+
+
+TEAM_CLAIM = "team-retail-banking--fraud-analytics"
+
+
+def test_a_teams_first_session_makes_its_folder(monkeypatch):
+    storage = Storage()
+    options = {"home_storage_class": "shared-files"}
+    assert start_on(monkeypatch, storage, options, {"storage_size": "200Gi"}) == "started"
+    (claim,) = storage.made
+    assert (claim.metadata.name, claim.spec.storage_class_name) == (TEAM_CLAIM, "shared-files")
+    assert claim.spec.access_modes == ["ReadWriteMany"]
+    assert claim.spec.resources.requests == {"storage": "200Gi"}
+    assert start_on(monkeypatch, storage, options) == "started" and len(storage.made) == 1
+
+    storage = Storage()
+    start_on(monkeypatch, storage, {**options, "team_storage_class": "bigger"})
+    assert storage.made[0].spec.storage_class_name == "bigger"
+    storage = Storage()
+    start_on(monkeypatch, storage)
+    assert storage.made[0].spec.storage_class_name is None  # the cluster's default, not "no class"
+
+
+def test_a_folder_that_exists_is_enough(monkeypatch):
+    assert start_on(monkeypatch, Storage(TEAM_CLAIM, refuses=True)) == "started"
+
+
+def test_a_folder_that_cannot_be_made_is_explained(monkeypatch):
+    with pytest.raises(NoTeamFolder) as problem:
+        start_on(monkeypatch, Storage(refuses=True))
+    assert "shared folder" in problem.value.jupyterhub_message
+
+
+def test_the_hub_never_deletes_a_folder():
+    assert TeamKubeSpawner.delete_pvc is False

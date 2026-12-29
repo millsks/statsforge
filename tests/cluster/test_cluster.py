@@ -142,6 +142,13 @@ def test_each_session_has_only_its_teams_volumes(sessions):
     assert claims(sessions["ben"]) == {"home-ben", "team-commercial-banking--credit-risk"}
 
 
+def test_the_hub_made_the_teams_folders(sessions):
+    made = get("persistentvolumeclaims", "-l", "statsforge.dev/component=team-storage")["items"]
+    names = {claim["metadata"]["name"]: claim["status"]["phase"] for claim in made}
+    for team in (FRAUD, CREDIT):
+        assert names[f"team-{team.replace('/', '--')}"] == "Bound"
+
+
 def test_data_comes_from_the_sessions_own_team(sessions):
     look = "from statsforge_sas import lib; print(len(lib('fraud')['alerts'].read()), sorted(lib('warehouse')))"
     assert python(sessions["ana"].name, look) == (True, "3 ['alerts', 'regions']\n")
@@ -190,6 +197,7 @@ def test_a_session_has_no_cluster_rights_or_shared_passwords(sessions):
     [
         (("create", "pods"), "yes"),
         (("create", "persistentvolumeclaims"), "yes"),
+        (("delete", "persistentvolumeclaims"), "no"),
         (("get", "secrets"), "no"),
         (("create", "pods", "--subresource=exec"), "no"),
         (("create", "rolebindings"), "no"),

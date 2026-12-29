@@ -148,7 +148,15 @@ def test_sessions_reserve_less_than_their_limit(tmp_path):
 @pytest.mark.parametrize(
     "team",
     ["idle_hours = -1", "idle_hours = true", 'max_hours = "8"', "cpu_request = 3", 'mem_request = "5G"']
-    + ['mem_request = "4097M"', 'mem_request = "lots"', 'mem_request = "0G"', "mem_request = 1"],
+    + [
+        'storage_size = "0Gi"',
+        "storage_size = 50",
+        'storage_size = "big"',
+        'mem_request = "4097M"',
+        'mem_request = "lots"',
+        'mem_request = "0G"',
+        "mem_request = 1",
+    ],
 )
 def test_wrong_limits_are_refused(tmp_path, team):
     with pytest.raises(SettingsError, match="fraud-analytics"):

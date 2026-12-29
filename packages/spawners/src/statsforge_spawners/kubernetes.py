@@ -4,7 +4,10 @@ import json
 import os
 from pathlib import Path
 
+from jupyterhub.utils import exponential_backoff
+from kubernetes_asyncio.client.rest import ApiException
 from kubespawner import KubeSpawner
+from kubespawner.objects import make_pvc
 from statsforge_hub.settings import SESSION_PORT
 
 from . import RemembersAccess, session_arguments, time_limits
@@ -65,7 +68,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         },
         "pvc_name": f"home-{launch.user_slug}",
         "storage_pvc_ensure": True,
-        "storage_class": options.get("home_storage_class", ""),
+        "storage_class": options.get("home_storage_class"),  # None is the cluster's default
         "storage_capacity": options.get("home_size", "10Gi"),
         "storage_access_modes": ["ReadWriteMany"],
         "volumes": volumes,
@@ -99,12 +102,36 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
     }
 
 
+def team_volume(team, options: dict):
+    """The claim for a team's shared folder. An existing one is used as it is, whoever made it."""
+    storage_class = options.get("team_storage_class", options.get("home_storage_class"))
+    return make_pvc(
+        name=f"team-{team.organization}--{team.name}",
+        storage_class=storage_class,
+        access_modes=["ReadWriteMany"],
+        selector=None,
+        storage=team.storage_size,
+        labels={
+            f"{LABEL}/component": "team-storage",
+            f"{LABEL}/organization": team.organization,
+            f"{LABEL}/team": team.name,
+        },
+    )
+
+
+class NoTeamFolder(Exception):
+    jupyterhub_message = "Your team's shared folder couldn't be created. An administrator can find out why in the log."
+
+
 class TeamKubeSpawner(RemembersAccess, KubeSpawner):
     # The volume is chosen on every launch and never restored from an earlier session.
     remember_pvc_name = False
+    # Files outlive people, sessions and teams. The hub has no right to delete volumes either.
+    delete_pvc = False
 
     def apply_launch(self, launch, settings):
         self.can_write = launch.can_write
+        self.team_volume = team_volume(launch.team, settings.kubernetes)
         projects = settings.projects_for(launch.team)
         for name, value in pod_settings(launch, settings.kubernetes, settings.data.get("url", ""), projects).items():
             setattr(self, name, value)
@@ -112,7 +139,20 @@ class TeamKubeSpawner(RemembersAccess, KubeSpawner):
     async def start(self):
         if not self.image:
             await self._use_the_hubs_image()
+        await self._create_the_teams_folder()
         return await super().start()
+
+    async def _create_the_teams_folder(self):
+        name = self.team_volume.metadata.name
+        try:
+            await exponential_backoff(
+                lambda: self._make_create_pvc_request(self.team_volume, self.k8s_api_request_timeout),
+                f"Kubernetes didn't answer about {name}",
+                timeout=self.k8s_api_request_retry_timeout,
+            )
+        except (ApiException, TimeoutError) as error:
+            self.log.error("Can't create the volume claim %s: %s", name, error)
+            raise NoTeamFolder(name) from error
 
     async def _use_the_hubs_image(self):
         """Run the session from the image the hub is running from, so nobody has to keep a second tag in step."""

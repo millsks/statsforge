@@ -23,6 +23,7 @@ entitlements_pattern = "statsforge:{organization}:{team}:{role}"
 # Sessions run from the hub's own image, unless a pack.toml names another. Set `image` here to override that.
 home_storage_class = "shared-files"  # must support ReadWriteMany
 home_size = "10Gi"
+team_size = "50Gi"  # for each team's shared folder; a team can set its own storage_size
 
 [data]
 url = "http://statsforge:8082"
@@ -37,7 +38,6 @@ packs = ["data-science"]
 title = "Retail Banking"
 packs = ["data-science"]
 
-# Before a team can start sessions, create its volume: team-retail-banking--fraud-analytics
 [organizations.retail-banking.teams.fraud-analytics]
 title = "Fraud Analytics"
 libraries.fraud = { kind = "sas", claim = "sas-fraud" }
