@@ -1,0 +1,109 @@
+"""The deployment guide has to say what the manifests do, because people build their own from it."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+yaml = pytest.importorskip("yaml")
+
+ROOT = Path(__file__).parents[1]
+GUIDE = (ROOT / "docs" / "guides" / "deployment.md").read_text(encoding="utf-8")
+
+
+def manifests(name):
+    return {item["kind"]: item for item in yaml.safe_load_all((ROOT / "deploy/k8s" / name).read_text(encoding="utf-8"))}
+
+
+def table(heading):
+    """The rows of the first table under a heading, without backquotes."""
+    lines = GUIDE.split(f"# {heading}\n", 1)[1].splitlines()
+    start = next(number for number, line in enumerate(lines) if line.startswith("|"))
+    rows = []
+    for line in lines[start + 2 :]:
+        if not line.startswith("|"):
+            break
+        rows.append([cell.strip().replace("`", "") for cell in line.strip("|").split("|")])
+    return rows
+
+
+def words(text):
+    return set(re.split(r",\s*", text))
+
+
+APP = manifests("app.yaml")
+DEPLOYMENT, POD = APP["Deployment"]["spec"], APP["Deployment"]["spec"]["template"]["spec"]
+CONTAINERS = {container["name"]: container for container in POD["containers"]}
+
+
+def test_one_replica():
+    assert (DEPLOYMENT["replicas"], DEPLOYMENT["strategy"]["type"]) == (1, "Recreate")
+    assert len({container["image"] for container in CONTAINERS.values()}) == 1
+
+
+def test_containers():
+    rows = {name: rest for name, *rest in table("Containers")}
+    assert set(rows) == set(CONTAINERS)
+    for name, (command, port, check) in rows.items():
+        container = CONTAINERS[name]
+        assert container["ports"][0]["containerPort"] == int(port)
+        if name == "proxy":
+            assert " ".join(container["command"]) in GUIDE and "tcpSocket" in container["readinessProbe"]
+            continue
+        assert " ".join(container["command"]) == command
+        kind = {"Ready": "readinessProbe", "Live": "livenessProbe"}[check.split()[0]]
+        assert container[kind]["httpGet"]["path"] in check.split()
+        assert len({"readinessProbe", "livenessProbe"} & set(container)) == 1
+
+
+def test_environment():
+    listed = {
+        (variable, name): value for variable, names, value in table("Environment variables") for name in words(names)
+    }
+    actual = {
+        (item["name"], name): item.get("value") for name, box in CONTAINERS.items() for item in box.get("env", [])
+    }
+    assert set(listed) == set(actual)
+    assert all(value is None or value in listed[key] for key, value in actual.items())
+
+
+def test_volumes():
+    listed = {(path, name) for path, names, _ in table("Volumes") for name in words(names)}
+    actual = {(mount["mountPath"], name) for name, box in CONTAINERS.items() for mount in box["volumeMounts"]}
+    assert listed == actual
+    assert POD["automountServiceAccountToken"] is False
+
+
+def test_security():
+    for container in CONTAINERS.values():
+        assert container["securityContext"] == {
+            "allowPrivilegeEscalation": False,
+            "readOnlyRootFilesystem": True,
+            "capabilities": {"drop": ["ALL"]},
+        }
+
+
+def test_service():
+    ports = {(str(port["port"]), port["name"]) for port in APP["Service"]["spec"]["ports"]}
+    assert {(port, name) for port, name, _ in table("Service and addresses")} == ports
+    assert APP["Service"]["metadata"]["name"] == "statsforge"
+
+
+def test_permissions():
+    listed = {(frozenset(words(resources)), frozenset(words(verbs))) for resources, verbs in table("Permissions")}
+    rules = manifests("rbac.yaml")["Role"]["rules"]
+    assert listed == {(frozenset(rule["resources"]), frozenset(rule["verbs"])) for rule in rules}
+
+
+def test_sizes():
+    rows = {name: rest for name, *rest in table("Size the namespace")}
+    for name, container in CONTAINERS.items():
+        requests, limits = container["resources"]["requests"], container["resources"]["limits"]
+        assert rows[name] == [requests["cpu"], requests["memory"], limits["memory"]]
+
+
+def test_the_hub_gets_no_more_than_it_uses():
+    """Starting a session reads the hub's own pod, and creates a pod and a home claim."""
+    allowed = {resource for rule in manifests("rbac.yaml")["Role"]["rules"] for resource in rule["resources"]}
+    assert allowed == {"pods", "persistentvolumeclaims", "events"}
+    assert manifests("rbac.yaml")["Role"]["kind"] == "Role"  # never a ClusterRole

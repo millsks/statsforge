@@ -1,0 +1,152 @@
+# What a deployment has to provide
+
+For people who write or generate their own Helm chart or manifests. It lists everything that Statsforge expects from Kubernetes or OpenShift. [`deploy/k8s`](../../deploy/k8s) is a complete example, and a test keeps this page in step with it.
+
+**It hasn't run on a real cluster yet.** The images are tested in CI, and the pod settings have tests, but expect to adjust something.
+
+## At a glance
+
+| Object | How many | Made by |
+| --- | --- | --- |
+| Deployment, with four containers from [one image](install.md#build-an-image) | 1, with 1 replica | You |
+| Service | 1 | You |
+| Route or Ingress, with TLS | 1 | You |
+| ConfigMap with `statsforge.toml` | 1 | You |
+| Secrets | 3, plus 1 for shared package sources | You, or your vault |
+| ServiceAccount, Role and RoleBinding | 1 of each | You |
+| NetworkPolicy | 2 | You |
+| Claim for each team's folder, and each SAS drive | 1 each | You |
+| Session pods, and a claim for each person's home | As needed | The hub, while it runs |
+
+PostgreSQL 17 and your identity provider are outside the chart.
+
+**Keep one replica, and turn the autoscaler off.** JupyterHub supports only one running hub. Use the `Recreate` strategy, so an upgrade never runs two. Sessions keep running during an upgrade, but people can't reach them until the new pod is ready. The number of sessions grows by the hub starting more pods, not by adding replicas.
+
+## Containers
+
+All four use the same image. They are separate so that each one holds only its own [secrets](secrets.md).
+
+| Container | Command | Port | Health check |
+| --- | --- | --- | --- |
+| `proxy` | See below | 8000 | Ready when the port accepts connections |
+| `hub` | `python -m statsforge_hub` | 8081 | Ready when `/hub/health` answers |
+| `gateway` | `python -m statsforge_gateway.server` | 8082 | Live while `/health` answers |
+| `packages` | `python -m statsforge_gateway.packages` | 8083 | Live while `/health` answers |
+
+The gateways have no readiness check, so a problem in one of them doesn't stop people from signing in.
+
+The proxy's command:
+
+```
+configurable-http-proxy --ip=0.0.0.0 --port=8000 --api-ip=127.0.0.1 --api-port=8001 --default-target=http://127.0.0.1:8081 --error-target=http://127.0.0.1:8081/hub/error
+```
+
+Keep the name of the `hub` container. The hub uses it to find the image that sessions should run from. With another name, set `kubernetes.image` in the settings.
+
+### Environment variables
+
+| Variable | Containers | Value |
+| --- | --- | --- |
+| `STATSFORGE_SETTINGS` | hub, gateway, packages | `/etc/statsforge/statsforge.toml` |
+| `STATSFORGE_RUN_DIR` | hub | A folder it can write to, `/run/statsforge` |
+| `STATSFORGE_HUB_API_URL` | gateway, packages | `http://127.0.0.1:8081/hub/api` |
+| `STATSFORGE_SOURCE_SECRETS` | packages | `/etc/statsforge-sources` |
+| `CONFIGPROXY_AUTH_TOKEN` | proxy | From the Secret `statsforge-internal`, key `proxy-token` |
+
+### Volumes
+
+| Mounted at | Containers | Holds |
+| --- | --- | --- |
+| `/etc/statsforge` | hub, gateway, packages | The ConfigMap with `statsforge.toml` |
+| `/etc/statsforge-secrets` | hub, gateway, packages | Only that container's [secret files](secrets.md) |
+| `/etc/statsforge-sources` | packages | Passwords for [shared package sources](package-sources.md), if you have any |
+| `/run/statsforge` | hub | An empty folder |
+| `/tmp` | proxy, hub, gateway, packages | An empty folder. The gateway needs the most room, for large tables. |
+| `/var/run/secrets/kubernetes.io/serviceaccount` | hub | The service account token. Turn off automatic mounting for the pod, so no other container gets it. |
+
+### Security settings
+
+Each container runs with a read-only filesystem, no added privileges and no capabilities, as any user ID in group 0. That fits OpenShift's `restricted-v2` policy.
+
+## Service and addresses
+
+| Service port | Name | Used by |
+| --- | --- | --- |
+| 80 | `web` | Your Route or Ingress |
+| 8081 | `hub` | Sessions |
+| 8082 | `data` | Sessions |
+| 8083 | `packages` | Sessions |
+
+Only `web` should be reachable from outside. Whatever is in front of it has to end TLS and allow WebSockets.
+
+The settings expect the Service to be called `statsforge`. If your chart names it differently, change these to match:
+
+| Setting | Example |
+| --- | --- |
+| `hub.public_url` | `https://statsforge.example.com`, the address people use |
+| `kubernetes.hub_url` | `http://my-release-statsforge:8081` |
+| `data.url` | `http://my-release-statsforge:8082` |
+| `package_gateway.url` | `http://my-release-statsforge:8083` |
+
+Restart the pod after any change to `statsforge.toml`. A checksum of the ConfigMap in the pod's annotations does that automatically.
+
+## Permissions
+
+The hub starts each session as its own pod, so its service account needs this Role in its own namespace, and nothing else:
+
+| Resources | Actions |
+| --- | --- |
+| `pods`, `persistentvolumeclaims` | get, list, watch, create, delete |
+| `events` | get, list, watch |
+
+A new service account has no rights until a RoleBinding gives it some. To see whether your pipeline may add one, run this as the pipeline's account:
+
+```
+oc auth can-i create rolebindings -n <namespace>
+```
+
+If the answer is no, someone with the `admin` role in the namespace can add the Role and RoleBinding once. Your chart then only needs to name the service account.
+
+After installing, check that it worked:
+
+```
+oc auth can-i create pods -n <namespace> --as=system:serviceaccount:<namespace>:statsforge-hub
+```
+
+## Storage
+
+| Claim | Access | Made by |
+| --- | --- | --- |
+| `home-<person>` | ReadWriteMany | The hub, with `kubernetes.home_storage_class` and `home_size` |
+| `team-<organization>--<team>` | ReadWriteMany | You, before the team's first session |
+| The `claim` named by each SAS library | ReadOnlyMany | You |
+
+## Network rules
+
+| To | Ports | From |
+| --- | --- | --- |
+| Pods labeled `statsforge.dev/component: app` | 8000 | Anywhere |
+| Pods labeled `statsforge.dev/component: app` | 8081, 8082, 8083 | The application and sessions |
+| Pods labeled `statsforge.dev/component: session` | 8888 | The application |
+
+The hub labels session pods itself. Put the `app` label on the Deployment's pod. **Without these rules, one session can connect to another.** [Processes and ports](processes-and-ports.md) lists outgoing connections and firewall rules.
+
+## Size the namespace
+
+| Part | CPU requested | Memory requested | Memory limit |
+| --- | --- | --- | --- |
+| `proxy` | 100m | 128Mi | 512Mi |
+| `hub` | 200m | 512Mi | 1Gi |
+| `gateway` | 200m | 512Mi | 2Gi |
+| `packages` | 100m | 128Mi | 1Gi |
+| Each session | The team's `cpu_limit` | The team's `mem_limit` | The team's `mem_limit` |
+
+**Sessions reserve their whole limit, even when idle.** Statsforge sets only limits, and Kubernetes then reserves the same amount. With the default of 2 CPUs and 4 GB, 20 sessions reserve 40 CPUs and 80 GB of your quota.
+
+The quota also has to allow one pod for each session, one claim for each person and team, and one more pod for the application. These settings cap the number of sessions:
+
+| Setting | Default |
+| --- | --- |
+| `hub.sessions_per_user` | 4 named sessions for each person, plus the main one |
+| `max_sessions` for a team | 5 |
+| `max_sessions` for an organization | 20 |

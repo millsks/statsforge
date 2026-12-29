@@ -2,10 +2,15 @@
 # Check an image the way OpenShift runs it: an unknown user ID in group 0, with a read-only filesystem.
 #   deploy/images/smoke.sh <image>          one image with the application and the data science pack
 #   deploy/images/smoke.sh <image> pack     a pack's own image
+#
+# Set CHANNEL to a channel that holds statsforge-sas, if conda-forge doesn't have this version.
 set -eu
 image=$1 kind=${2:-app}
+channels=${CHANNEL:+\"$CHANNEL\", }\"https://conda.anaconda.org/conda-forge\"
 run="${CONTAINER_TOOL:-docker} run --rm --user 123456:0 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges"
 
+# Built from packages, with their licenses and nothing from the machine that built it.
+$run "$image" sh -c '[ "$(ls /app/licenses | wc -l)" -gt 100 ] && [ ! -e /app/packages ] && [ ! -e /app/.dev ]'
 $run "$image" sh -c 'grep -q "Red Hat Enterprise Linux 9" /etc/redhat-release /etc/os-release'
 case $kind in
 app)
@@ -13,7 +18,7 @@ app)
     for name in gateway-token database-read-password database-write-password; do echo x > "$secrets/$name"; done
     chmod 755 "$secrets" && chmod 644 "$secrets"/*
     $run "$image" python -c 'import kubespawner, oauthenticator, psycopg2, statsforge_hub.hooks, statsforge_spawners.kubernetes'
-    $run "$image" jupyterhub --version
+    $run "$image" python -m statsforge_hub --version
     $run "$image" configurable-http-proxy --version
     $run -v "$PWD/deploy/k8s/statsforge.toml:/etc/statsforge/statsforge.toml:ro" \
         -e STATSFORGE_SETTINGS=/etc/statsforge/statsforge.toml -e STATSFORGE_HUB_API_URL=http://hub/hub/api \
@@ -33,8 +38,8 @@ esac
 $run "$image" jupyterhub-singleuser --version
 $run "$image" python -c 'import jupyterlab, pyreadstat, statsforge_sas; print("libraries load")'
 # A personal project installs and runs, although the image is read-only.
-$run --tmpfs /work:exec,mode=1777 -e HOME=/work/home -e PIXI_CACHE_DIR=/work/cache \
-    -e STATSFORGE_PROJECTS='{"channels": ["conda-forge"], "pypi_index": "https://pypi.org/simple"}' "$image" sh -c '
+$run --network host --tmpfs /work:exec,mode=1777 -e HOME=/work/home -e PIXI_CACHE_DIR=/work/cache \
+    -e STATSFORGE_PROJECTS="{\"channels\": [$channels], \"pypi_index\": \"https://pypi.org/simple\"}" "$image" sh -c '
     mkdir -p "$HOME" && python -c "import statsforge_sas as s; s.new_project(\"trial\", pypi=[\"cowsay\"])" &&
     cd "$HOME/projects/trial" && pixi run --locked python -c "import cowsay, statsforge_sas; print(\"project runs\")"'
 echo "$image is fine"
