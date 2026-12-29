@@ -20,7 +20,7 @@ def find_root(start: Path | None = None) -> Path:
     for folder in (start, *start.parents):
         if (folder / "pixi.toml").exists() and (folder / "statsforge.toml").exists():
             return folder
-    raise ProjectError("Run this inside a Statsforge project (a folder with pixi.toml and statsforge.toml).")
+    raise ProjectError("Run this inside a platform folder. `statsforge init <folder>` makes one.")
 
 
 def new_pack(root: Path, name: str, dependencies: list[str]) -> Path:

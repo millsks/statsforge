@@ -5,7 +5,7 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
-from . import project, scan
+from . import platform, project, scan
 
 
 def _local(args, root) -> int:
@@ -15,7 +15,8 @@ def _local(args, root) -> int:
         import statsforge_hub  # noqa: F401
     except ImportError:
         raise project.ProjectError(
-            f"This command needs the rest of Statsforge. In a copy of the repository, use `pixi run {args.command}`."
+            "This needs the rest of Statsforge. Make a platform with `statsforge init`, then use "
+            f"`pixi run {args.command}` there."
         ) from None
     from . import dev
 
@@ -57,7 +58,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="statsforge")
     parser.add_argument("--version", action="version", version=f"statsforge {metadata.version('statsforge')}")
     commands = parser.add_subparsers(dest="command", required=True)
-    prepare = commands.add_parser("setup", help="prepare this copy for development")
+    make = commands.add_parser("init", help="make a folder for your own platform")
+    make.add_argument("folder", type=Path)
+    make.add_argument(
+        "--channel",
+        action="append",
+        default=[],
+        help="install from this channel instead of conda-forge; can be repeated",
+    )
+    prepare = commands.add_parser("setup", help="install everything a platform needs on this computer")
     prepare.add_argument("--all-packs", action="store_true", help="install every pack, not only data science")
     run = commands.add_parser("dev", help="run everything on this computer")
     run.add_argument("--reload", action="store_true", help="restart the hub and gateway when their code changes")
@@ -85,6 +94,10 @@ def main(argv=None):
     try:
         if args.command == "scan":
             return _scan(args)
+        if args.command == "init":
+            folder = platform.create(args.folder, args.channel)
+            print(f"Created {folder}\n\nNext:\n  cd {args.folder}\n  pixi run setup\n  pixi run dev")
+            return 0
         root = project.find_root()
         if args.command in ("setup", "dev", "stop", "reset"):
             return _local(args, root)

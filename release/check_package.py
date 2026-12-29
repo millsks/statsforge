@@ -42,7 +42,16 @@ def check_contents(version: str) -> list[Path]:
     assert all(name.startswith(("statsforge/", "statsforge-")) for name in names), names
     with tarfile.open(source) as archive:
         folders = {name.split("/")[1] for name in archive.getnames() if "/" in name}
-    assert folders == {"src", "README.md", "LICENSE", "PKG-INFO", "pyproject.toml", ".gitignore"}, folders
+    assert folders == {
+        "src",
+        "template",
+        "hatch_build.py",
+        "README.md",
+        "LICENSE",
+        "PKG-INFO",
+        "pyproject.toml",
+        ".gitignore",
+    }, folders
     assert (PACKAGE / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes(), "the licenses differ"
     return [wheel, source]
 
@@ -58,6 +67,14 @@ def try_it(file: Path, version: str):
         found = run(statsforge, "scan", ROOT / "examples" / "sas-programs", "--report", "scan.md", cwd=folder)
         assert re.search(r"Easy +4\s+Moderate +3\s+Hard +2", found), found
         assert "# SAS program scan" in (Path(folder) / "scan.md").read_text(encoding="utf-8")
+        run(statsforge, "init", "platform", cwd=folder)
+        for made in (
+            "pixi.toml",
+            "statsforge.toml",
+            "packs/data-science/pack.toml",
+            "examples/libraries/fraud/alerts.xpt",
+        ):
+            assert (Path(folder) / "platform" / made).exists(), f"init didn't make {made}"
     print(f"{file.name} works on Python {sys.version.split()[0]}")
 
 

@@ -4,9 +4,24 @@ build-backend = "hatchling.build"
 
 [project]
 name = "statsforge-hub"
-version = "0.1.0.dev0"
+version = "0.1.0"
+description = "Sign-in, team access and launch rules for Statsforge"
 requires-python = ">=3.14"
 license = "Apache-2.0"
+authors = [{ name = "Kevin Mills" }]
+# The gateways use only this package's settings, and they run on Windows. JupyterHub doesn't.
+dependencies = [
+    "jupyterhub>=6,<7; sys_platform != 'win32'",
+    "oauthenticator>=17,<18; sys_platform != 'win32'",
+    "psycopg2; sys_platform != 'win32'",
+    "sqlalchemy",
+    "tornado>=6",
+    "traitlets",
+]
+
+[project.urls]
+Homepage = "https://github.com/millsks/statsforge"
+Issues = "https://github.com/millsks/statsforge/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/statsforge_hub"]

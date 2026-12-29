@@ -133,7 +133,7 @@ def test_unusual_files_are_reported_not_fatal(tmp_path):
 def test_commands_that_need_the_repository_say_so(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert main(["pack", "list"]) == 1
-    assert "statsforge.toml" in capsys.readouterr().err
+    assert "statsforge init" in capsys.readouterr().err
 
 
 def test_command(tmp_path, monkeypatch, capsys):

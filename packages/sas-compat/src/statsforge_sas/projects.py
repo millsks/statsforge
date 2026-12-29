@@ -6,6 +6,7 @@ import platform
 import re
 import shutil
 import subprocess
+from importlib import metadata
 from pathlib import Path
 
 from .sources import ProjectError, needs_token, settings, write_credentials
@@ -57,6 +58,14 @@ def _manifest(name: str, options: dict, sources) -> str:
     lines = ["[workspace]", f"name = {json.dumps(name)}", f"channels = {json.dumps(channels)}"]
     lines += [f'platforms = ["{system}-{machine}"]', "", "[dependencies]", f'python = "{python}.*"']
     lines += [f'{package} = "*"' for package in BASICS]
+    # A copy of the repository uses its own source. An installed one gets the same version from the channels.
+    source = Path(__file__).parents[2]
+    copied = (source / "pyproject.toml").exists()
+    if not copied:
+        lines += [
+            "# The same version as the data gateway",
+            f'statsforge-sas = "=={metadata.version("statsforge-sas")}"',
+        ]
     names = ", ".join(f"{name} = {json.dumps(other)}" for name, other in OTHER_NAMES.items())
     behind = [address for address in channels if options.get("gateway") and address.startswith(options["gateway"])]
     if behind:
@@ -67,8 +76,7 @@ def _manifest(name: str, options: dict, sources) -> str:
     lines += ["", "[pypi-options]", f"index-url = {json.dumps(options['pypi_index'])}"]
     lines += [f"extra-index-urls = {json.dumps(added['pypi'])}"] if added["pypi"] else []
     lines += ["", "[pypi-dependencies]"]
-    source = Path(__file__).parents[2]
-    if (source / "pyproject.toml").exists():
+    if copied:
         lines += ["# The installed copy, so it always matches the data gateway.", "[pypi-dependencies.statsforge-sas]"]
         lines += [f"path = {json.dumps(str(source))}", "editable = true"]
     return "\n".join(lines) + "\n"

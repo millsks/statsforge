@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 PROJECT = ROOT / "packages" / "cli" / "pyproject.toml"
+PACKAGES = sorted((ROOT / "packages").glob("*/pyproject.toml"))
 
 
 def git(*arguments) -> str:
@@ -35,7 +36,11 @@ def main(wanted: str):
         if not git("diff", "--name-only", f"v{last}", "HEAD"):
             sys.exit(f"Nothing has changed since {last}.")
 
-    PROJECT.write_text(re.sub(r'(?m)^version = ".*"$', f'version = "{version}"', text, count=1), encoding="utf-8")
+    # Every package has the same version, and asks for exactly that version of the others.
+    for file in PACKAGES:
+        text = re.sub(r'(?m)^version = ".*"$', f'version = "{version}"', file.read_text(encoding="utf-8"), count=1)
+        file.write_text(re.sub(r'"(statsforge-[a-z]+)==[^"]*"', rf'"\1=={version}"', text), encoding="utf-8")
+    subprocess.run(["pixi", "lock"], cwd=ROOT, check=True)
     subprocess.run(["bash", "release/changelog.sh", f"v{version}"], cwd=ROOT, check=True)
     subprocess.run([sys.executable, "release/check_package.py", f"v{version}"], cwd=ROOT, check=True)
     if output := os.environ.get("GITHUB_OUTPUT"):

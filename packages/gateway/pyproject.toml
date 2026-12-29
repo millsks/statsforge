@@ -4,9 +4,24 @@ build-backend = "hatchling.build"
 
 [project]
 name = "statsforge-gateway"
-version = "0.1.0.dev0"
+version = "0.1.0"
+description = "The Statsforge gateways that hold database and package repository passwords, so sessions don't"
 requires-python = ">=3.14"
 license = "Apache-2.0"
+authors = [{ name = "Kevin Mills" }]
+dependencies = [
+    "aiohttp>=3,<4",
+    "psycopg>=3,<4",
+    "psycopg-pool>=3,<4",
+    "pyarrow",
+    "statsforge-hub==0.1.0",
+    "tornado>=6",
+    "yarl",
+]
+
+[project.urls]
+Homepage = "https://github.com/millsks/statsforge"
+Issues = "https://github.com/millsks/statsforge/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/statsforge_gateway"]

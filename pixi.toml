@@ -96,6 +96,9 @@ pre-commit = "*"
 [feature.dev.pypi-dependencies]
 statsforge = { path = "packages/cli", editable = true }
 
+[feature.only-windows]
+platforms = ["win-64"]
+
 # A throwaway server for tests. It has its own environment because its client library
 # version differs from the one the Python drivers use.
 [feature.postgres17.dependencies]
@@ -121,17 +124,20 @@ python = "3.11.*"
 git-cliff = "2.*"
 hatchling = "*"
 pip = "*"
+rattler-build = "*"
 twine = "*"
 
 [feature.release.tasks]
 prepare-release = { cmd = "python release/prepare.py", description = "Set the version, write the changelog and try the package" }
+conda-packages = { cmd = "python release/conda.py", description = "Build every package for conda" }
+conda-recipe = { cmd = "python release/conda.py", description = "Print the conda-forge recipe for a release, such as v0.2.0" }
 changelog = { cmd = "bash release/changelog.sh", description = "Add a release to CHANGELOG.md, such as v0.2.0" }
 package = { cmd = "python release/check_package.py", description = "Build the package and try it outside the repository" }
 
 [environments]
 default = { features = ["py314", "hub", "gateway", "session", "dev"] }
 # Everything except the hub, for working on Windows without WSL.
-windows = { features = ["py314", "gateway", "session", "dev"] }
+windows = { features = ["py314", "gateway", "session", "dev", "only-windows"] }
 # What the application image contains: the hub, its proxy and the data gateway.
 app = { features = ["py314", "hub", "gateway"] }
 data-science = { features = ["py314", "session", "data-science"] }

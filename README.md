@@ -22,10 +22,9 @@ pip install statsforge
 statsforge scan path/to/programs --report scan.md
 ```
 
-The [guide](docs/guides/scan-sas-programs.md) explains the report. This is the only part that can be installed on its own so far.
+The [guide](docs/guides/scan-sas-programs.md) explains the report. It's the only part published so far. You can already [build the other packages](docs/guides/install.md) and install the whole platform from them.
 
 ## Run it
-
 
 This runs the whole platform on your computer. You need Linux or macOS on Apple silicon, and [Pixi](https://pixi.sh) 0.87. You don't need containers or a database server. On Windows, see the [development guide](docs/guides/development.md).
 
@@ -76,6 +75,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Database](docs/guides/database.md): schemas, roles and grants
 - [Secrets](docs/guides/secrets.md): where passwords and keys go, and how to change them
 - [Projects](docs/guides/projects.md): add packages for yourself or your team
+- [Install from packages](docs/guides/install.md): run a platform without a copy of this repository
 - [Package sources](docs/guides/package-sources.md): private channels, passwords and who can use them
 - [Packs](docs/guides/packs.md): make your own
 - [Scan SAS programs](docs/guides/scan-sas-programs.md): find out what your programs use and how hard they are to move

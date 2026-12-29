@@ -74,6 +74,17 @@ class HubClient:
         self._asking: dict[bytes, asyncio.Task] = {}
 
     async def _get(self, path: str, token: str) -> dict:
+        try:
+            return await self._get_once(path, token)
+        except HTTPClientError as error:
+            if error.code == 599:  # no answer in time
+                raise
+        # When the hub's own database connection has just been cut, it wrongly refuses the next request. Asking
+        # again is enough, and a real refusal is the same the second time.
+        await asyncio.sleep(0.2)
+        return await self._get_once(path, token)
+
+    async def _get_once(self, path: str, token: str) -> dict:
         request = HTTPRequest(
             f"{self.api_url}{path}", headers={"Authorization": f"token {token}"}, request_timeout=20, connect_timeout=5
         )

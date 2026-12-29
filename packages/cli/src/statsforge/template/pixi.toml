@@ -1,0 +1,72 @@
+# Your Statsforge platform. Keep this folder in Git, with pixi.lock.
+#
+#   pixi run setup    install everything and make a local database
+#   pixi run dev      run it on this computer
+#
+# To upgrade, change every statsforge version below, run `pixi update`, and test before you deploy.
+[workspace]
+name = "platform"
+version = "0.1.0"
+channels = ["conda-forge"]
+platforms = ["linux-64", "linux-aarch64", { name = "mac", subdir = "osx-arm64", macos = "14.0" }]
+requires-pixi = ">=0.87,<0.88"
+
+[feature.py314.dependencies]
+python = "3.14.*"
+
+# The application: sign-in, launching sessions, and the two gateways. An image needs only this and your packs.
+[feature.app.dependencies]
+statsforge-hub = "{version}"
+statsforge-spawners = "{version}"
+statsforge-gateway = "{version}"
+
+# What every session needs. Each pack adds to it.
+[feature.session.dependencies]
+statsforge-sas = "{version}"
+jupyterhub-singleuser = "6.*"
+jupyterlab = "4.*"
+ipykernel = "*"
+# For people's own projects. Keep Pixi on the version this workspace requires.
+pixi = "0.87.*"
+pixi-kernel = "*"
+
+# --- Packs. `pixi run statsforge foundry new` adds more. ---------------------
+
+[feature.data-science.dependencies]
+polars = "*"
+python-duckdb = "*"
+scikit-learn = "*"
+statsmodels = "*"
+
+[feature.data-engineering.dependencies]
+dbt-core = "*"
+ibis-duckdb = "*"
+pyspark = "*"
+
+[feature.visualization.dependencies]
+altair = "*"
+panel = "*"
+plotly = "*"
+
+# --- For running it on one computer -----------------------------------------
+
+[feature.local.dependencies]
+statsforge = "{version}"
+psutil = "*"
+
+[feature.postgres17.dependencies]
+postgresql = "17.*"
+
+[feature.local.tasks]
+setup = { cmd = "statsforge setup", description = "Install everything and make a local database" }
+dev = { cmd = "statsforge dev", description = "Run everything on this computer" }
+stop = { cmd = "statsforge stop", description = "Stop anything left running" }
+reset = { cmd = "statsforge reset", description = "Delete all local data" }
+
+[environments]
+default = { features = ["py314", "app", "local"] }
+app = { features = ["py314", "app"] }
+data-science = { features = ["py314", "session", "data-science"] }
+data-engineering = { features = ["py314", "session", "data-engineering"] }
+visualization = { features = ["py314", "session", "visualization"] }
+postgres17 = { features = ["postgres17"], no-default-feature = true }

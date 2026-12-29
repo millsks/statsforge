@@ -1,0 +1,74 @@
+"""Make the folder that describes someone's own platform."""
+
+import re
+from importlib import metadata
+from importlib.resources import files
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import tomlkit
+
+from .project import ProjectError
+
+HOW = "Give each channel as an address, such as https://conda.example.com/conda-forge."
+
+
+def _template() -> tuple[Path, Path]:
+    """The Pixi file, and the folder that holds the rest. A copy of the repository has those at its top level."""
+    folder = Path(str(files("statsforge"))) / "template"
+    return folder / "pixi.toml", folder if (folder / "statsforge.toml").exists() else Path(__file__).parents[4]
+
+
+def create(folder: Path, channels: list[str]) -> Path:
+    folder = folder.resolve()
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise ProjectError(f"{folder} already has something in it. Choose a new folder.")
+    sources = _sources(channels)
+    pixi, source = _template()
+
+    manifest = tomlkit.parse(
+        pixi.read_text(encoding="utf-8").replace("{version}", f"=={metadata.version('statsforge')}")
+    )
+    manifest["workspace"]["name"] = re.sub(r"[^a-z0-9]+", "-", folder.name.lower()).strip("-") or "platform"
+    settings = tomlkit.parse((source / "statsforge.toml").read_text(encoding="utf-8"))
+    if channels:
+        manifest["workspace"]["channels"] = channels
+    if sources:
+        # People's own projects use the same channels, through the package gateway.
+        del settings["package_sources"]["conda-forge"]
+        for name, address in sources.items():
+            settings["package_sources"][name] = {"kind": "conda", "url": address}
+        settings["projects"]["channels"] = list(sources)
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for file in (*source.glob("packs/*/pack.toml"), *source.glob("examples/*/**/*")):
+        if file.is_file():
+            target = folder / file.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(file.read_bytes())
+    (folder / "pixi.toml").write_text(tomlkit.dumps(manifest), encoding="utf-8")
+    (folder / "statsforge.toml").write_text(tomlkit.dumps(settings), encoding="utf-8")
+    (folder / ".gitignore").write_text(
+        "# Installed software, and local data and passwords\n.pixi\n.dev\n", encoding="utf-8"
+    )
+    return folder
+
+
+def _sources(channels: list[str]) -> dict[str, str]:
+    """A short name for each web address, for the settings file."""
+    found = {}
+    for channel in channels:
+        parts = urlsplit(channel)
+        if parts.scheme == "file":
+            continue  # only this computer can read it, so it can't be offered to sessions
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ProjectError(f"{channel!r} isn't a channel's address. {HOW}")
+        if parts.username or parts.password:
+            raise ProjectError("Leave the user name and password out of the address. Sign in with `pixi auth login`.")
+        last = parts.path.lower().rstrip("/").rsplit("/", 1)[-1]
+        stem = re.sub(r"[^a-z0-9]+", "-", last).strip("-")[:30].strip("-") or "channel"
+        name, number = stem, 2
+        while name in found or name == "pypi":
+            name, number = f"{stem}-{number}", number + 1
+        found[name] = channel.rstrip("/")
+    return found
