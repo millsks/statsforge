@@ -3,6 +3,7 @@
 import gzip
 import json
 import os
+import sys
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -204,6 +205,7 @@ def test_a_damaged_copy_is_ignored(library, tmp_path, damage):
     assert dataset.read()["N"].tolist() == [1] and dataset.convert() == 1 and dataset.read()["N"].tolist() == [1]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sessions don't run on Windows, which can't replace a file in use")
 def test_everyone_can_convert_at_once(library, tmp_path):
     dataset = write(library, N=np.arange(5000.0))
     with ThreadPoolExecutor(8) as pool:
