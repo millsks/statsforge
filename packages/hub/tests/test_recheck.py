@@ -16,10 +16,20 @@ FRAUD, CREDIT = "retail-banking/fraud-analytics", "commercial-banking/credit-ris
 HOUR = 3600
 
 
+@pytest.fixture(autouse=True)
+def close_servers():
+    yield
+    while IdP.started:
+        IdP.started.pop().socket.close()
+
+
 class IdP:
     """A sign-in service whose access tokens can expire, and that accepts each refresh token once."""
 
+    started = []
+
     def __init__(self):
+        self.started.append(self)
         self.teams, self.role = {"ana": [FRAUD]}, "member"
         self.userinfo_status = self.token_status = 200
         self.valid, self.refresh, self.calls = "access-0", "refresh-0", 0

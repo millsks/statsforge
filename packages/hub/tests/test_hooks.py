@@ -22,6 +22,7 @@ class Hub:
 
     def __init__(self):
         self.db = orm.new_session_factory("sqlite:///:memory:")()
+        self.engine = self.db.get_bind()
         self.settings = load_settings(ROOT / "statsforge.toml")
         self.users = {}
         self.apply = make_apply_user_options(self.settings)
@@ -64,7 +65,10 @@ class Hub:
 
 @pytest.fixture
 def hub():
-    return Hub()
+    hub = Hub()
+    yield hub
+    hub.db.close()
+    hub.engine.dispose()
 
 
 def test_launches_that_arrive_together_fill_the_limit_exactly(hub):

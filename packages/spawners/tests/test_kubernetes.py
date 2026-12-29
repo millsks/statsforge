@@ -93,7 +93,7 @@ def test_a_session_remembers_what_it_can_write_when_the_hub_restarts(kind, monke
     monkeypatch.setattr("kubespawner.spawner.shared_client", lambda *_: None)
 
     def restarted(state):
-        spawner = kind(_mock=True)
+        spawner = kind(_mock=True) if kind is TeamKubeSpawner else kind()
         spawner.user = SimpleNamespace(name="ana", id=1, url="/user/ana/", escaped_name="ana")
         spawner.load_state(state)
         return spawner
