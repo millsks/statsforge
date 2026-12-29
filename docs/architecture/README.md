@@ -210,7 +210,7 @@ Only the spawner and the service definitions differ between targets.
 
 - **Permissions:** the installer needs rights in its own namespace only. Volumes for existing shared drives are the exception, because PersistentVolumes belong to the cluster.
 - **OpenShift user IDs:** images must run under the arbitrary IDs OpenShift assigns, so file access depends on group permissions.
-- **No Helm:** the project's own command line will handle installation, upgrades and configuration.
+- **No Helm chart of our own:** companies often generate one in their pipeline. The manifests here are a working example of what it has to provide.
 
 ### One image, one Deployment
 
@@ -225,7 +225,7 @@ The application is one image and one Kubernetes Deployment. Its pod runs four co
 
 Separate containers let each part hold only its own secrets, and a gateway problem restarts that gateway without taking sign-in down. The Deployment has one replica, because JupyterHub supports a single hub. Upgrading it briefly interrupts access, while sessions keep running.
 
-**Sessions are always separate pods.** The hub starts one for each session, so teams stay isolated and each session has its own limits. They use a pack image, which keeps the application image small and lets packs change on their own.
+**Sessions are always separate pods.** The hub starts one for each session, so teams stay isolated and each session has its own limits. By default they start from the same image as the application, which holds an environment for each pack, so there is one image to build. Sessions get none of the application's settings or secrets. A pack can have its own image instead, if it is large or changes often.
 
 Images use UBI 9 for the operating system only. Python and every package come from `pixi.lock`. CI starts each image with an unknown user ID and a read-only filesystem, as OpenShift would.
 

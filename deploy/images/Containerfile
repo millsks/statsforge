@@ -1,8 +1,11 @@
-# Build one image per Pixi environment, from the repository root:
+# Build from the repository root. The default image holds the application and the data science pack:
 #   podman build -f deploy/images/Containerfile -t statsforge:dev .
-#   podman build -f deploy/images/Containerfile --build-arg ENVIRONMENT=data-science -t data-science:dev .
 #
-# The default is the application: hub, proxy and gateways. The others are packs.
+# To add packs, list their environments after "app":
+#   podman build -f deploy/images/Containerfile --build-arg ENVIRONMENTS="app data-science visualization" -t statsforge:dev .
+#
+# To give a pack its own image, build it alone and set `image` in its pack.toml:
+#   podman build -f deploy/images/Containerfile --build-arg ENVIRONMENTS=visualization -t visualization:dev .
 #
 # UBI 9 supplies only the operating system. Python and every package come from pixi.lock.
 # Set BASE to use your own copy of UBI 9.
@@ -12,13 +15,15 @@ ARG PIXI=ghcr.io/prefix-dev/pixi:0.87.0
 FROM ${PIXI} AS pixi
 
 FROM ${BASE} AS build
-ARG ENVIRONMENT=app
+ARG ENVIRONMENTS="app data-science"
 COPY --from=pixi /usr/local/bin/pixi /usr/local/bin/pixi
 WORKDIR /app
 COPY pixi.toml pixi.lock LICENSE ./
 COPY packages packages
 COPY packs packs
-RUN pixi install --locked -e ${ENVIRONMENT} && ln -s /app/.pixi/envs/${ENVIRONMENT} /app/env
+# The first environment is the one that commands use.
+RUN set -eu; for name in ${ENVIRONMENTS}; do pixi install --locked -e "$name"; done; \
+    set -- ${ENVIRONMENTS}; ln -s "/app/.pixi/envs/$1" /app/env
 
 FROM ${BASE}
 COPY --from=build /app /app
