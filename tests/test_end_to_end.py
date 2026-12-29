@@ -49,6 +49,9 @@ def site(tmp_path_factory, postgres):
         path = folder / ".dev" / "secrets" / file
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(parts["password"] + "\n")
+    settings += (
+        f'\n[organizations.commercial-banking.teams.quick-look]\ntitle = "Quick Look"\nidle_hours = {15 / 3600}\n'
+    )
     (folder / "statsforge.toml").write_text(settings)
 
     log = (folder / "log.txt").open("w")
@@ -345,6 +348,24 @@ def test_an_idle_session_stops_but_an_outage_stops_nothing(site):
 
         file.write_text(json.dumps({**json.loads(before), "ben": []}))
         assert stops(folder, "ben", CREDIT)
+    finally:
+        file.write_text(before)
+
+
+def test_a_session_that_nobody_uses_stops(site):
+    url, folder = site
+    file, brief = folder / ".dev" / "users.json", "commercial-banking/quick-look"
+    before = file.read_text()
+    file.write_text(json.dumps({**json.loads(before), "kim": ["statsforge:commercial-banking:quick-look:member"]}))
+    try:
+        browser, _ = sign_in(url, "kim")
+        base = start(browser, url, "kim", brief)
+        assert isinstance(base, str), base.text
+        for _ in range(30):  # an open tab keeps asking for things like this, and doesn't count
+            if not browser.get(base + "api/kernels", timeout=30).ok or not session_environment(folder, "kim", brief):
+                break
+            time.sleep(1)
+        assert stops(folder, "kim", brief)
     finally:
         file.write_text(before)
 

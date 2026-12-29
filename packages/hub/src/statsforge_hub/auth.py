@@ -13,7 +13,7 @@ from traitlets import Callable, Float, Instance, Unicode
 
 from .claims import EntitlementRules
 from .launch import has_write_role
-from .recheck import AccessRecheck
+from .recheck import AccessRecheck, stop_long_sessions
 
 # Set while a sign-in is being refreshed. It collects failures that say nothing about the person.
 _outages: ContextVar[list | None] = ContextVar("outages", default=None)
@@ -43,6 +43,7 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         24, min=0, config=True, help="How long sessions keep running once the IdP refuses their owner's sign-in."
     )
 
+    longest_session = Callable(lambda team: 0, config=True, help="Hours a team's sessions may run. 0 is no limit.")
     read_client_secret = Callable(config=True, help="Returns the client secret, read again for each sign-in.")
 
     def __init__(self, **kwargs):
@@ -57,6 +58,8 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
             seconds = max(1, min(30, self.auth_refresh_age))
             self._timer = PeriodicCallback(recheck.run, seconds * 1000)
             self._timer.start()
+        self._clock = PeriodicCallback(lambda: stop_long_sessions(self, app.users, self.longest_session), 60_000)
+        self._clock.start()
         return super().get_handlers(app)
 
     async def get_user_groups(self, auth_state):

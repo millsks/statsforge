@@ -14,6 +14,7 @@ pytestmark = pytest.mark.skipif(not os.environ.get("STATSFORGE_CLUSTER"), reason
 
 HERE = Path(__file__).parent
 FRAUD, CREDIT = "retail-banking/fraud-analytics", "commercial-banking/credit-risk"
+BRIEF = "commercial-banking/quick-look"  # its sessions stop after 36 seconds without use
 
 
 def load(path):
@@ -224,10 +225,29 @@ def gone(session, seconds=90):
     return False
 
 
-def test_leaving_the_team_removes_an_idle_session(sessions, hub):
-    code = "import json; f = open('/run/idp/users.json', 'r+'); u = json.load(f); u['ben'] = []; "
+def entitle(hub, user, teams):
+    code = f"import json; f = open('/run/idp/users.json', 'r+'); u = json.load(f); u[{user!r}] = {teams!r}; "
     code += "f.seek(0); f.truncate(); json.dump(u, f)"
     assert python(hub["metadata"]["name"], code, container="idp")[0]
+
+
+def test_sessions_reserve_less_than_they_may_use(sessions):
+    resources = sessions["ana"].pod["spec"]["containers"][0]["resources"]
+    assert (resources["requests"]["cpu"], resources["limits"]["cpu"]) == ("250m", "500m")
+
+
+def test_an_unused_session_stops_and_its_pod_goes(sessions, hub, url):
+    entitle(hub, "kim", ["statsforge:commercial-banking:quick-look:member"])
+    unused = Session(url, "kim", BRIEF)
+    warning = "import sys; from pathlib import Path; "
+    warning += "print((Path(sys.prefix) / 'share/jupyter/labextensions/statsforge/static/remoteEntry.js').exists())"
+    assert python(unused.name, warning) == (True, "True\n")
+    assert gone(unused, 150)
+    assert sessions["ana"].works()
+
+
+def test_leaving_the_team_removes_an_idle_session(sessions, hub):
+    entitle(hub, "ben", [])
     assert gone(sessions["ben"])
     assert sessions["ana"].works()
 

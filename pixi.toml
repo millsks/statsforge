@@ -118,6 +118,16 @@ playwright-python = "*"
 [feature.demos.tasks]
 record = { cmd = "python demos/record.py", description = "Record the demo videos again" }
 
+# Tries the part of a session that runs in the browser.
+[feature.browser]
+platforms = ["linux-64", "linux-aarch64", "mac"]
+
+[feature.browser.dependencies]
+playwright-python = "*"
+
+[feature.browser.tasks]
+check-warning = { cmd = "pytest -v tests/test_idle_warning.py", description = "Check the warning before an idle session stops, in a browser" }
+
 # Installs Statsforge in a throwaway Kubernetes cluster and tries to break the walls between teams.
 [feature.cluster.dependencies]
 kubernetes-client = "*"
@@ -158,6 +168,7 @@ visualization = { features = ["py314", "session", "visualization"] }
 py315 = { features = ["py315", "hub", "gateway", "session", "dev"] }
 postgres17 = { features = ["postgres17"], no-default-feature = true }
 demos = { features = ["demos"], no-default-feature = true }
+browser = { features = ["py314", "session", "dev", "browser"] }
 release = { features = ["release"], no-default-feature = true }
 cluster = { features = ["py314", "hub", "gateway", "session", "dev", "cluster"] }
 data-science-py315 = { features = ["py315", "session", "data-science"] }

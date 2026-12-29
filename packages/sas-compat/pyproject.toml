@@ -24,6 +24,7 @@ Issues = "https://github.com/millsks/statsforge/issues"
 [tool.hatch.build.targets.wheel]
 packages = ["src/statsforge_sas"]
 
-# Turns on the server extension that lets Pixi sign in to the package gateway.
+# Turns on the server extension, and adds the part that runs in the browser.
 [tool.hatch.build.targets.wheel.shared-data]
 "jupyter/statsforge.json" = "etc/jupyter/jupyter_server_config.d/statsforge.json"
+"jupyter/labextension" = "share/jupyter/labextensions/statsforge"

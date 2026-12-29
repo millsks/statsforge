@@ -47,6 +47,12 @@ cpu_limit = 0.5
 mem_limit = "1G"
 libraries.warehouse = { kind = "postgres", schema = "credit" }
 
+[organizations.commercial-banking.teams.quick-look]
+title = "Quick Look"
+cpu_limit = 0.5
+mem_limit = "1G"
+idle_hours = 0.01
+
 [projects]
 channels = ["conda-forge"]
 pypi_index = "pypi"

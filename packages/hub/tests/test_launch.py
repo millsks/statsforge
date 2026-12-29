@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 import pytest
@@ -110,3 +111,51 @@ def test_an_organization_can_turn_projects_off(tmp_path):
     settings = load_settings(tmp_path / "statsforge.toml")
     assert settings.projects_for(settings.team(FRAUD)) is None
     assert settings.projects_for(settings.team(CREDIT))["channels"] == ["http://127.0.0.1:8083/conda/conda-forge"]
+
+
+def load(tmp_path, text):
+    shutil.copytree(ROOT / "packs", tmp_path / "packs", dirs_exist_ok=True)
+    (tmp_path / "statsforge.toml").write_text(text, encoding="utf-8")
+    return load_settings(tmp_path / "statsforge.toml")
+
+
+def with_settings(tmp_path, team="", org="", hub=""):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8").replace("idle_hours = 4 ", f"{hub} ")
+    text = text.replace('title = "Retail Banking"', f'title = "Retail Banking"\n{org}')
+    text = text.replace('title = "Fraud Analytics"', f'title = "Fraud Analytics"\n{team}')
+    settings = load(tmp_path, text)
+    return settings.team(FRAUD), settings.team(CREDIT)
+
+
+def test_the_closest_time_limit_wins(tmp_path):
+    fraud, credit = with_settings(tmp_path)
+    assert (fraud.idle_hours, fraud.max_hours) == (credit.idle_hours, credit.max_hours) == (4, 0)
+    fraud, credit = with_settings(tmp_path, hub="idle_hours = 8\nmax_hours = 72")
+    assert (fraud.idle_hours, fraud.max_hours) == (credit.idle_hours, credit.max_hours) == (8, 72)
+    fraud, credit = with_settings(tmp_path, org="idle_hours = 2.5")
+    assert (fraud.idle_hours, credit.idle_hours) == (2.5, 4)
+    fraud, _ = with_settings(tmp_path, org="idle_hours = 2", team="idle_hours = 0")
+    assert fraud.idle_hours == 0
+
+
+def test_sessions_reserve_less_than_their_limit(tmp_path):
+    fraud, _ = with_settings(tmp_path)
+    assert (fraud.cpu_request, fraud.mem_request, fraud.cpu_limit, fraud.mem_limit) == (0.25, "1G", 2, "4G")
+    fraud, _ = with_settings(tmp_path, team='cpu_request = 2\nmem_request = "4G"')
+    assert (fraud.cpu_request, fraud.mem_request) == (2, "4G")
+
+
+@pytest.mark.parametrize(
+    "team",
+    ["idle_hours = -1", "idle_hours = true", 'max_hours = "8"', "cpu_request = 3", 'mem_request = "5G"']
+    + ['mem_request = "4097M"', 'mem_request = "lots"', 'mem_request = "0G"', "mem_request = 1"],
+)
+def test_wrong_limits_are_refused(tmp_path, team):
+    with pytest.raises(SettingsError, match="fraud-analytics"):
+        with_settings(tmp_path, team=team)
+
+
+def test_a_small_limit_lowers_what_is_reserved(tmp_path):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8").replace("cpu_limit = 2", "cpu_limit = 0.1")
+    team = load(tmp_path, text.replace('mem_limit = "4G"', 'mem_limit = "512M"')).team(FRAUD)
+    assert (team.cpu_request, team.mem_request) == (0.1, "512M")

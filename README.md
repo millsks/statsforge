@@ -74,6 +74,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Processes and ports](docs/guides/processes-and-ports.md): what runs, what it listens on and who connects
 - [Database](docs/guides/database.md): schemas, roles and grants
 - [Secrets](docs/guides/secrets.md): where passwords and keys go, and how to change them
+- [When sessions stop](docs/guides/sessions.md): idle time, longest time and the warning
 - [Projects](docs/guides/projects.md): add packages for yourself or your team
 - [Install from packages](docs/guides/install.md): run a platform without a copy of this repository
 - [What a deployment has to provide](docs/guides/deployment.md): write or generate your own chart

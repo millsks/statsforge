@@ -1,6 +1,7 @@
 import asyncio
 import dataclasses
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -51,7 +52,11 @@ def test_the_pod_kubespawner_builds(monkeypatch):
         "seccompProfile": {"type": "RuntimeDefault"},
     }
     assert pod["metadata"]["labels"]["statsforge.dev/team"] == "fraud-analytics"
+    # What it reserves is less than what it may use.
+    assert container["resources"]["requests"] == {"cpu": 0.25, "memory": 1024**3}
+    assert container["resources"]["limits"] == {"cpu": 2.0, "memory": 4 * 1024**3}
     environment = {item["name"]: item["value"] for item in container["env"]}
+    assert environment["STATSFORGE_IDLE_HOURS"] == "4" and "STATSFORGE_STOP_AT" not in environment
     assert json.loads(environment["STATSFORGE_LIBRARIES"]) == {"fraud": {"kind": "sas", "path": "/libraries/fraud"}}
     assert json.loads(environment["STATSFORGE_PROJECTS"]) == PROJECTS
     mounts = {mount["mount_path"]: mount.get("read_only") for mount in container["volume_mounts"]}
@@ -165,3 +170,11 @@ def test_a_session_remembers_what_it_can_write_when_the_hub_restarts(kind, monke
         assert restarted(running.get_state()).can_write is given
     running.clear_state()
     assert "can_write" not in running.get_state()
+
+
+def test_a_session_knows_when_its_longest_time_ends():
+    launch = make()
+    timed = dataclasses.replace(launch, team=dataclasses.replace(launch.team, idle_hours=0, max_hours=8))
+    environment = pod_settings(timed, {})["environment"]
+    assert environment["STATSFORGE_IDLE_HOURS"] == "0"
+    assert abs(int(environment["STATSFORGE_STOP_AT"]) - time.time() - 8 * 3600) < 60

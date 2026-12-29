@@ -113,7 +113,9 @@ jobs:
         with:
           pixi-version: v0.87.0
           locked: true
-          environments: default demos data-science postgres17
+          environments: default browser demos data-science postgres17
+      - run: pixi run -e browser playwright install chromium-headless-shell
+      - run: pixi run check-warning
       - run: pixi run -e demos record --no-sandbox --to "$RUNNER_TEMP/demos"
       - uses: actions/upload-artifact@v7
         if: always()

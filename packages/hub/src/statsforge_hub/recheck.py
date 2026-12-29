@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from datetime import UTC, datetime, timedelta
 
 AT_ONCE = 10
 
@@ -72,6 +73,19 @@ class AccessRecheck:
             for name in _sessions(user):
                 self.log.warning("Stopping a session: %s hasn't signed in again", user.name)
                 self.authenticator.stop_session(user, name)
+
+
+def stop_long_sessions(authenticator, users, longest, now=None):
+    """Stop sessions that have run for as long as their team allows. ``longest`` gives a team's hours."""
+    now = now or datetime.now(UTC)
+    for user in list(users.values()):
+        for name in _sessions(user):
+            spawner = user.spawners[name]
+            hours = longest((spawner.user_options or {}).get("team", ""))
+            started = spawner.orm_spawner.started
+            if hours and started and now - started.replace(tzinfo=UTC) >= timedelta(hours=hours):
+                authenticator.log.warning("Stopping a session: %s's has run for %s hours", user.name, hours)
+                authenticator.stop_session(user, name)
 
 
 def _sessions(user) -> list[str]:
