@@ -20,6 +20,7 @@ pixi run dev
 | `statsforge.toml` | Organizations, teams, libraries, sign-in and addresses |
 | `pixi.toml` and `pixi.lock` | The exact software for the application and each pack |
 | `packs/` | One small file for each [pack](packs.md) |
+| `Containerfile` | Builds an image of the platform |
 | `examples/` | Made-up data to start with |
 | `.dev/` | Local data and passwords. Git ignores it. |
 
@@ -36,6 +37,31 @@ statsforge init my-platform \
 ```
 
 People's own [projects](projects.md) use the same channels, so one of them has to have `statsforge-sas`. If a channel needs a password, sign in with `pixi auth login`, and see [Package sources](package-sources.md) for sessions.
+
+## Build an image
+
+For Kubernetes or OpenShift, build one image from the same folder:
+
+```
+pixi lock
+podman build -t my-platform .
+```
+
+It contains UBI 9, the application and the data science pack, exactly as `pixi.lock` lists them. Only `pixi.toml`, `pixi.lock` and `packs/` are copied in, so settings, passwords and local data stay out. [Packs](packs.md#packs-on-kubernetes) explains how to add more, and the comments in the file explain channels that need a password. If you use your own channels, the build has to be able to reach them.
+
+[What a deployment has to provide](deployment.md) covers the chart.
+
+### Licenses and vulnerabilities
+
+If you share the image, you have to share the licenses of what is in it. Their texts are in `/app/licenses`, one folder for each conda package.
+
+To list what an image contains, and check it, use [pixi-sbom](https://millsks.github.io/pixi-sbom/). It reads `pixi.lock`, so it can run in your pipeline before the build:
+
+```
+pixi exec pixi-sbom --environment app --output app.cdx.json
+```
+
+It can also look up known vulnerabilities and enforce a license policy. Do the same for each pack. It doesn't cover UBI 9 itself, so scan the finished image too, with whatever your company uses.
 
 ## The packages
 

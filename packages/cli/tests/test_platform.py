@@ -1,3 +1,4 @@
+import re
 import tomllib
 from importlib import metadata
 from pathlib import Path
@@ -28,6 +29,11 @@ def test_a_new_platform_has_what_it_needs(tmp_path):
         assert (folder / "examples" / "libraries" / library).stat().st_size > 0
     assert (folder / "examples/database/fraud.sql").exists() and (folder / "examples/notebooks").is_dir()
     assert ".dev" in (folder / ".gitignore").read_text()
+
+    # What the image is built from is let through, and nothing else is.
+    copied = re.findall(r"^COPY (?!--from)(.+) \S+$", (folder / "Containerfile").read_text(), re.M)
+    allowed = (folder / ".dockerignore").read_text().split()
+    assert allowed == ["*", *(f"!{name}" for names in copied for name in names.split())]
 
     # The other commands work in it.
     assert find_root(folder / "examples") == folder

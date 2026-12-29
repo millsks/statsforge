@@ -25,15 +25,15 @@ pixi run statsforge pack list
 By default, everything runs from **one image** that holds the application and an environment for each pack. Sessions start from the image the hub is running from, so you don't repeat its tag anywhere.
 
 ```
-podman build -f deploy/images/Containerfile --build-arg ENVIRONMENTS="app data-science visualization" -t statsforge:dev .
+podman build --build-arg ENVIRONMENTS="app data-science visualization" -t my-platform .
 ```
 
-List `app` first, then every pack you turn on. A pack that isn't in the image can't start a session.
+Run this in a [platform folder](install.md), after `pixi lock`. List `app` first, then every pack you turn on. A pack that isn't in the image can't start a session.
 
 **A pack can have its own image instead.** That suits a very large pack, or one that changes often. Build it alone, then set `image` in its `pack.toml`:
 
 ```
-podman build -f deploy/images/Containerfile --build-arg ENVIRONMENTS=visualization -t visualization:dev .
+podman build --build-arg ENVIRONMENTS=visualization -t visualization .
 ```
 
 | | One image | A pack's own image |

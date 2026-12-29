@@ -51,6 +51,7 @@ spec:
 
         - name: hub
           image: statsforge:dev
+          command: [python, -m, statsforge_hub]
           env:
             - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
             - { name: STATSFORGE_RUN_DIR, value: /run/statsforge }

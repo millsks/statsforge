@@ -1,0 +1,42 @@
+# Build one image for the whole platform, from this folder. It holds the application and the data science pack:
+#   pixi lock
+#   podman build -t my-platform .
+#
+# To add packs, list their environments after "app":
+#   podman build --build-arg ENVIRONMENTS="app data-science visualization" -t my-platform .
+#
+# To give a pack its own image, build it alone and set `image` in its pack.toml:
+#   podman build --build-arg ENVIRONMENTS=visualization -t visualization .
+#
+# If your channels need a password, save it in a file made by `RATTLER_AUTH_FILE=auth.json pixi auth login ...`:
+#   podman build --secret id=pixi-auth,src=auth.json -t my-platform .
+#
+# The base supplies only the operating system. Everything else comes from pixi.lock.
+ARG BASE=registry.access.redhat.com/ubi9/ubi-minimal:latest
+ARG PIXI=ghcr.io/prefix-dev/pixi:0.87.0
+
+FROM ${PIXI} AS pixi
+
+FROM ${BASE} AS build
+ARG ENVIRONMENTS="app data-science"
+COPY --from=pixi /usr/local/bin/pixi /usr/local/bin/pixi
+WORKDIR /app
+COPY pixi.toml pixi.lock ./
+COPY packs packs
+# The first environment is the one that commands use. Installing leaves license texts behind, so they are copied.
+RUN --mount=type=secret,id=pixi-auth set -eu; export PIXI_CACHE_DIR=/tmp/cache; \
+    if [ -f /run/secrets/pixi-auth ]; then export RATTLER_AUTH_FILE=/run/secrets/pixi-auth; fi; \
+    for name in ${ENVIRONMENTS}; do pixi install --locked -e "$name"; done; \
+    set -- ${ENVIRONMENTS}; ln -s "/app/.pixi/envs/$1" /app/env; \
+    for texts in /tmp/cache/pkgs/*/info/licenses; do \
+        package="${texts#/tmp/cache/pkgs/}"; mkdir -p "/app/licenses/${package%/info/licenses}"; \
+        cp -R "$texts/." "/app/licenses/${package%/info/licenses}/"; \
+    done
+
+FROM ${BASE}
+COPY --from=build /app /app
+ENV PATH=/app/env/bin:/usr/bin:/bin HOME=/tmp
+WORKDIR /app
+# OpenShift replaces this with an arbitrary user ID in group 0. Files stay read-only to it.
+USER 1001:0
+CMD ["python", "-m", "statsforge_hub"]

@@ -76,6 +76,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Secrets](docs/guides/secrets.md): where passwords and keys go, and how to change them
 - [Projects](docs/guides/projects.md): add packages for yourself or your team
 - [Install from packages](docs/guides/install.md): run a platform without a copy of this repository
+- [What a deployment has to provide](docs/guides/deployment.md): write or generate your own chart
 - [Package sources](docs/guides/package-sources.md): private channels, passwords and who can use them
 - [Packs](docs/guides/packs.md): make your own
 - [Scan SAS programs](docs/guides/scan-sas-programs.md): find out what your programs use and how hard they are to move
@@ -96,7 +97,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 | `demos` | Scripts that make the recordings |
 | `docs` | Architecture, decisions, guides, demos and infographics |
 | `images` | The logo as SVG, PNG and JPEG |
-| `deploy` | Kubernetes manifests, the image build and bare-metal notes |
+| `deploy` | Kubernetes manifests, the image checks and bare-metal notes |
 
 `packages/hub/src/statsforge_hub/launch.py` and everything in `packages/gateway` keep teams apart. Review changes to them with extra care.
 

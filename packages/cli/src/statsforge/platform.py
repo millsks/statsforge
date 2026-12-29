@@ -48,6 +48,9 @@ def create(folder: Path, channels: list[str]) -> Path:
             target.write_bytes(file.read_bytes())
     (folder / "pixi.toml").write_text(tomlkit.dumps(manifest), encoding="utf-8")
     (folder / "statsforge.toml").write_text(tomlkit.dumps(settings), encoding="utf-8")
+    (folder / "Containerfile").write_bytes(pixi.with_name("Containerfile").read_bytes())
+    # An image needs only these. In particular, local data and passwords have to stay out of it.
+    (folder / ".dockerignore").write_text("*\n!pixi.toml\n!pixi.lock\n!packs\n", encoding="utf-8")
     (folder / ".gitignore").write_text(
         "# Installed software, and local data and passwords\n.pixi\n.dev\n", encoding="utf-8"
     )
