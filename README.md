@@ -62,7 +62,7 @@ lib("warehouse")["alerts"].read()  # tables in PostgreSQL
 
 To add a package that isn't in the pack, make your own project. See [Projects](docs/guides/projects.md).
 
-To see access being removed, edit `.dev/users.json` while a session is running, then reload the hub's home page. The recheck happens every 300 seconds; lower `recheck_access_seconds` in `statsforge.toml` to see it sooner.
+To see access being removed, edit `.dev/users.json` while a session is running. The session stops at the next recheck, within about five minutes. Lower `recheck_access_seconds` in `statsforge.toml` to see it sooner.
 
 ## Documentation
 
@@ -119,7 +119,7 @@ See [Contributing](CONTRIBUTING.md). Report security problems privately, as the 
 - **Local sessions aren't isolated.** They all run as you. The settings file has to opt in, and it must never be used on a shared server.
 - **Kubernetes is untested on a cluster.** The manifests build and pod settings have unit tests, but nothing has been deployed. CI builds and starts the images, but doesn't publish them. Each pack needs an `image` in its `pack.toml` first.
 - **Team volumes are created by hand** on Kubernetes, named `team-<organization>--<team>`.
-- **A session that touches nothing isn't rechecked.** Access is rechecked before each launch, on hub visits and when a session uses database libraries. A session that does none of these can keep its team folder after a role change.
+- **Going from member to reader doesn't stop a session.** Database access changes at the next recheck, but a session that is already running can still write to the team folder until it stops.
 - **SAS and Parquet libraries are read-only.** Object storage isn't built yet.
 - **The gateway reads whole columns and rows, not totals.** Grouping happens in the session for now.
 - **The admin role** has no extra powers beyond `member` yet.

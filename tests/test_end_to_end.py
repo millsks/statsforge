@@ -308,6 +308,44 @@ def test_launches_at_the_same_moment_fill_the_limit_exactly(site):
     stop_all(url, refused[0])
 
 
+def test_an_idle_session_stops_but_an_outage_stops_nothing(site):
+    """Nothing here visits the hub or uses data while the sessions are being watched."""
+    url, folder = site
+    browser = stop_all(url, "ben")
+    base = start(browser, url, "ben", CREDIT)
+    assert isinstance(base, str), base.text
+    file = folder / ".dev" / "users.json"
+    before = file.read_text()
+    try:
+        file.write_text("{")  # the test IdP now fails every request
+        time.sleep(6)
+        assert session_environment(folder, "ben", CREDIT)
+        # The session and the hub stay usable, but no new session starts.
+        assert browser.get(base + "api/contents/", timeout=30).ok
+        assert browser.get(f"{url}/hub/api/user", headers={"Referer": f"{url}/hub/home"}, timeout=30).ok
+        assert "accounts" in run_in_session(folder, "ben", CREDIT, SHOW)
+        refused = browser.post(
+            f"{url}/hub/api/users/ben/servers/new",
+            params={"_xsrf": xsrf(browser, "/hub/")},
+            json={"team": CREDIT, "pack": PACK},
+            headers={"Referer": f"{url}/hub/home"},
+            timeout=60,
+        )
+        assert (refused.status_code, "sign-in service" in refused.text) == (503, True), refused.text
+
+        file.write_text(json.dumps({**json.loads(before), "ben": []}))
+        for _ in range(40):
+            time.sleep(0.5)
+            try:
+                session_environment(folder, "ben", CREDIT)
+            except AssertionError:
+                break
+        else:
+            pytest.fail("The session is still running")
+    finally:
+        file.write_text(before)
+
+
 def test_removing_a_role_stops_the_session(site):
     url, folder = site
     browser, _ = sign_in(url, "cam")
