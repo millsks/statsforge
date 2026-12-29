@@ -44,7 +44,12 @@ def test_the_pod_kubespawner_builds(monkeypatch):
 
     spec, container = pod["spec"], pod["spec"]["containers"][0]
     assert spec["automount_service_account_token"] is False
-    assert container["security_context"]["allowPrivilegeEscalation"] is False
+    assert container["security_context"] == {
+        "allowPrivilegeEscalation": False,
+        "capabilities": {"drop": ["ALL"]},
+        "runAsNonRoot": True,
+        "seccompProfile": {"type": "RuntimeDefault"},
+    }
     assert pod["metadata"]["labels"]["statsforge.dev/team"] == "fraud-analytics"
     environment = {item["name"]: item["value"] for item in container["env"]}
     assert json.loads(environment["STATSFORGE_LIBRARIES"]) == {"fraud": {"kind": "sas", "path": "/libraries/fraud"}}
