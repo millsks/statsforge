@@ -1,9 +1,13 @@
+import asyncio
 import copy
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from statsforge_gateway.access import AccessDenied, Caller, decide, find_target
+from statsforge_gateway.access import AccessDenied, Caller, HubClient, decide, find_target
 from statsforge_hub.settings import load_settings
+from tornado.httpclient import HTTPClientError
 
 FRAUD, CREDIT = "retail-banking/fraud-analytics", "commercial-banking/credit-risk"
 IDENTITY = {"kind": "user", "name": "ana", "scopes": ["access:servers!server=ana/", "users:activity!user=ana"]}
@@ -69,3 +73,35 @@ def test_libraries_belong_to_teams():
     for name in ("fraud", "missing", "credit", ""):
         with pytest.raises(AccessDenied):
             find_target(settings, Caller("ana", FRAUD, True), name)
+
+
+@pytest.mark.parametrize(
+    ("answers", "accepted", "asked"),
+    [
+        ([200, 200], True, 2),
+        ([403, 200, 200], True, 3),  # the hub's database connection was cut, so it refused by mistake
+        ([200, 500, 200], True, 3),
+        ([403, 403], False, 2),
+        ([599], False, 1),
+    ],
+)
+def test_a_refusal_has_to_be_repeated(monkeypatch, answers, accepted, asked):
+    calls = []
+
+    class Client:
+        async def fetch(self, request):
+            code = answers[len(calls)]
+            calls.append(request.url)
+            if code != 200:
+                raise HTTPClientError(code)
+            body = json.dumps(USER if request.url.endswith("/users/ana") else IDENTITY).encode()
+            return SimpleNamespace(body=body)
+
+    monkeypatch.setattr("statsforge_gateway.access.AsyncHTTPClient", Client)
+    hub = HubClient("http://hub/hub/api", "gateway")
+    if accepted:
+        assert asyncio.run(hub.caller("session")).username == "ana"
+    else:
+        with pytest.raises(AccessDenied):
+            asyncio.run(hub.caller("session"))
+    assert len(calls) == asked
