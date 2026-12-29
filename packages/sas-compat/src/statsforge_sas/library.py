@@ -1,10 +1,11 @@
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pandas as pd
 
+from .copies import CantSave, Copies
 from .database import DataError
 from .files import DATASET, OTHER_FILES, TRANSPORT, read_sas_file
 
@@ -14,35 +15,74 @@ class Dataset:
     name: str
     path: Path
     catalog: Path | None = None
+    copies: Copies = Copies(None)
 
-    def _read(self, labels: bool, **options) -> pd.DataFrame:
+    @property
+    def _is_parquet(self) -> bool:
+        return self.path.suffix.lower() == ".parquet"
+
+    def _read(self, labels: bool, encoding: str | None, **options) -> pd.DataFrame:
         catalog = self.catalog if labels and self.path.suffix.lower() == DATASET else None
-        return read_sas_file(self.path, catalog=catalog, **options).frame
+        copy = self.copies.find(self.path, encoding)
+        if copy and not copy.current:
+            try:
+                copy = self.copies.make(self.path, copy.about["encoding"])
+            except CantSave:  # readers can't write to the team folder
+                encoding, copy = copy.about["encoding"], None
+        if copy:
+            return copy.read(catalog=catalog, **options).frame
+        return read_sas_file(self.path, catalog=catalog, encoding=encoding, **options).frame
 
     def head(self, rows: int = 5, labels: bool = True, encoding: str | None = None) -> pd.DataFrame:
-        if self.path.suffix.lower() == ".parquet":
+        if self._is_parquet:
             return pd.read_parquet(self.path).head(rows)
         if rows < 1:
-            return self._read(labels, encoding=encoding, rows=1).head(0)
-        return self._read(labels, encoding=encoding, rows=rows)
+            return self._read(labels, encoding, rows=1).head(0)
+        return self._read(labels, encoding, rows=rows)
 
-    def read(self, columns: list[str] | None = None, labels: bool = True, encoding: str | None = None) -> pd.DataFrame:
+    def read(
+        self,
+        columns: list[str] | None = None,
+        labels: bool = True,
+        encoding: str | None = None,
+        original: bool = False,
+    ) -> pd.DataFrame:
         """Read the data.
 
         labels: replace coded values with their labels from the library's format catalog.
             Use False for the stored values.
         encoding: the text's real encoding, for a file that is marked with the wrong one.
+        original: read the SAS file itself, even if ``convert`` made a copy.
         """
-        if self.path.suffix.lower() == ".parquet":
+        if self._is_parquet:
             return pd.read_parquet(self.path, columns=columns)
-        return self._read(labels, encoding=encoding, columns=columns)
+        source = replace(self, copies=Copies(None)) if original else self
+        return source._read(labels, encoding, columns=columns)
+
+    def convert(self, encoding: str | None = None) -> int:
+        """Keep a copy in the team folder that is much faster to read. Returns the number of rows.
+
+        Everyone on the team then uses the copy, and nothing else changes. When the SAS file changes, the next read
+        makes a new one. If the copy is already up to date, this does nothing.
+        """
+        if self._is_parquet:
+            raise DataError(f"{self.path.name} is already Parquet, so it's fast to read.")
+        copy = self.copies.find(self.path)
+        if copy and copy.current and copy.about["encoding"] == encoding:
+            return copy.rows
+        return self.copies.make(self.path, encoding).rows
+
+    def remove_copy(self) -> bool:
+        """Delete the copy that ``convert`` made. Returns False if there was none. The SAS file stays."""
+        return self.copies.remove(self.path)
 
     @property
     def labels(self) -> dict[str, str | None]:
         """Column names and their SAS labels."""
-        if self.path.suffix.lower() == ".parquet":
+        if self._is_parquet:
             return {name: None for name in self.head(0).columns}
-        return read_sas_file(self.path, names_only=True).labels
+        copy = self.copies.find(self.path)
+        return copy.labels if copy and copy.current else read_sas_file(self.path, names_only=True).labels
 
 
 class Library:
@@ -72,7 +112,7 @@ class Library:
                     raise DataError(f"{file.name} is {OTHER_FILES[file.suffix.lower()]}.")
             raise KeyError(f"No dataset {name!r} in library {self.name!r}. Found: {', '.join(files) or 'none'}")
         catalog = next((f for f in self.path.iterdir() if f.name.lower() == "formats.sas7bcat"), None)
-        return Dataset(name.lower(), files[name.lower()], catalog)
+        return Dataset(name.lower(), files[name.lower()], catalog, Copies.of(self.name))
 
     def __repr__(self):
         return f"Library({self.name!r}: {', '.join(self) or 'empty'})"

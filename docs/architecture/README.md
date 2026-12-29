@@ -142,7 +142,7 @@ lib("warehouse")["alerts"].head()  # a PostgreSQL schema
 ### SAS files
 
 - **Source files are read-only.** SAS can't open `.sas7bdat` files written by pyreadstat. New work is saved to team storage or PostgreSQL.
-- **Large files should be converted once** to Parquet in team storage.
+- **Large files can be converted once** to Parquet in team storage. [Later reads use the copy](../guides/read-sas-files.md#make-large-files-fast), which is made again when the SAS file changes.
 - **Encrypted files are unproven.** Encryption, unusual encodings and custom formats need testing on real files.
 
 ### One database, several schemas

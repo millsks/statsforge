@@ -1,0 +1,175 @@
+"""Parquet copies of SAS files, kept in the team folder because they are much faster to read.
+
+A copy holds the values as SAS stores them. Dates and labels are worked out on each read by the same code that reads
+the original, so both give the same result. Each copy records which version of the original it was made from.
+"""
+
+import json
+import os
+import uuid
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from .database import DataError
+from .files import SasFile, find_names, finish, read_stored
+
+KEY = b"statsforge"
+VERSION = 1  # raise this if the way copies are written changes, and old ones are made again
+FIRST = 10_000  # rows to read before the size of a row is known
+PIECE = 128 << 20  # bytes in memory at a time, roughly
+ROWS_IN_GROUP = 200_000
+
+
+@dataclass(frozen=True)
+class Copies:
+    """Where one library's copies are. ``folder`` is None outside a session."""
+
+    folder: Path | None
+
+    @classmethod
+    def of(cls, library: str) -> Copies:
+        team = os.environ.get("STATSFORGE_TEAM_FOLDER")
+        return cls(Path(team) / ".sas-copies" / library if team else None)
+
+    def _path(self, source: Path) -> Path:
+        return self.folder / f"{source.stem.lower()}.parquet"
+
+    def find(self, source: Path, encoding: str | None = None) -> Copy | None:
+        """The copy of this file, whether or not it's up to date."""
+        if self.folder is None:
+            return None
+        try:
+            about = json.loads(pq.read_metadata(self._path(source)).metadata[KEY])
+        except OSError, pa.ArrowInvalid, KeyError, TypeError, ValueError:
+            return None  # there is none, or it's damaged
+        if about.get("version") != VERSION or (encoding and encoding != about["encoding"]):
+            return None
+        return Copy(self._path(source), source, about)
+
+    def make(self, source: Path, encoding: str | None = None) -> Copy:
+        if self.folder is None:
+            raise DataError("Copies are kept in the team folder, so they only work in a Statsforge session.")
+        _state(source)  # a problem with the original isn't a problem with the team folder
+        new = self.folder / f".{uuid.uuid4().hex}.tmp"
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            for folder in (self.folder.parent, self.folder):
+                with suppress(OSError):  # someone else on the team may own it
+                    folder.chmod(0o775)
+            about = _write(source, new, encoding)
+            os.replace(new, self._path(source))  # so nobody ever sees part of a copy
+        except (PermissionError, OSError) as error:
+            raise CantSave(f"The copy can't be saved in the team folder: {error.strerror or error}.") from error
+        finally:
+            with suppress(OSError):
+                new.unlink(missing_ok=True)
+        return Copy(self._path(source), source, about)
+
+    def remove(self, source: Path) -> bool:
+        if self.folder is None or not self._path(source).exists():
+            return False
+        try:
+            self._path(source).unlink()
+        except OSError as error:
+            raise CantSave(f"The copy can't be removed from the team folder: {error.strerror}.") from error
+        return True
+
+
+class CantSave(DataError):
+    pass
+
+
+@dataclass(frozen=True)
+class Copy:
+    path: Path
+    source: Path
+    about: dict
+
+    @property
+    def current(self) -> bool:
+        return self.about["source"] == _state(self.source)
+
+    @property
+    def rows(self) -> int:
+        return self.about["rows"]
+
+    @property
+    def labels(self) -> dict:
+        return self.about["labels"]
+
+    def read(self, columns=None, rows=0, catalog=None):
+        """The same as reading the original."""
+        names = find_names(self.about["labels"], columns, self.source.name) if columns is not None else None
+        with pq.ParquetFile(self.path) as file:
+            if rows:
+                batches = file.iter_batches(batch_size=rows, columns=names)
+                table = pa.Table.from_batches(
+                    [batch for batch, _ in zip(batches, (1,), strict=False)], self._schema(file, names)
+                )
+            else:
+                table = file.read(columns=names)
+        frame = table.to_pandas()
+        if names is not None:
+            frame = frame[names]
+        result = SasFile(frame, self.about["labels"], self.about["formats"])
+        return finish(self.source, result, catalog, self.about["file_encoding"])
+
+    def _schema(self, file, names):
+        schema = file.schema_arrow
+        if names is None:
+            return schema
+        return pa.schema([schema.field(name) for name in names], schema.metadata)
+
+
+def _state(source: Path) -> list:
+    """Changes when the file does. Equal, not newer, because an older version may be put back."""
+    found = source.stat()
+    return [source.name, found.st_size, found.st_mtime_ns]
+
+
+def _write(source: Path, new: Path, encoding) -> dict:
+    before, done, rows = _state(source), 0, FIRST
+    writer = None
+    try:
+        while True:
+            piece, file_encoding = read_stored(source, encoding=encoding, rows=rows, skip=done)
+            if writer is None:
+                schema = _schema(piece)
+                about = {
+                    "version": VERSION,
+                    "source": before,
+                    "encoding": encoding,
+                    "file_encoding": file_encoding,
+                    "labels": piece.labels,
+                    "formats": piece.formats,
+                }
+                writer = pq.ParquetWriter(new, schema, compression="zstd")
+            table = pa.Table.from_pandas(piece.frame, preserve_index=False).cast(schema)
+            writer.write_table(table, row_group_size=ROWS_IN_GROUP)
+            done += len(piece.frame)
+            if len(piece.frame) < rows:
+                break
+            rows = max(1000, min(5_000_000, PIECE * len(piece.frame) // max(1, table.nbytes)))
+        if _state(source) != before:
+            raise DataError(f"{source.name} changed while it was being copied. Try again when it's finished.")
+        about["rows"] = done
+        writer.add_key_value_metadata({KEY: json.dumps(about).encode()})
+        return about
+    finally:
+        if writer is not None:
+            writer.close()
+
+
+def _schema(piece: SasFile) -> pa.Schema:
+    """Fixed from the start, because a piece with only missing values doesn't show its type."""
+    found = pa.Schema.from_pandas(piece.frame, preserve_index=False)
+    fields = []
+    for field in found:
+        kind = field.type if pa.types.is_floating(field.type) else pa.large_string()
+        label = piece.labels.get(field.name)
+        fields.append(pa.field(field.name, kind, metadata={"label": label} if label else None))
+    return pa.schema(fields, metadata=found.metadata)

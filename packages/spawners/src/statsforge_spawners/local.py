@@ -64,6 +64,7 @@ class LocalTeamSpawner(RemembersAccess, SimpleLocalProcessSpawner):
         self.environment = {
             "PATH": f"{environment / 'bin'}:{os.defpath}",
             "STATSFORGE_TEAM": launch.team.key,
+            "STATSFORGE_TEAM_FOLDER": str(root / "team"),
             "STATSFORGE_PACK": launch.pack.name,
             **time_limits(launch.team),
             "STATSFORGE_LIBRARIES": json.dumps(libraries),

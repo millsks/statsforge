@@ -77,6 +77,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
             **search_path,
             "HOME": "/work/home",
             "STATSFORGE_TEAM": team.key,
+            "STATSFORGE_TEAM_FOLDER": "/work/team",
             "STATSFORGE_PACK": launch.pack.name,
             **time_limits(team),
             # KubeSpawner formats environment values as templates, so JSON braces are doubled.
