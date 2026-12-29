@@ -78,9 +78,36 @@ def url(tunnel):
     return "http://127.0.0.1:8000"
 
 
+def node_of(label):
+    (pod,) = get("pods", "-l", label, "--field-selector=status.phase=Running")["items"]
+    return pod["spec"]["nodeName"]
+
+
+@contextlib.contextmanager
+def only_on(chosen):
+    """New pods start on these nodes. It does nothing if they are all there are."""
+    closed = [node for node in all_nodes() if node not in chosen]
+    try:
+        for node in closed:
+            cluster.kubectl("cordon", node)
+        yield
+    finally:
+        for node in closed:
+            cluster.kubectl("uncordon", node)
+
+
+def all_nodes():
+    return [node["metadata"]["name"] for node in get("nodes")["items"]]
+
+
 @pytest.fixture(scope="module")
 def sessions(url):
-    return {user: Session(url, user, team) for user, team in (("ana", FRAUD), ("fay", FRAUD), ("ben", CREDIT))}
+    """Ana's session is on the hub's node. With several nodes, the others are somewhere else."""
+    hub, busy = node_of("statsforge.dev/component=app"), node_of("app=postgres")
+    with only_on([hub]):
+        found = {"ana": Session(url, "ana", FRAUD)}
+    with only_on([node for node in all_nodes() if node not in (hub, busy)] or [hub]):
+        return found | {"fay": Session(url, "fay", FRAUD), "ben": Session(url, "ben", CREDIT)}
 
 
 @pytest.fixture(scope="module")
@@ -94,6 +121,14 @@ def test_sessions_run_from_the_hubs_image(sessions, hub):
     for session in sessions.values():
         assert session.works()
         assert session.pod["spec"]["containers"][0]["image"] == images["hub"]
+
+
+def test_sessions_are_on_different_nodes(sessions):
+    if len(all_nodes()) == 1:
+        pytest.skip("this cluster has one node")
+    places = {user: session.pod["spec"]["nodeName"] for user, session in sessions.items()}
+    # So the checks below, on shared folders and on network rules, also cross from one node to another.
+    assert places["ana"] not in (places["fay"], places["ben"])
 
 
 def test_each_session_has_only_its_teams_volumes(sessions):
@@ -195,6 +230,31 @@ def test_leaving_the_team_removes_an_idle_session(sessions, hub):
     assert python(hub["metadata"]["name"], code, container="idp")[0]
     assert gone(sessions["ben"])
     assert sessions["ana"].works()
+
+
+def test_a_session_can_start_again_when_its_node_goes_away(sessions, url):
+    """Someone empties a node for maintenance. The session on it ends, and its files are there on another node."""
+    fay = sessions["fay"]
+    node = fay.pod["spec"]["nodeName"]
+    if len(all_nodes()) == 1:
+        pytest.skip("this cluster has one node")
+    assert execute(fay.name, "sh", "-c", "echo kept > /work/home/note.txt")[0]
+    try:
+        cluster.kubectl("drain", node, "--ignore-daemonsets", "--delete-emptydir-data", "--force", "--timeout=120s")
+        assert sessions["ana"].works()
+        for _ in range(90):  # until the hub has noticed
+            state = fay.browser.get(f"{url}/hub/api/users/fay", headers={"Referer": f"{url}/hub/home"}, timeout=30)
+            if not any(server["ready"] or server["pending"] for server in state.json()["servers"].values()):
+                break
+            time.sleep(1)
+        else:
+            pytest.fail("The hub still thinks the session is running")
+        again = Session(url, "fay", FRAUD)
+        assert again.pod["spec"]["nodeName"] != node
+        assert execute(again.name, "cat", "/work/home/note.txt") == (True, "kept\n")
+        sessions["fay"] = again
+    finally:
+        cluster.kubectl("uncordon", node)
 
 
 def test_sessions_outlive_the_hub(sessions, tunnel, url):

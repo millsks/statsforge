@@ -172,9 +172,11 @@ jobs:
 
   # Installs into a real, small Kubernetes, then tries to cross from one team to another.
   cluster:
+    strategy:
+      fail-fast: false
+      matrix:
+        nodes: [1, 3]
     runs-on: ubuntu-latest
-    env:
-      KUBECONFIG: /etc/rancher/k3s/k3s.yaml
     steps:
       - uses: actions/checkout@v7
       - uses: prefix-dev/setup-pixi@v0.11.4
@@ -182,9 +184,14 @@ jobs:
           pixi-version: v0.87.0
           locked: true
           environments: cluster release
-      - name: k3s
+      - if: matrix.nodes == 3
         run: |
-          which socat || echo 'socat is missing'
+          curl -sfL https://raw.githubusercontent.com/k3d-io/k3d/v5.9.0/install.sh | TAG=v5.9.0 bash
+          pixi run cluster-nodes
+      - if: matrix.nodes == 1
+        run: |
+          echo KUBECONFIG=/etc/rancher/k3s/k3s.yaml >> "$GITHUB_ENV"
+          export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
           sudo apt-get install -qq -y socat > /dev/null  # Docker needs it for port forwarding
           curl -sfL https://get.k3s.io |
             INSTALL_K3S_VERSION=v1.37.4+k3s1 sh -s - --docker --disable traefik --write-kubeconfig-mode 644

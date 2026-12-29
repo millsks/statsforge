@@ -1,5 +1,6 @@
 """Install Statsforge into a throwaway Kubernetes cluster, the way a company would install it.
 
+    pixi run cluster-nodes    make a cluster with three nodes first, if you want one (needs k3d)
     pixi run cluster-up       build the packages and one image, then install them with made-up users
     pixi run cluster-check    sign in, start sessions, and try to cross from one team to another
     pixi run cluster-open     use it in a browser
@@ -28,7 +29,8 @@ BUILD = ROOT / ".dev" / "cluster"
 # The same address on this computer and inside the image, because pixi.lock records it.
 CHANNEL = Path("/tmp/statsforge-test-channel")  # noqa: S108
 BASE = "registry.access.redhat.com/ubi9/ubi-minimal:latest"
-LOCAL = re.compile(r"colima(-.+)?|default|k3s|rancher-desktop")
+LOCAL = re.compile(r"colima(-.+)?|k3d-.+|default|k3s|rancher-desktop")
+NODES, K3S = "statsforge", "rancher/k3s:v1.37.4-k3s1"
 
 
 def say(message: str):
@@ -94,6 +96,23 @@ def build():
     docker("build", "-f", BUILD / "Containerfile", "--build-arg", "BASE=statsforge-test-base", "-t", IMAGE, BUILD)
 
 
+def nodes():
+    """Three nodes as containers. They share one folder, which stands in for network storage."""
+    if not shutil.which("k3d"):
+        sys.exit("This needs k3d. See https://k3d.io, or run `brew install k3d`.")
+    shared = f"{NODES}-storage:/var/lib/rancher/k3s/storage@all"
+    options = ("--servers", "1", "--agents", "2", "--volume", shared, "--image", K3S, "--no-lb", "--wait")
+    run("k3d", "cluster", "create", NODES, *options, "--k3s-arg", "--disable=traefik@server:0")
+    say(f"Made a cluster with three nodes, and switched kubectl to it. Remove it with `k3d cluster delete {NODES}`.")
+
+
+def copy_image():
+    """Nodes that run in containers can't see Docker's images, so they need copies."""
+    if context().startswith("k3d-"):
+        say("Copying the image to each node")
+        run("k3d", "image", "import", IMAGE, "-c", context().removeprefix("k3d-"), stdout=subprocess.DEVNULL)
+
+
 def _clean() -> dict:
     return {name: value for name, value in os.environ.items() if not name.startswith(("PIXI_", "CONDA_"))}
 
@@ -151,6 +170,7 @@ def make_secrets():
 
 def install():
     say(f"Installing into the namespace {NAMESPACE}")
+    copy_image()
     share_storage()
     run("kubectl", "--context", context(), "apply", "-f", HERE / "overlay" / "namespace.yaml", capture_output=True)
     make_secrets()
@@ -239,4 +259,4 @@ def down():
 
 
 if __name__ == "__main__":
-    {"up": up, "install": install, "open": open_it, "down": down}[sys.argv[1]]()
+    {"nodes": nodes, "up": up, "install": install, "open": open_it, "down": down}[sys.argv[1]]()

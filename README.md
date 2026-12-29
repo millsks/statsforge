@@ -119,7 +119,7 @@ See [Contributing](CONTRIBUTING.md). Report security problems privately, as the 
 ## Known limits
 
 - **Local sessions aren't isolated.** They all run as you. The settings file has to opt in, and it must never be used on a shared server.
-- **OpenShift is untested.** CI installs Statsforge into a small Kubernetes and checks that teams stay apart, but it hasn't run on OpenShift, on several nodes or with real shared storage. The project doesn't publish an image.
+- **OpenShift is untested.** CI installs Statsforge into a small Kubernetes and checks that teams stay apart, but it hasn't run on OpenShift or with real shared storage. The project doesn't publish an image.
 - **Team volumes are created by hand** on Kubernetes, named `team-<organization>--<team>`.
 - **SAS and Parquet libraries are read-only.** Object storage isn't built yet.
 - **The gateway reads whole columns and rows, not totals.** Grouping happens in the session for now.

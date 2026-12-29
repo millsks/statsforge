@@ -123,6 +123,7 @@ record = { cmd = "python demos/record.py", description = "Record the demo videos
 kubernetes-client = "*"
 
 [feature.cluster.tasks]
+cluster-nodes = { cmd = "python tests/cluster/cluster.py nodes", description = "Make a test cluster with three nodes, using k3d" }
 cluster-up = { cmd = "python tests/cluster/cluster.py up", description = "Install into a test cluster, such as Colima's" }
 cluster-install = { cmd = "python tests/cluster/cluster.py install", description = "Install again, with the image already built" }
 cluster-check = { cmd = "pytest -v tests/cluster", env = { STATSFORGE_CLUSTER = "1" }, description = "Check the test cluster" }
