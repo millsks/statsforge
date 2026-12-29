@@ -59,6 +59,7 @@ c.StatsforgeAuthenticator.login_service = oidc.get("title", "single sign-on")
 c.Authenticator.manage_groups = True
 c.Authenticator.enable_auth_state = True
 c.Authenticator.auth_refresh_age = hub.get("recheck_access_seconds", 300)
+c.StatsforgeAuthenticator.expired_sign_in_hours = hub.get("expired_sign_in_hours", 24)
 c.Authenticator.refresh_pre_spawn = True
 c.Authenticator.auth_refresh_strict = True
 

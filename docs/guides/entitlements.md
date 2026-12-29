@@ -25,3 +25,25 @@ Someone with both roles in a team gets the higher one. Anything that doesn't mat
 - Send the claim in the userinfo response. Statsforge reads it there, not from the ID token.
 - Return only the entitlements with the Statsforge prefix, to keep responses small.
 - Look groups up fresh for each userinfo request. If the IdP returns a copy saved at sign-in, removing someone from a team won't take effect until they sign in again.
+- Allow refresh tokens for the Statsforge client. The hub uses them to keep checking access after a sign-in's first token expires. Without them, it can't tell an expired sign-in from a disabled account.
+
+## When access is checked again
+
+The hub asks the IdP again before each launch, and every five minutes for everyone with a running session, even if the session is idle.
+
+| The IdP's answer | What happens |
+| --- | --- |
+| Still on the team | Nothing |
+| No longer on the team | That team's sessions stop |
+| No answer, or an error | Sessions keep running and stay usable. New ones can't start. The hub tries again every 30 seconds. |
+| The saved sign-in is refused | Sessions keep running for 24 hours, then stop. Signing in again starts the time over. |
+
+Change the times in the settings file:
+
+```toml
+[hub]
+recheck_access_seconds = 300
+expired_sign_in_hours = 24
+```
+
+The 24 hours start again if the hub restarts.
