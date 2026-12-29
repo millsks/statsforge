@@ -14,11 +14,39 @@ Everyone on the team can read everything in these files. To hide some rows or co
 
 | Option | What it does |
 | --- | --- |
-| `columns=["ID", "BALANCE"]` | Reads only these columns, which is faster for wide files |
+| `columns=["ID", "BALANCE"]` | Reads only these columns, in this order. This is faster for wide files. |
 | `labels=False` | Keeps stored values instead of their labels |
 | `encoding="windows-1252"` | Reads text correctly when the file is marked with the wrong encoding |
+| `original=True` | Reads the SAS file even if there is a [faster copy](#make-large-files-fast) |
 
 Use `.head()` for the first few rows, and `.labels` for the column descriptions.
+
+## Make large files fast
+
+Reading a large SAS file takes a while every time. Convert it once:
+
+```python
+trades = lib("risk")["trades"]
+trades.convert()
+trades.read(columns=["REGION", "AMOUNT"])  # uses the copy
+```
+
+This keeps a Parquet copy in the team folder, and everyone on the team uses it from then on. Dates, labels and column descriptions are the same as before. In a test with 5 million rows and 16 columns:
+
+| | SAS file | Copy |
+| --- | --- | --- |
+| Read two columns | 7.2 seconds | 0.1 seconds |
+| Read everything | 13.6 seconds | 1.6 seconds |
+| Convert, once | | 33 seconds |
+
+- **When the SAS file changes,** the next read makes a new copy, so that one read is slow. You can leave `convert()` in a notebook, because it does nothing if the copy is up to date.
+- **Files that are too large for memory** can still be converted. Then read only the columns you need.
+- **Readers** use copies but can't make them. If the SAS file has changed since, their reads use the SAS file until a member reads it or converts it again.
+- **A file marked with the wrong encoding** can be converted with the right one: `convert(encoding="windows-1252")`. Later reads don't have to repeat it.
+
+`trades.remove_copy()` deletes the copy. The SAS file is never touched.
+
+Copies are in the hidden folder `.sas-copies` in the team folder, and count toward its size. They stay there if the team loses access to the SAS drive, so an administrator should delete them then. Members can write to the team folder, so a copy is only as trustworthy as the team. When that matters, read the SAS file itself with `read(original=True)`. [Comparing with SAS](compare-with-sas.md) always does.
 
 ## What can be read
 

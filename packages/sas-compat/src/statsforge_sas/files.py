@@ -78,12 +78,21 @@ def read_sas_file(
 ) -> SasFile:
     """Read a .sas7bdat or .xpt file. ``rows=0`` means all of them."""
     path = Path(path)
+    result, file_encoding = read_stored(path, columns, rows, 0, encoding, special_missing, names_only)
+    return result if names_only else finish(path, result, catalog, file_encoding)
+
+
+def read_stored(
+    path: Path, columns=None, rows=0, skip=0, encoding=None, special_missing=False, names_only=False
+) -> tuple[SasFile, str]:
+    """The values as SAS stores them, so dates are still numbers. Also returns the file's encoding."""
     transport = path.suffix.lower() == TRANSPORT
     stored = _check(path, transport)
     ours = None if encoding or transport else _ENCODINGS.get(stored)
     options = {
         "metadataonly": names_only,
         "row_limit": rows,
+        "row_offset": skip,
         "disable_datetime_conversion": True,
         "encoding": "ISO-8859-1" if ours else encoding,  # keeps every byte, to decode here
     }
@@ -96,20 +105,26 @@ def read_sas_file(
     if ours:
         frame, labels = _decode(path, frame, labels, *ours)
         formats = dict(zip(frame.columns, formats.values(), strict=True))
+    if columns is not None:
+        frame = frame[find_names(frame.columns, columns, path.name)]  # in the order that was asked for
     result = SasFile(frame, labels, formats)
     if options.get("user_missing"):
         for name in about.missing_user_values:
             _separate_codes(result, name)
-    if not names_only:
-        left = [name for name in frame.columns if not _convert_dates(result, name)]
-        if left:
-            warnings.warn(
-                f"These columns in {path.name} hold values that don't fit their date or time format, so they were "
-                f"kept as numbers: {', '.join(f'{name} ({result.formats[name]})' for name in left)}",
-                stacklevel=3,
-            )
-        if catalog:
-            _apply_catalog(path, result, Path(catalog), about.file_encoding)
+    return result, about.file_encoding
+
+
+def finish(path: Path, result: SasFile, catalog, file_encoding) -> SasFile:
+    """Turn stored values into dates and labels."""
+    left = [name for name in result.frame.columns if not _convert_dates(result, name)]
+    if left:
+        warnings.warn(
+            f"These columns in {path.name} hold values that don't fit their date or time format, so they were "
+            f"kept as numbers: {', '.join(f'{name} ({result.formats[name]})' for name in left)}",
+            stacklevel=4,
+        )
+    if catalog:
+        _apply_catalog(path, result, Path(catalog), file_encoding)
     return result
 
 
@@ -154,13 +169,16 @@ def _call(path: Path, transport: bool, options: dict):
         ) from error
 
 
-def _find_columns(path, wanted, encoding, ours) -> list:
+def find_names(known, wanted, file_name) -> list:
     """Names ignore case, as in SAS."""
-    known = read_sas_file(path, encoding=encoding, names_only=True).frame.columns
     by_name = {name.lower(): name for name in known}
     if missing := [name for name in wanted if name.lower() not in by_name]:
-        raise KeyError(f"No column {', '.join(missing)} in {path.name}. Found: {', '.join(known)}")
-    found = [by_name[name.lower()] for name in wanted]
+        raise KeyError(f"No column {', '.join(missing)} in {file_name}. Found: {', '.join(known)}")
+    return list(dict.fromkeys(by_name[name.lower()] for name in wanted))
+
+
+def _find_columns(path, wanted, encoding, ours) -> list:
+    found = find_names(read_sas_file(path, encoding=encoding, names_only=True).frame.columns, wanted, path.name)
     # The reader matches names before they're decoded.
     return [name.encode(ours[1] or "ascii").decode("latin-1") for name in found] if ours else found
 

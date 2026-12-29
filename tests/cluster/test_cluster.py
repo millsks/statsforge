@@ -169,6 +169,18 @@ def test_members_write_and_readers_only_read(sessions):
     assert not worked and "Read-only file system" in printed
 
 
+def test_readers_use_a_members_copy_of_a_sas_file(sessions):
+    code = "from statsforge_sas import DataError, lib; table = lib('fraud')['alerts']; "
+    copied = "import os; print(os.listdir('/work/team/.sas-copies/fraud'), table.read()['AMOUNT'].sum())"
+    refused = "\ntry: table.convert(); table.remove_copy()\nexcept DataError as error: print(error)"
+    ana, fay = sessions["ana"].name, sessions["fay"].name
+    assert "Read-only file system" in python(fay, code + refused)[1]
+    before = python(fay, code + "print(table.read()['AMOUNT'].sum())")[1].strip()
+    assert python(ana, code + "table.convert(); " + copied) == (True, f"['alerts.parquet'] {before}\n")
+    assert python(fay, code + copied) == (True, f"['alerts.parquet'] {before}\n")
+    assert "Read-only file system" in python(fay, code + refused)[1]
+
+
 def test_a_session_cannot_reach_another(sessions, hub):
     ana, ben = sessions["ana"], sessions["ben"]
     # The hub can, so the port is open and only the network rules are in the way.

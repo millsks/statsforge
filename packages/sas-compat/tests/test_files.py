@@ -185,6 +185,7 @@ def test_special_missing_values(sample):
 
 def test_columns_ignore_case_and_missing_ones_are_named(survey):
     assert list(survey.read(columns=["ID", "Q1"])) == ["id", "q1"]
+    assert list(survey.read(columns=["Q1", "ID", "id"])) == ["q1", "id"]
     with pytest.raises(KeyError, match="No column age"):
         survey.read(columns=["age"])
 
