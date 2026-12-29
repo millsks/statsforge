@@ -5,7 +5,7 @@ import json
 from kubespawner import KubeSpawner
 from statsforge_hub.settings import SESSION_PORT
 
-from . import session_arguments
+from . import RemembersAccess, session_arguments
 
 LABEL = "statsforge.dev"
 
@@ -79,11 +79,12 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
     }
 
 
-class TeamKubeSpawner(KubeSpawner):
+class TeamKubeSpawner(RemembersAccess, KubeSpawner):
     # The volume is chosen on every launch and never restored from an earlier session.
     remember_pvc_name = False
 
     def apply_launch(self, launch, settings):
+        self.can_write = launch.can_write
         projects = settings.projects_for(launch.team)
         for name, value in pod_settings(launch, settings.kubernetes, settings.data.get("url", ""), projects).items():
             setattr(self, name, value)

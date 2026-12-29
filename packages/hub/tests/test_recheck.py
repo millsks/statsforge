@@ -16,11 +16,21 @@ FRAUD, CREDIT = "retail-banking/fraud-analytics", "commercial-banking/credit-ris
 HOUR = 3600
 
 
+@pytest.fixture(autouse=True)
+def close_servers():
+    yield
+    while IdP.started:
+        IdP.started.pop().socket.close()
+
+
 class IdP:
     """A sign-in service whose access tokens can expire, and that accepts each refresh token once."""
 
+    started = []
+
     def __init__(self):
-        self.teams = {"ana": [FRAUD]}
+        self.started.append(self)
+        self.teams, self.role = {"ana": [FRAUD]}, "member"
         self.userinfo_status = self.token_status = 200
         self.valid, self.refresh, self.calls = "access-0", "refresh-0", 0
         idp = self
@@ -33,7 +43,7 @@ class IdP:
                     raise web.HTTPError(idp.userinfo_status)
                 if self.request.headers["Authorization"] != f"Bearer {idp.valid}":
                     raise web.HTTPError(401)
-                claims = [f"statsforge:{team.replace('/', ':')}:member" for team in idp.teams["ana"]]
+                claims = [f"statsforge:{team.replace('/', ':')}:{idp.role}" for team in idp.teams["ana"]]
                 self.finish({"sub": "ana", "entitlements": claims})
 
         class Token(web.RequestHandler):
@@ -130,6 +140,26 @@ def test_only_the_lost_teams_sessions_stop():
         site = Site([FRAUD, CREDIT])
         site.idp.teams["ana"] = [CREDIT]
         assert await site.later() == [FRAUD]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("started_with", "role", "stops"),
+    [
+        (True, "reader", True),
+        (None, "reader", True),  # started before sessions kept a record
+        (False, "reader", False),
+        (True, "member", False),
+        (True, "admin", False),
+        (False, "member", False),
+    ],
+)
+def test_a_session_that_can_write_stops_when_its_owner_becomes_a_reader(started_with, role, stops):
+    async def run():
+        site = Site()
+        site.user.spawners[FRAUD].can_write, site.idp.role = started_with, role
+        assert await site.later() == ([FRAUD] if stops else [])
 
     asyncio.run(run())
 

@@ -141,6 +141,16 @@ def session_environment(folder, user, team):
     raise AssertionError("No session process found")
 
 
+def stops(folder, user, team):
+    for _ in range(40):
+        time.sleep(0.5)
+        try:
+            session_environment(folder, user, team)
+        except AssertionError:
+            return True
+    return False
+
+
 def run_in_session(folder, user, team, code, **extra):
     """Run code the way a notebook in this session would, with exactly the environment it was given."""
     environment = {**session_environment(folder, user, team), **extra}
@@ -334,14 +344,26 @@ def test_an_idle_session_stops_but_an_outage_stops_nothing(site):
         assert (refused.status_code, "sign-in service" in refused.text) == (503, True), refused.text
 
         file.write_text(json.dumps({**json.loads(before), "ben": []}))
-        for _ in range(40):
-            time.sleep(0.5)
-            try:
-                session_environment(folder, "ben", CREDIT)
-            except AssertionError:
-                break
-        else:
-            pytest.fail("The session is still running")
+        assert stops(folder, "ben", CREDIT)
+    finally:
+        file.write_text(before)
+
+
+def test_becoming_a_reader_stops_a_session_that_can_write(site):
+    url, folder = site
+    browser = stop_all(url, "ben")
+    assert isinstance(start(browser, url, "ben", CREDIT), str)
+    file = folder / ".dev" / "users.json"
+    before = file.read_text()
+    try:
+        users = json.loads(before)
+        file.write_text(json.dumps({**users, "ben": [grant.replace(":member", ":reader") for grant in users["ben"]]}))
+        assert stops(folder, "ben", CREDIT)
+        browser = stop_all(url, "ben")  # waits until the hub has finished cleaning up
+        # The next session starts as a reader's, so later checks leave it alone.
+        assert isinstance(start(browser, url, "ben", CREDIT), str)
+        time.sleep(5)
+        assert session_environment(folder, "ben", CREDIT)
     finally:
         file.write_text(before)
 

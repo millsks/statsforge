@@ -35,8 +35,11 @@ The hub asks the IdP again before each launch, and every five minutes for everyo
 | --- | --- |
 | Still on the team | Nothing |
 | No longer on the team | That team's sessions stop |
+| Now a reader, not a member | Sessions that can write to the team folder stop. The next one is read-only. |
 | No answer, or an error | Sessions keep running and stay usable. New ones can't start. The hub tries again every 30 seconds. |
 | The saved sign-in is refused | Sessions keep running for 24 hours, then stop. Signing in again starts the time over. |
+
+Someone who goes from reader to member can save to the team's database at the next check. To write to the team folder, they need to start a new session.
 
 Change the times in the settings file:
 

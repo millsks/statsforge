@@ -9,7 +9,7 @@ from jupyterhub.spawner import SimpleLocalProcessSpawner
 from tornado import web
 from traitlets import Unicode
 
-from . import session_arguments
+from . import RemembersAccess, session_arguments
 
 PROXY_VARIABLES = [
     *("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"),
@@ -23,7 +23,7 @@ def _link(link: Path, target: Path):
         link.symlink_to(target)
 
 
-class LocalTeamSpawner(SimpleLocalProcessSpawner):
+class LocalTeamSpawner(RemembersAccess, SimpleLocalProcessSpawner):
     data_dir = Unicode(config=True, help="Where development homes and team folders live.")
     environments_dir = Unicode(config=True, help="Folder that holds the Pixi environments.")
 
@@ -52,6 +52,7 @@ class LocalTeamSpawner(SimpleLocalProcessSpawner):
             if library["kind"] == "sas":
                 library = {**library, "path": str((settings.path.parent / library["path"]).resolve())}
             libraries[name] = library
+        self.can_write = launch.can_write
         self.cmd = [str(command)]
         projects = settings.projects_for(launch.team)
         self.args = session_arguments(projects)

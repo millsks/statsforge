@@ -12,6 +12,7 @@ from tornado.ioloop import PeriodicCallback
 from traitlets import Callable, Float, Instance, Unicode
 
 from .claims import EntitlementRules
+from .launch import has_write_role
 from .recheck import AccessRecheck
 
 # Set while a sign-in is being refreshed. It collects failures that say nothing about the person.
@@ -138,8 +139,15 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
     def _stop_revoked_sessions(self, user, groups):
         for name, spawner in list(user.spawners.items()):
             team = (spawner.user_options or {}).get("team")
-            if spawner.ready and team not in groups:
+            if not spawner.ready:
+                continue
+            if team not in groups:
                 self.log.warning("Stopping a session: %s no longer belongs to %s", user.name, team)
+                self.stop_session(user, name)
+            # Folders are attached at launch, so a session that can write has to stop to lose that. One that
+            # doesn't say what it can do is treated as if it can write.
+            elif getattr(spawner, "can_write", None) is not False and not has_write_role(team, groups):
+                self.log.warning("Stopping a session: %s can no longer write to %s", user.name, team)
                 self.stop_session(user, name)
 
     def stop_session(self, user, name):

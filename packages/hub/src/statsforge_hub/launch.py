@@ -48,6 +48,10 @@ def available_teams(settings: Settings, groups: Iterable[str]) -> list[Team]:
     return [team for team in found if team]
 
 
+def has_write_role(team_key: str, groups: Iterable[str]) -> bool:
+    return any(f"{team_key}:{role}" in groups for role in WRITER_ROLES)
+
+
 def resolve_launch(
     settings: Settings,
     username: str,
@@ -74,5 +78,4 @@ def resolve_launch(
     if in_organization >= organization.max_sessions:
         raise LaunchDenied(f"{organization.title} is already running its limit of sessions.")
 
-    can_write = any(f"{team.key}:{role}" in groups for role in WRITER_ROLES)
-    return Launch(username, team, settings.packs[pack_name], can_write)
+    return Launch(username, team, settings.packs[pack_name], has_write_role(team.key, groups))
