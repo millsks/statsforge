@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("jupyterhub", reason="JupyterHub doesn't run here")
+pytest.importorskip("oauthenticator", reason="The hub doesn't run here")
 
 from statsforge_hub.auth import SignInUnavailable, StatsforgeAuthenticator
 from statsforge_hub.recheck import AccessRecheck
