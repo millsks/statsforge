@@ -75,11 +75,17 @@ statsmodels = "*"
 
 [feature.data-engineering.dependencies]
 dbt-core = "*"
+dbt-duckdb = "*"
 ibis-duckdb = "*"
 pyspark = "*"
+openjdk = "21.*"  # Spark is a Java program, and its package doesn't include Java
+pandas = "<3"  # PySpark doesn't fully support pandas 3 yet
 
 [feature.visualization.dependencies]
 altair = "*"
+# These two let Altair draw without fetching anything from the internet.
+anywidget = "*"
+vl-convert-python = "1.*"
 panel = "*"
 plotly = "*"
 
@@ -134,6 +140,7 @@ playwright-python = "*"
 
 [feature.browser.tasks]
 check-warning = { cmd = "pytest -v tests/test_idle_warning.py", description = "Check the warning before an idle session stops, in a browser" }
+check-charts = { cmd = "pytest -v tests/test_charts.py", description = "Check that charts appear without internet access, in a browser" }
 
 # Installs Statsforge in a throwaway Kubernetes cluster and tries to break the walls between teams.
 [feature.cluster.dependencies]
@@ -179,6 +186,8 @@ demos = { features = ["demos"], no-default-feature = true }
 browser = { features = ["py314", "session", "dev", "browser"] }
 release = { features = ["release"], no-default-feature = true }
 cluster = { features = ["py314", "hub", "gateway", "session", "dev", "cluster"] }
+# Runs the tests of statsforge-sas with the older pandas in the data engineering pack.
+check-data-engineering = { features = ["py314", "session", "dev", "data-engineering"] }
 data-science-py315 = { features = ["py315", "session", "data-science"] }
 
 

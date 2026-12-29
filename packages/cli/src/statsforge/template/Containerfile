@@ -37,6 +37,8 @@ FROM ${BASE}
 COPY --from=build /app /app
 ENV PATH=/app/env/bin:/usr/bin:/bin HOME=/tmp
 WORKDIR /app
+# Java programs such as Spark don't start for a user without a name. OpenShift names the user ID it chooses by itself.
+RUN echo "statsforge:x:1001:0:Statsforge:/tmp:/sbin/nologin" >> /etc/passwd
 # OpenShift replaces this with an arbitrary user ID in group 0. Files stay read-only to it.
 USER 1001:0
 CMD ["python", "-m", "statsforge_hub"]

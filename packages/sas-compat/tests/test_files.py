@@ -31,6 +31,8 @@ def sample(tmp_path):
 def no_surprise_warnings():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
+        # pandas 2, in the data engineering pack, does this by itself with a new NumPy.
+        warnings.filterwarnings("ignore", "The 'generic' unit", DeprecationWarning)
         yield
 
 
