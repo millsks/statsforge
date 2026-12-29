@@ -6,7 +6,7 @@
 """
 
 from .compare import Comparison, compare
-from .database import DataError
+from .database import DataError, LimitedData
 from .library import Dataset, Library, lib, libraries
 from .projects import new_project
 from .sources import ProjectError, package_sources, remove_token, save_token
@@ -16,6 +16,7 @@ __all__ = [
     "DataError",
     "Dataset",
     "Library",
+    "LimitedData",
     "ProjectError",
     "compare",
     "lib",

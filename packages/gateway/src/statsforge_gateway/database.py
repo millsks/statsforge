@@ -5,6 +5,7 @@ read/write role. Both can reach every team's schema, so SQL written by a user mu
 here: PostgreSQL offers too many ways to step outside a schema from inside a query.
 """
 
+import logging
 import re
 from contextlib import contextmanager
 from itertools import batched
@@ -15,6 +16,10 @@ from psycopg import sql
 from psycopg.types.numeric import FloatLoader
 from psycopg_pool import ConnectionPool
 
+from .access import Caller
+from .rules import TEXT, RequestError, View, quoted, view
+
+log = logging.getLogger("statsforge.gateway")
 BATCH = 20_000
 NEW_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 OPERATORS = {"=": "=", "!=": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">=", "like": "LIKE"}
@@ -33,7 +38,6 @@ _ARROW = {
 }
 
 NUMBERS = {"int2", "int4", "int8", "float4", "float8", "numeric"}
-TEXT = {"text", "varchar", "bpchar"}
 ORDERED = NUMBERS | TEXT | {"date", "timestamp", "timestamptz"}
 # What each total is called, its SQL, and the column types it works on. None means every type.
 TOTALS = {
@@ -44,12 +48,6 @@ TOTALS = {
     "min": ("min({})", ORDERED),
     "max": ("max({})", ORDERED),
 }
-
-
-class RequestError(Exception):
-    def __init__(self, status: int, message: str):
-        super().__init__(message)
-        self.status = status
 
 
 def _postgres_type(kind: pa.DataType) -> str:
@@ -72,9 +70,10 @@ def _postgres_type(kind: pa.DataType) -> str:
 
 
 class Database:
-    def __init__(self, read_url, write_url=None, max_connections: int = 10, statement_seconds: int = 300):
+    def __init__(self, read_url, write_url=None, max_connections: int = 10, statement_seconds: int = 300, rules=()):
         """Each address is text, or a function that returns it with the latest password for a new connection."""
         self._statement_ms = statement_seconds * 1000
+        self._rules = tuple(rules)
 
         def pool(url):
             check = ConnectionPool.check_connection
@@ -118,14 +117,43 @@ class Database:
         except psycopg.Error as error:
             raise RequestError(503, f"The database couldn't do that ({type(error).__name__}).") from error
 
+    def check_rules(self):
+        """Log rules that protect nothing, or that would refuse everyone, so a typing mistake doesn't go unseen."""
+        for rule in self._rules:
+            # Someone the rule limits, with every claim that shows rows.
+            someone = Caller("statsforge", "", False, frozenset(rule.rows) - frozenset(rule.unless))
+            with self._transaction(someone, write=False) as connection:
+                tables = self._tables(connection, rule.schema)
+            names = [""] if rule.everywhere else rule.tables
+            for name in names:
+                covered = [table for table in tables if rule.everywhere or table.lower() == name.lower()]
+                if not covered:
+                    log.error("Data rule %r covers no table called %r in %s", rule.name, name, rule.schema)
+                used = False
+                for table in covered:
+                    try:
+                        with self._transaction(someone, write=False) as connection:
+                            seen = view(
+                                [rule], someone, rule.schema, table, self._columns(connection, rule.schema, table)
+                            )
+                            connection.execute(sql.SQL("SELECT 1 FROM {} LIMIT 0").format(seen.source), seen.values)
+                        used = used or bool(seen.rules)
+                    except RequestError as error:
+                        used = True
+                        log.error("Data rule %r doesn't work on %s.%s: %s", rule.name, rule.schema, table, error)
+                if covered and not used:
+                    log.error("Data rule %r matches no column in %s", rule.name, rule.schema)
+
     def tables(self, caller, schema: str) -> list[str]:
         with self._transaction(caller, write=False) as connection:
             return self._tables(connection, schema)
 
     def _tables(self, connection, schema):
+        # The parts of a partitioned table are left out. A rule for the whole table wouldn't cover them.
         rows = connection.execute(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-            "WHERE n.nspname = %s AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY 1",
+            "WHERE n.nspname = %s AND c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+            "AND NOT c.relispartition ORDER BY 1",
             [schema],
         )
         return [name for (name,) in rows]
@@ -151,19 +179,20 @@ class Database:
         )
         return list(rows)
 
-    def describe(self, caller, schema: str, table: str) -> list[dict]:
-        with self._transaction(caller, write=False) as connection:
-            found = self._columns(connection, schema, self._resolve(connection, schema, table))
-            return [{"name": name, "type": kind, "label": label} for name, kind, label in found]
+    def _view(self, connection, caller, schema, table) -> View:
+        return view(self._rules, caller, schema, table, self._columns(connection, schema, table))
 
-    def read(self, caller, schema: str, table: str, request: dict, sink, max_bytes: int) -> int:
-        """Write the rows to ``sink`` as an Arrow stream and return how many there were."""
+    def describe(self, caller, schema: str, table: str) -> View:
         with self._transaction(caller, write=False) as connection:
-            table = self._resolve(connection, schema, table)
-            available = {name: kind for name, kind, _ in self._columns(connection, schema, table)}
+            return self._view(connection, caller, schema, self._resolve(connection, schema, table))
+
+    def read(self, caller, schema: str, table: str, request: dict, sink, max_bytes: int) -> tuple[int, View]:
+        """Write the rows to ``sink`` as an Arrow stream. Returns how many there were, and what they came from."""
+        with self._transaction(caller, write=False) as connection:
+            seen = self._view(connection, caller, schema, self._resolve(connection, schema, table))
             totals = isinstance(request, dict) and bool({"by", "stats"} & set(request))
             build = _build_totals if totals else _build_select
-            statement, values, fields = build(schema, table, available, request)
+            statement, values, fields = build(seen, request)
             total = 0
             # PostgreSQL uses only one processor for a server-side cursor, which is too slow for totals.
             with (
@@ -183,7 +212,7 @@ class Database:
                     total += len(rows)
                     if sink.tell() > max_bytes:
                         raise RequestError(413, "That result is too large. Choose fewer columns or add a filter.")
-            return total
+            return total, seen
 
     def write(self, caller, schema: str, table: str, mode: str, source) -> int:
         """Save an Arrow stream. The whole change succeeds or nothing changes."""
@@ -200,6 +229,10 @@ class Database:
 
         with self._transaction(caller, write=True) as connection:
             existing = [name for name in self._tables(connection, schema) if name.lower() == table.lower()]
+            # Someone who sees part of a table could replace it with only that part. Errors from adding rows would
+            # also say something about the hidden ones.
+            if mode != "create" and any(self._view(connection, caller, schema, name).rules for name in existing):
+                raise RequestError(403, "You can see only part of this table, so you can't change it. Use a new name.")
             if mode == "append":
                 table = self._resolve(connection, schema, table)
                 available = {name for name, _, _ in self._columns(connection, schema, table)}
@@ -232,22 +265,24 @@ class Database:
             return total
 
 
-def _build_select(schema, table, available, request):
+def _build_select(seen: View, request):
     _only(request, {"columns", "where", "limit"}, "A read takes columns, where and limit.")
+    available = seen.types
     names = request.get("columns") or list(available)
     if not isinstance(names, list) or not names:
         raise RequestError(400, "columns must be a list of names.")
     selected = [_value(available, name) for name in names]
-    statement = sql.SQL("SELECT {} FROM {}").format(sql.SQL(", ").join(selected), _name(schema, table))
+    statement = sql.SQL("SELECT {} FROM {}").format(sql.SQL(", ").join(selected), seen.source)
     conditions, values = _conditions(available, request)
     limit, more = _limit(request)
     fields = pa.schema([pa.field(name, _ARROW.get(available[name], pa.string())) for name in names])
-    return statement + conditions + limit, values + more, fields
+    return statement + conditions + limit, seen.values + values + more, fields
 
 
-def _build_totals(schema, table, available, request):
+def _build_totals(seen: View, request):
     """One row for each group. ``by`` lists columns, and ``stats`` lists pairs of a column and a total."""
     _only(request, {"by", "stats", "where", "limit"}, "Totals take by, stats, where and limit.")
+    available = seen.types
     by, stats = request.get("by") or [], request.get("stats") or []
     if not isinstance(by, list) or not isinstance(stats, list):
         raise RequestError(400, "by and stats must be lists.")
@@ -275,7 +310,7 @@ def _build_totals(schema, table, available, request):
     if twice := next((name for name in names if names.count(name) > 1), None):
         raise RequestError(400, f"The result would have two columns called {twice!r}.")
 
-    statement = sql.SQL("SELECT {} FROM {}").format(sql.SQL(", ").join(selected), _name(schema, table))
+    statement = sql.SQL("SELECT {} FROM {}").format(sql.SQL(", ").join(selected), seen.source)
     conditions, values = _conditions(available, request)
     statement += conditions
     if by:
@@ -283,7 +318,7 @@ def _build_totals(schema, table, available, request):
         statement += sql.SQL(" GROUP BY " + ", ".join(places))
         statement += sql.SQL(" ORDER BY " + ", ".join(f"{place} NULLS FIRST" for place in places))
     limit, more = _limit(request)
-    return statement + limit, values + more, pa.schema(fields)
+    return statement + limit, seen.values + values + more, pa.schema(fields)
 
 
 def _only(request, allowed, message):
@@ -291,15 +326,10 @@ def _only(request, allowed, message):
         raise RequestError(400, message)
 
 
-def _name(*parts):
-    """A quoted name. psycopg reads % as the start of a parameter, so it has to be doubled."""
-    return sql.SQL(sql.Identifier(*parts).as_string().replace("%", "%%"))
-
-
 def _column(available, name):
     if not isinstance(name, str) or name not in available:
         raise RequestError(400, f"No column {name!r} in this table.")
-    return _name(name)
+    return quoted(name)
 
 
 def _value(available, name):

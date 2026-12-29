@@ -75,6 +75,31 @@ class Source:
 
 
 @dataclass(frozen=True)
+class DataRule:
+    """Hides part of some tables from everyone who doesn't have one of the ``unless`` claims."""
+
+    name: str
+    schema: str
+    tables: tuple[str, ...]  # or ("*",) for every table in the schema that has the columns
+    unless: tuple[str, ...] = ()
+    hide: tuple[str, ...] = ()
+    mask: dict[str, str] = field(default_factory=dict)  # column: last4 or all
+    rows_by: str = ""
+    rows: dict[str, tuple] = field(default_factory=dict)  # claim: values of the rows_by column it shows
+
+    @property
+    def everywhere(self) -> bool:
+        return self.tables == ("*",)
+
+    def covers(self, table: str) -> bool:
+        return self.everywhere or table.lower() in {name.lower() for name in self.tables}
+
+    @property
+    def claims(self) -> set[str]:
+        return {*self.unless, *self.rows}
+
+
+@dataclass(frozen=True)
 class Settings:
     path: Path
     hub: dict
@@ -88,6 +113,7 @@ class Settings:
     sources: dict[str, Source]
     packs: dict[str, Pack]
     organizations: dict[str, Organization]
+    rules: tuple[DataRule, ...] = ()
 
     def team(self, key: str) -> Team | None:
         organization, _, team = key.partition("/")
@@ -249,6 +275,59 @@ def _sources(data: dict, organizations: dict) -> dict[str, Source]:
     return sources
 
 
+def _names(where: str, key: str, value) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value or not all(isinstance(item, str) and item for item in value):
+        raise SettingsError(f"{where}: {key} must be a list of names")
+    return tuple(value)
+
+
+def _data_rules(data: dict, organizations: dict) -> tuple[DataRule, ...]:
+    """Everything here is checked closely, because a rule that is quietly ignored would show hidden data."""
+    libraries = [
+        found for org in organizations.values() for team in org.teams.values() for found in team.libraries.values()
+    ]
+    schemas = {library["schema"] for library in libraries if library["kind"] == "postgres"}
+    if not isinstance(data, dict):
+        raise SettingsError("data.rules: give each rule a name, such as [data.rules.hide-account-numbers]")
+    rules = []
+    for name, options in data.items():
+        where = f"data.rules.{name}"
+        if not is_slug(name) or not isinstance(options, dict):
+            raise SettingsError(f"{where}: not a valid rule name")
+        if unknown := set(options) - {"schema", "tables", "unless", "hide", "mask", "rows_by", "rows"}:
+            raise SettingsError(f"{where}: unknown setting {', '.join(sorted(unknown))}")
+        if options.get("schema") not in schemas:
+            raise SettingsError(f"{where}: no library uses the schema {options.get('schema')!r}")
+        lists = {key: _names(where, key, options[key]) for key in ("tables", "unless", "hide") if key in options}
+        if "tables" not in lists or ("*" in lists["tables"] and len(lists["tables"]) > 1):
+            raise SettingsError(f'{where}: tables must list table names, or be ["*"] for every table')
+        mask, rows, rows_by = options.get("mask", {}), options.get("rows", {}), options.get("rows_by", "")
+        if not isinstance(mask, dict) or any(kind not in ("last4", "all") for kind in mask.values()):
+            raise SettingsError(f"{where}: mask gives each column 'last4' or 'all'")
+        if not isinstance(rows_by, str) or not isinstance(rows, dict) or bool(rows_by) != ("rows" in options):
+            raise SettingsError(f"{where}: rows_by names a column, and rows lists the values each claim shows")
+        for claim, values in rows.items():
+            kinds = {type(value) for value in values} if isinstance(values, list) else set()
+            if kinds not in ({str}, {int}):
+                raise SettingsError(f"{where}: rows for {claim!r} must be a list of texts or of whole numbers")
+        if len({type(value) for values in rows.values() for value in values}) > 1:
+            raise SettingsError(f"{where}: rows can't mix texts and numbers")
+        if not (lists.get("hide") or mask or rows_by):
+            raise SettingsError(f"{where}: use hide, mask or rows_by, or the rule does nothing")
+        rule = DataRule(
+            name=name,
+            schema=options["schema"],
+            mask=dict(mask),
+            rows_by=rows_by,
+            rows={claim: tuple(values) for claim, values in rows.items()},
+            **lists,
+        )
+        if any(not claim or len(claim) > 240 for claim in rule.claims):
+            raise SettingsError(f"{where}: claims must be 1 to 240 characters long")
+        rules.append(rule)
+    return tuple(rules)
+
+
 def _projects(data: dict, sources: dict[str, Source]) -> dict:
     if set(data) - {"enabled", "channels", "pypi_index"}:
         raise SettingsError("projects: use only enabled, channels and pypi_index")
@@ -280,6 +359,7 @@ def load_settings(path: str | Path) -> Settings:
     if not isinstance(app_schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", app_schema):
         raise SettingsError("hub.db_schema: use lowercase letters, numbers and underscores")
     gateway = dict(data.get("data", {}))
+    rules = gateway.pop("rules", {})
     hub["database_url"] = _database_address("hub.database_url", hub.get("database_url"))
     for name in ("database_read_url", "database_write_url"):
         gateway[name] = _database_address(f"data.{name}", gateway.get(name))
@@ -360,4 +440,5 @@ def load_settings(path: str | Path) -> Settings:
         sources=sources,
         packs={name: catalog[name] for name in enabled},
         organizations=organizations,
+        rules=_data_rules(rules, organizations),
     )

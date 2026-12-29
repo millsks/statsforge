@@ -5,6 +5,7 @@ The gateway checks your team on every request. No database password exists in a 
 
 import os
 import tempfile
+import warnings
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -15,6 +16,17 @@ import requests
 
 class DataError(Exception):
     """The gateway refused or couldn't do something. The message says why."""
+
+
+class LimitedData(UserWarning):
+    """The table holds more than you are allowed to see."""
+
+
+LIMITS = {
+    "rows": "some rows are left out",
+    "columns": "some columns are left out",
+    "values": "some values are masked",
+}
 
 
 class DatabaseLibrary:
@@ -91,6 +103,12 @@ class DatabaseTable:
 
     def _ask(self, request: dict) -> pd.DataFrame:
         with self.library._call("POST", self.name, json=request, stream=True) as response:
+            limits = [
+                LIMITS[name] for name in response.headers.get("X-Statsforge-Limits", "").split(",") if name in LIMITS
+            ]
+            if limits:
+                message = f"Your access shows only part of {self.name!r}: {', '.join(limits)}. Totals are affected too."
+                warnings.warn(message, LimitedData, stacklevel=3)
             response.raw.decode_content = True
             return pa.ipc.open_stream(response.raw).read_all().to_pandas()
 

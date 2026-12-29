@@ -102,6 +102,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE writer IN SCHEMA fraud GRANT SELECT ON TABLES 
 
 With these grants, `mode="replace"` works only on tables that Statsforge created, because PostgreSQL lets only an owner drop a table.
 
+To hide some rows or columns from part of a team, see [Limit rows and columns](data-rules.md).
+
 The gateway doesn't accept SQL. Both roles can reach every team's schema, so one user's query could reach another team's data. Use DuckDB for SQL instead; it runs in the session on data the team was allowed to read:
 
 ```python

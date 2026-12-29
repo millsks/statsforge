@@ -13,6 +13,8 @@ from dataclasses import dataclass
 # "reader" can look at a team's shared data. "member" and "admin" can also change it.
 ROLES = ("reader", "member", "admin")
 WRITER_ROLES = ("member", "admin")
+# The hub passes claims that data rules mention to the gateway as groups. Team groups always have a / before the :.
+CLAIM_GROUP = "claim:"
 
 # No doubled hyphens: "--" separates organization from team in resource names,
 # so allowing it here would let two different teams share one volume name.
@@ -91,8 +93,11 @@ class EntitlementRules:
         return parse_membership("{organization}/{team}:{role}".format(**match.groupdict())) if match else None
 
     def parse(self, values: object) -> set[Membership]:
-        if isinstance(values, str):
-            values = [values]
-        if not isinstance(values, Iterable) or isinstance(values, (bytes, dict)):
-            return set()
-        return {membership for value in values if (membership := self._read(value))}
+        return {membership for value in as_list(values) if (membership := self._read(value))}
+
+
+def as_list(values: object) -> list:
+    """What a claim holds. One entry may come without a list, and anything else counts as nothing."""
+    if isinstance(values, str):
+        return [values]
+    return list(values) if isinstance(values, Iterable) and not isinstance(values, (bytes, dict)) else []

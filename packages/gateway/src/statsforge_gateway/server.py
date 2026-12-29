@@ -84,7 +84,9 @@ class Table(Handler):
 
     async def get(self, library, table):
         caller, schema = await self.allow(library)
-        self.finish({"columns": await self.run(self.database.describe, caller, schema, table)})
+        seen = await self.run(self.database.describe, caller, schema, table)
+        columns = [{"name": name, "type": kind, "label": label} for name, kind, label in seen.columns]
+        self.finish({"columns": columns, "limits": seen.limits})
 
     async def post(self, library, table):
         caller, schema = await self.allow(library)
@@ -94,10 +96,11 @@ class Table(Handler):
         except ValueError:
             raise RequestError(400, "The request isn't valid JSON.") from None
         with tempfile.SpooledTemporaryFile(max_size=32 << 20) as sink:
-            rows = await self.run(self.database.read, caller, schema, table, request, sink, self.max_bytes)
+            rows, seen = await self.run(self.database.read, caller, schema, table, request, sink, self.max_bytes)
             event = "totals" if "by" in request or "stats" in request else "read"
-            self.audit(caller, event, library=library, table=table, rows=rows)
+            self.audit(caller, event, library=library, table=table, rows=rows, rules=seen.rules)
             self.set_header("Content-Type", "application/vnd.apache.arrow.stream")
+            self.set_header("X-Statsforge-Limits", ",".join(seen.limits))
             sink.seek(0)
             while chunk := sink.read(CHUNK):
                 self.write(chunk)
@@ -109,7 +112,12 @@ class Table(Handler):
         if mode not in ("create", "append", "replace"):
             raise RequestError(400, "mode must be create, append or replace.")
         self.body.seek(0)
-        rows = await self.run(self.database.write, caller, schema, table, mode, self.body)
+        try:
+            rows = await self.run(self.database.write, caller, schema, table, mode, self.body)
+        except RequestError as error:
+            if error.status == 403:
+                self.audit(caller, "write-refused", library=library, table=table, mode=mode)
+            raise
         self.audit(caller, "write", library=library, table=table, mode=mode, rows=rows)
         self.finish({"rows": rows})
 
@@ -154,11 +162,16 @@ async def serve():
         *addresses(options, secrets),
         max_connections=options.get("max_connections", 10),
         statement_seconds=options.get("statement_seconds", 300),
+        rules=settings.rules,
     )
     hub = HubClient(os.environ["STATSFORGE_HUB_API_URL"], secrets.get("gateway-token"))
     app = make_app(settings, hub, database, options.get("max_transfer_mb", 2048) << 20)
     app.listen(options.get("port", GATEWAY_PORT), address=options.get("listen", "127.0.0.1"))
     try:
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, database.check_rules)
+        except RequestError as error:
+            log.error("The data rules couldn't be checked: %s", error)
         await asyncio.Event().wait()
     finally:
         database.close()
