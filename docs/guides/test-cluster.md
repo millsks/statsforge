@@ -58,4 +58,4 @@ colima delete statsforge
 
 - **Port forwarding fails and mentions `socat`:** Docker needs that program next to it. Install it in the machine that runs Docker. For Colima, that is `colima ssh --profile statsforge -- sudo apt-get install -y socat`.
 - **"Port 8000" errors:** something else is using it, often `pixi run dev`.
-- **A pod doesn't start:** `kubectl describe pods -n statsforge-test` says why.
+- **A pod doesn't start:** `cluster-up` prints what the cluster says about it. After fixing the cause, `pixi run cluster-install` tries again without building the image.

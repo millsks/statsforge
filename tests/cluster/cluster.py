@@ -161,9 +161,25 @@ def install():
     kubectl("delete", "job", "fill-sas-drive", "--ignore-not-found")
     kubectl("apply", "-k", HERE / "overlay")
     kubectl("rollout", "restart", "deployment/statsforge")  # the image's name is the same after a rebuild
-    kubectl("rollout", "status", "deployment/postgres", "--timeout=300s")
-    kubectl("wait", "--for=condition=complete", "job/fill-sas-drive", "--timeout=300s")
-    kubectl("rollout", "status", "deployment/statsforge", "--timeout=300s")
+    say("Waiting for it to start")
+    wait("rollout", "status", "deployment/postgres")
+    wait("wait", "--for=condition=complete", "job/fill-sas-drive")
+    wait("rollout", "status", "deployment/statsforge")
+
+
+def wait(*arguments):
+    """Wait for something to be ready. If it isn't in time, show what the cluster knows about it."""
+    command = ["kubectl", "--context", context(), "-n", NAMESPACE]
+    if not subprocess.run([*command, *arguments, "--timeout=300s"], stdout=subprocess.DEVNULL).returncode:
+        return
+    say("It didn't start in time. This is what the cluster says:")
+    subprocess.run([*command, "get", "pods"])
+    warnings = ("get", "events", "--field-selector=type=Warning", "--sort-by=.lastTimestamp")
+    subprocess.run([*command, *warnings, "-o", "custom-columns=ABOUT:.involvedObject.name,MESSAGE:.message"])
+    for name in ("hub", "proxy", "gateway", "packages", "idp"):
+        print(f"--- {name}", flush=True)
+        subprocess.run([*command, "logs", "deployment/statsforge", "-c", name, "--tail=15"])
+    sys.exit("After fixing the cause, `pixi run cluster-install` tries again without building the image.")
 
 
 def _devidp() -> Path:

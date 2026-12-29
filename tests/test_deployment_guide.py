@@ -100,6 +100,11 @@ def test_sizes():
     for name, container in CONTAINERS.items():
         requests, limits = container["resources"]["requests"], container["resources"]["limits"]
         assert rows[name] == [requests["cpu"], requests["memory"], limits["memory"]]
+        # Kubernetes reserves the whole limit when there is no request, and then the pod may not fit anywhere.
+        assert set(limits) <= set(requests), name
+    disk = CONTAINERS["gateway"]["resources"]
+    for kind in ("requests", "limits"):
+        assert disk[kind]["ephemeral-storage"] in GUIDE
 
 
 def test_the_hub_gets_no_more_than_it_uses():
