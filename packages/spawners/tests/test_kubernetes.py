@@ -70,15 +70,70 @@ def test_readers_get_a_read_only_team_folder():
     assert team_mount(dataclasses.replace(make(), can_write=True))["readOnly"] is False
 
 
-def test_a_pack_needs_an_image():
-    launch = make()
-    launch = dataclasses.replace(launch, pack=dataclasses.replace(launch.pack, image=""))
-    try:
-        pod_settings(launch, {})
-    except ValueError as error:
-        assert "no image" in str(error)
-    else:
-        raise AssertionError("expected an error")
+def without_image(launch):
+    return dataclasses.replace(launch, pack=dataclasses.replace(launch.pack, image=""))
+
+
+def test_a_pack_with_its_own_image_runs_from_it():
+    settings = pod_settings(make(), {"image": "example.test/statsforge:1"})
+    assert (settings["image"], settings["cmd"]) == ("example.test/data-science:0.1.0", ["jupyterhub-singleuser"])
+    assert "PATH" not in settings["environment"]
+
+
+def test_other_packs_run_from_the_application_image():
+    settings = pod_settings(without_image(make()), {"image": "example.test/statsforge:1"})
+    folder = "/app/.pixi/envs/data-science/bin"
+    assert (settings["image"], settings["cmd"]) == ("example.test/statsforge:1", [f"{folder}/jupyterhub-singleuser"])
+    assert settings["environment"]["PATH"].split(":")[0] == folder
+    moved = pod_settings(without_image(make()), {"environments_dir": "/srv/envs/"})
+    assert moved["cmd"] == ["/srv/envs/data-science/bin/jupyterhub-singleuser"]
+
+
+def start_session(monkeypatch, tmp_path, containers, options=None, launch=None):
+    """Start a session with a stand-in for the cluster, and return the image and pull secrets it used."""
+    monkeypatch.setattr("kubespawner.spawner.load_config", lambda **_: None)
+    monkeypatch.setattr("kubespawner.spawner.shared_client", lambda *_: None)
+    (tmp_path / "namespace").write_text("statsforge\n")
+    monkeypatch.setattr("statsforge_spawners.kubernetes.NAMESPACE_FILE", tmp_path / "namespace")
+    monkeypatch.setenv("HOSTNAME", "statsforge-abc")
+    asked = []
+
+    class Cluster:
+        async def read_namespaced_pod(self, name, namespace):
+            asked.append((name, namespace))
+            found = [SimpleNamespace(name=key, image=value) for key, value in containers.items()]
+            return SimpleNamespace(
+                spec=SimpleNamespace(containers=found, image_pull_secrets=[SimpleNamespace(name="registry")])
+            )
+
+    async def started(spawner):
+        return spawner.image, spawner.image_pull_secrets
+
+    monkeypatch.setattr("kubespawner.KubeSpawner.start", started)
+    spawner = TeamKubeSpawner(_mock=True, namespace="statsforge")
+    spawner.api = Cluster()
+    settings = SimpleNamespace(kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS)
+    spawner.apply_launch(launch or without_image(make()), settings)
+    return asyncio.run(spawner.start()), asked
+
+
+def test_the_hub_finds_its_own_image(monkeypatch, tmp_path):
+    ours = "registry.example.test/statsforge@sha256:1"
+    asked = [("statsforge-abc", "statsforge")]
+    # An injected helper container, such as a service mesh's, doesn't confuse it.
+    found = start_session(monkeypatch, tmp_path, {"mesh": "example.test/mesh:1", "hub": ours})
+    assert found == ((ours, ["registry"]), asked)
+    # A chart can name the only container anything it likes.
+    assert start_session(monkeypatch, tmp_path, {"main": ours}) == ((ours, ["registry"]), asked)
+    with pytest.raises(RuntimeError, match=r"kubernetes\.image"):
+        start_session(monkeypatch, tmp_path, {"main": ours, "mesh": "example.test/mesh:1"})
+
+
+def test_a_named_image_needs_no_lookup(monkeypatch, tmp_path):
+    named = {"image": "example.test/statsforge:1"}
+    assert start_session(monkeypatch, tmp_path, {}, named)[0][0] == "example.test/statsforge:1"
+    (image, _), asked = start_session(monkeypatch, tmp_path, {}, launch=make())
+    assert (image, asked) == ("example.test/data-science:0.1.0", [])
 
 
 def test_turning_projects_off_leaves_only_the_packs_python():

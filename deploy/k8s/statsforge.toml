@@ -20,6 +20,7 @@ entitlements_pattern = "statsforge:{organization}:{team}:{role}"
 # "CN=APP-FRAUD-RW,OU=Groups,DC=example,DC=com" = "retail-banking/fraud-analytics:member"
 
 [kubernetes]
+# Sessions run from the hub's own image, unless a pack.toml names another. Set `image` here to override that.
 home_storage_class = "shared-files"  # must support ReadWriteMany
 home_size = "10Gi"
 

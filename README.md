@@ -117,7 +117,7 @@ See [Contributing](CONTRIBUTING.md). Report security problems privately, as the 
 ## Known limits
 
 - **Local sessions aren't isolated.** They all run as you. The settings file has to opt in, and it must never be used on a shared server.
-- **Kubernetes is untested on a cluster.** The manifests build and pod settings have unit tests, but nothing has been deployed. CI builds and starts the images, but doesn't publish them. Each pack needs an `image` in its `pack.toml` first.
+- **Kubernetes is untested on a cluster.** The manifests build and pod settings have unit tests, but nothing has been deployed. CI builds and starts the image, but the project doesn't publish one.
 - **Team volumes are created by hand** on Kubernetes, named `team-<organization>--<team>`.
 - **SAS and Parquet libraries are read-only.** Object storage isn't built yet.
 - **The gateway reads whole columns and rows, not totals.** Grouping happens in the session for now.

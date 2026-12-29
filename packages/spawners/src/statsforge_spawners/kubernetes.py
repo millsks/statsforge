@@ -1,6 +1,8 @@
 """Kubernetes spawner. All sessions share one namespace, so each pod gets only its team's access."""
 
 import json
+import os
+from pathlib import Path
 
 from kubespawner import KubeSpawner
 from statsforge_hub.settings import SESSION_PORT
@@ -8,13 +10,19 @@ from statsforge_hub.settings import SESSION_PORT
 from . import RemembersAccess, session_arguments
 
 LABEL = "statsforge.dev"
+ENVIRONMENTS = "/app/.pixi/envs"  # where deploy/images/Containerfile puts them
+NAMESPACE_FILE = Path("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
 
 
 def pod_settings(launch, options: dict, data_url: str = "", projects: dict | None = None) -> dict:
     """KubeSpawner settings for one session. Kept free of side effects so it can be tested."""
-    team = launch.team
-    if not launch.pack.image:
-        raise ValueError(f"Pack {launch.pack.name!r} has no image")
+    team, pack = launch.team, launch.pack
+    # A pack without its own image runs from the application's, which holds an environment for each pack.
+    image, command, search_path = pack.image, "jupyterhub-singleuser", {}
+    if not image:
+        image = options.get("image", "")
+        folder = f"{options.get('environments_dir', ENVIRONMENTS).rstrip('/')}/{pack.environment}/bin"
+        command, search_path = f"{folder}/{command}", {"PATH": f"{folder}:/usr/bin:/bin"}
 
     volumes = [
         {"name": "home", "persistentVolumeClaim": {"claimName": f"home-{launch.user_slug}"}},
@@ -40,8 +48,8 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         libraries[name] = {"kind": library["kind"], "path": path}
 
     return {
-        "image": launch.pack.image,
-        "cmd": ["jupyterhub-singleuser"],
+        "image": image,
+        "cmd": [command],
         "args": session_arguments(projects),
         "notebook_dir": "/work",
         "port": SESSION_PORT,
@@ -60,6 +68,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         "volumes": volumes,
         "volume_mounts": mounts,
         "environment": {
+            **search_path,
             "HOME": "/work/home",
             "STATSFORGE_TEAM": team.key,
             "STATSFORGE_PACK": launch.pack.name,
@@ -88,3 +97,19 @@ class TeamKubeSpawner(RemembersAccess, KubeSpawner):
         projects = settings.projects_for(launch.team)
         for name, value in pod_settings(launch, settings.kubernetes, settings.data.get("url", ""), projects).items():
             setattr(self, name, value)
+
+    async def start(self):
+        if not self.image:
+            await self._use_the_hubs_image()
+        return await super().start()
+
+    async def _use_the_hubs_image(self):
+        """Run the session from the image the hub is running from, so nobody has to keep a second tag in step."""
+        name, namespace = os.environ.get("HOSTNAME", ""), NAMESPACE_FILE.read_text().strip()
+        pod = await self.api.read_namespaced_pod(name, namespace)
+        containers = {container.name: container.image for container in pod.spec.containers}
+        if "hub" not in containers and len(set(containers.values())) != 1:
+            raise RuntimeError("Can't tell which image to use. Set kubernetes.image in the settings file.")
+        self.image = containers.get("hub") or next(iter(containers.values()))
+        if not self.image_pull_secrets:
+            self.image_pull_secrets = [secret.name for secret in pod.spec.image_pull_secrets or []]

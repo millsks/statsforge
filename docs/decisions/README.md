@@ -15,7 +15,8 @@ Statuses: **decided**, **proposed** (recommended, not confirmed) and **open** (n
 | Secrets | Read from files instead of environment variables, with one folder for each process. Database addresses stay in the settings file, without passwords. The proxy's token is the exception. See [Secrets](../guides/secrets.md). |
 | Python | 3.14, with a path to 3.15 |
 | Footprint | One namespace for the whole application |
-| Images | UBI 9, with Python and packages from the Pixi lockfile. The hub, proxy and both gateways share one image and one Deployment. |
+| Images | UBI 9, with Python and packages from the Pixi lockfile. The hub, proxy, both gateways and sessions share one image by default. A pack can have its own. The project doesn't publish images. |
+| Delivery | Packages on conda-forge, installed with Pixi. Companies build their own image and generate their own Helm chart, so neither comes from this project. |
 | Access | OIDC through PingFederate or another IdP. Organization, team and role come from claims that share a common prefix. |
 | Sessions | Each session belongs to exactly one team |
 | Data sources | SAS files on shared drives, databases, warehouses and object storage |
@@ -28,7 +29,6 @@ Statuses: **decided**, **proposed** (recommended, not confirmed) and **open** (n
 
 | Area | Proposal | Why |
 | --- | --- | --- |
-| Pack images | A separate image for each pack | Keeps the application image small, and packs change on their own |
 | Windows developers | WSL 2 for the whole app, and a native environment for everything except the hub | JupyterHub doesn't run on Windows, and WSL matches production |
 
 ## Open

@@ -106,12 +106,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { environment: app, kind: app }
-          - { environment: data-science, kind: pack }
+          - { environments: "app data-science", kind: app }
+          - { environments: data-science, kind: pack }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -f deploy/images/Containerfile --build-arg ENVIRONMENT=${{ matrix.environment }} -t statsforge-test .
+      - run: docker build -f deploy/images/Containerfile --build-arg ENVIRONMENTS="${{ matrix.environments }}" -t statsforge-test .
       - run: deploy/images/smoke.sh statsforge-test ${{ matrix.kind }}
       - run: docker image ls statsforge-test
 
