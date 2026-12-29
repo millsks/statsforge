@@ -1,0 +1,226 @@
+"""Install Statsforge into a throwaway Kubernetes cluster, the way a company would install it.
+
+    pixi run cluster-up       build the packages and one image, then install them with made-up users
+    pixi run cluster-check    sign in, start sessions, and try to cross from one team to another
+    pixi run cluster-open     use it in a browser
+    pixi run cluster-down     remove it
+
+It needs Docker and a cluster that runs Docker's images, such as Colima's. docs/guides/test-cluster.md has the steps.
+"""
+
+import contextlib
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).parents[2]
+HERE = Path(__file__).parent
+NAMESPACE, IMAGE = "statsforge-test", "statsforge:dev"
+BUILD = ROOT / ".dev" / "cluster"
+# The same address on this computer and inside the image, because pixi.lock records it.
+CHANNEL = Path("/tmp/statsforge-test-channel")  # noqa: S108
+BASE = "registry.access.redhat.com/ubi9/ubi-minimal:latest"
+LOCAL = re.compile(r"colima(-.+)?|default|k3s|rancher-desktop")
+
+
+def say(message: str):
+    print(f"[cluster] {message}", flush=True)
+
+
+def run(*command, **options):
+    done = subprocess.run([*map(str, command)], text=True, **options)
+    if done.returncode:
+        sys.exit(f"This failed: {' '.join(map(str, command))}\n{done.stderr or ''}")
+    return done.stdout
+
+
+def context() -> str:
+    """The cluster in use. Anything that doesn't look like a local one is refused, so a work cluster is safe."""
+    found = (
+        os.environ.get("STATSFORGE_CLUSTER_CONTEXT")
+        or run("kubectl", "config", "current-context", capture_output=True).strip()
+    )
+    if not LOCAL.fullmatch(found) and found != os.environ.get("STATSFORGE_CLUSTER_CONTEXT"):
+        sys.exit(f"{found!r} doesn't look like a cluster on this computer. Switch with `kubectl config use-context`.")
+    return found
+
+
+def kubectl(*arguments, **options):
+    command = ("kubectl", "--context", context(), "-n", NAMESPACE, *arguments)
+    return run(*command, **({"capture_output": True} | options))
+
+
+def docker(*arguments, **options):
+    name = context()
+    chosen = ("--context", name) if name.startswith("colima") else ()
+    return run("docker", *chosen, *arguments, **options)
+
+
+def apply(kind: str, *arguments):
+    """Create something from files or values, or replace it."""
+    made = kubectl("create", *kind.split(), *arguments, "--dry-run=client", "-o", "yaml")
+    kubectl("apply", "-f", "-", input=made)
+
+
+def build():
+    say("Building the packages")
+    run(sys.executable, "release/conda.py", cwd=ROOT, stdout=subprocess.DEVNULL, env=_with_release_tools())
+    shutil.rmtree(CHANNEL, ignore_errors=True)
+    for folder in (file.parent for file in (ROOT / "dist" / "conda").glob("*/repodata.json")):
+        CHANNEL.joinpath(folder.name).mkdir(parents=True)
+        for file in (*folder.glob("*.conda"), folder / "repodata.json"):
+            shutil.copy(file, CHANNEL / folder.name)
+
+    say("Making a platform folder")
+    shutil.rmtree(BUILD, ignore_errors=True)
+    BUILD.parent.mkdir(exist_ok=True)
+    channels = ("--channel", CHANNEL.as_uri(), "--channel", "https://conda.anaconda.org/conda-forge")
+    run("statsforge", "init", BUILD, *channels, stdout=subprocess.DEVNULL)
+    run("pixi", "lock", cwd=BUILD, env=_clean())
+
+    say("Building the image. The first time takes a few minutes.")
+    # Only this test needs the channel inside the image. Everyone else's channels are on the network.
+    recipe = f"FROM {BASE}\nCOPY . {CHANNEL}\n"
+    (CHANNEL / "Containerfile").write_text(recipe)
+    docker("build", "-q", "-f", CHANNEL / "Containerfile", "-t", "statsforge-test-base", CHANNEL)
+    docker("build", "-f", BUILD / "Containerfile", "--build-arg", "BASE=statsforge-test-base", "-t", IMAGE, BUILD)
+
+
+def _clean() -> dict:
+    return {name: value for name, value in os.environ.items() if not name.startswith(("PIXI_", "CONDA_"))}
+
+
+def _with_release_tools() -> dict:
+    tools = ROOT / ".pixi" / "envs" / "release" / "bin"
+    run("pixi", "install", "--manifest-path", ROOT / "pixi.toml", "-e", "release", env=_clean())
+    return {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+
+
+def share_storage():
+    """k3s's own storage refuses folders that several pods use, unless it is told that every node shares one path."""
+    name, namespace = "local-path-config", ("-n", "kube-system")
+    config = json.loads(kubectl("get", "configmap", name, *namespace, "-o", "jsonpath={.data.config\\.json}"))
+    if "sharedFileSystemPath" in config:
+        return
+    path = config["nodePathMap"][0]["paths"][0]
+    patch = {"data": {"config.json": json.dumps({"nodePathMap": [], "sharedFileSystemPath": path})}}
+    kubectl("patch", "configmap", name, *namespace, "--type", "merge", "-p", json.dumps(patch))
+    kubectl("rollout", "restart", "deployment/local-path-provisioner", *namespace)
+    kubectl("rollout", "status", "deployment/local-path-provisioner", *namespace, "--timeout=120s")
+
+
+def make_secrets():
+    folder = ROOT / ".dev" / "cluster-secrets"
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o700)
+
+    def value(name: str) -> str:
+        file = folder / name
+        if not file.exists():
+            file.write_text(secrets.token_hex(32))
+        return f"{file}"
+
+    client = folder / "oidc-client-secret"
+    client.write_text("dev-only-not-a-secret")  # the made-up sign-in's own
+    passwords = {name: value(f"database-{name}") for name in ("admin", "hub", "read", "write")}
+    contents = {
+        "postgres": passwords,
+        "statsforge-hub": {
+            "hub-database-password": passwords["hub"],
+            "oidc-client-secret": client,
+            "crypt-keys": value("crypt-keys"),
+            "cookie-secret": value("cookie-secret"),
+        },
+        "statsforge-data": {
+            "database-read-password": passwords["read"],
+            "database-write-password": passwords["write"],
+        },
+        "statsforge-internal": {name: value(name) for name in ("proxy-token", "gateway-token")},
+    }
+    for name, files in contents.items():
+        apply(f"secret generic {name}", *(f"--from-file={key}={file}" for key, file in files.items()))
+
+
+def install():
+    say(f"Installing into the namespace {NAMESPACE}")
+    share_storage()
+    run("kubectl", "--context", context(), "apply", "-f", HERE / "overlay" / "namespace.yaml", capture_output=True)
+    make_secrets()
+    examples = ROOT / "examples"
+    apply("configmap idp", f"--from-file=start.py={HERE / 'idp.py'}", f"--from-file={_devidp()}")
+    apply("configmap postgres-tables", *(f"--from-file={file}" for file in examples.glob("database/*.sql")))
+    apply("configmap sas-examples", f"--from-file={examples / 'libraries' / 'fraud' / 'alerts.xpt'}")
+    kubectl("delete", "job", "fill-sas-drive", "--ignore-not-found")
+    kubectl("apply", "-k", HERE / "overlay")
+    kubectl("rollout", "restart", "deployment/statsforge")  # the image's name is the same after a rebuild
+    kubectl("rollout", "status", "deployment/postgres", "--timeout=300s")
+    kubectl("wait", "--for=condition=complete", "job/fill-sas-drive", "--timeout=300s")
+    kubectl("rollout", "status", "deployment/statsforge", "--timeout=300s")
+
+
+def _devidp() -> Path:
+    return ROOT / "packages" / "cli" / "src" / "statsforge" / "devidp.py"
+
+
+def up():
+    context()
+    build()
+    install()
+    say("Ready. Use it with `pixi run cluster-open`, or check it with `pixi run cluster-check`.")
+
+
+@contextlib.contextmanager
+def forwarded():
+    """Make it reachable at http://127.0.0.1:8000, and the made-up sign-in at 8090."""
+    command = ["kubectl", "--context", context(), "-n", NAMESPACE, "port-forward"]
+    options = {"stdout": subprocess.DEVNULL, "stderr": subprocess.PIPE, "text": True}
+    tunnels = [
+        subprocess.Popen([*command, "service/statsforge", "8000:80"], **options),
+        subprocess.Popen([*command, "deployment/statsforge", "8090:8090"], **options),
+    ]
+    try:
+        answered = _answers("http://127.0.0.1:8000/hub/health")
+        if answered:
+            yield "http://127.0.0.1:8000"
+    finally:
+        for tunnel in tunnels:
+            tunnel.terminate()
+        said = "".join(tunnel.communicate()[1] for tunnel in tunnels)
+    if not answered:
+        raise RuntimeError(f"Statsforge didn't answer on port 8000. Port forwarding said:\n{said or 'nothing'}")
+
+
+def _answers(url: str) -> bool:
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen(url, timeout=2):  # noqa: S310
+                return True
+        except urllib.error.URLError, OSError:
+            time.sleep(1)
+    return False
+
+
+def open_it():
+    with forwarded() as url:
+        say(f"Ready at {url}. Press Ctrl+C to stop.")
+        with contextlib.suppress(KeyboardInterrupt):
+            while True:
+                time.sleep(1)
+
+
+def down():
+    run("kubectl", "--context", context(), "delete", "namespace", NAMESPACE, "--ignore-not-found")
+    run("kubectl", "--context", context(), "delete", "storageclass", "shared-files", "--ignore-not-found")
+    shutil.rmtree(ROOT / ".dev" / "cluster-secrets", ignore_errors=True)  # they only fit the database just deleted
+
+
+if __name__ == "__main__":
+    {"up": up, "install": install, "open": open_it, "down": down}[sys.argv[1]]()

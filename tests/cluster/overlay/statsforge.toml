@@ -1,0 +1,65 @@
+# Settings for a throwaway cluster. The people, teams and data are made up.
+[hub]
+public_url = "http://127.0.0.1:8000"  # through `kubectl port-forward`
+packs_dir = "/app/packs"
+database_url = "postgresql://statsforge_hub@postgres:5432/statsforge"
+spawner = "kubernetes"
+recheck_access_seconds = 5
+
+[oidc]
+title = "development sign-in"
+client_id = "statsforge-dev"
+authorize_url = "http://127.0.0.1:8090/authorize"
+token_url = "http://127.0.0.1:8090/token"
+userinfo_url = "http://127.0.0.1:8090/userinfo"
+
+[kubernetes]
+home_storage_class = "shared-files"
+home_size = "1Gi"
+
+[data]
+url = "http://statsforge:8082"
+database_read_url = "postgresql://statsforge_read@postgres:5432/statsforge"
+database_write_url = "postgresql://statsforge_write@postgres:5432/statsforge"
+listen = "0.0.0.0"
+
+[platform]
+packs = ["data-science"]
+
+[organizations.retail-banking]
+title = "Retail Banking"
+packs = ["data-science"]
+
+[organizations.retail-banking.teams.fraud-analytics]
+title = "Fraud Analytics"
+cpu_limit = 0.5
+mem_limit = "1G"
+libraries.fraud = { kind = "sas", claim = "sas-fraud" }
+libraries.warehouse = { kind = "postgres", schema = "fraud" }
+
+[organizations.commercial-banking]
+title = "Commercial Banking"
+packs = ["data-science"]
+
+[organizations.commercial-banking.teams.credit-risk]
+title = "Credit Risk"
+cpu_limit = 0.5
+mem_limit = "1G"
+libraries.warehouse = { kind = "postgres", schema = "credit" }
+
+[projects]
+channels = ["conda-forge"]
+pypi_index = "pypi"
+
+[package_gateway]
+url = "http://statsforge:8083"
+listen = "0.0.0.0"
+
+[package_sources.conda-forge]
+kind = "conda"
+url = "https://conda.anaconda.org/conda-forge"
+
+[package_sources.pypi]
+kind = "pypi"
+url = "https://pypi.org/simple"
+files = ["https://files.pythonhosted.org/packages"]

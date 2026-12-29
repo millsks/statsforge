@@ -1,0 +1,221 @@
+"""Try to cross team boundaries on a real cluster. `pixi run cluster-up` installs what this checks."""
+
+import contextlib
+import importlib.util
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(not os.environ.get("STATSFORGE_CLUSTER"), reason="run `pixi run cluster-check`")
+
+HERE = Path(__file__).parent
+FRAUD, CREDIT = "retail-banking/fraud-analytics", "commercial-banking/credit-risk"
+
+
+def load(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cluster, steps = load(HERE / "cluster.py"), load(HERE.parent / "test_end_to_end.py")
+
+
+def get(*what):
+    return json.loads(cluster.kubectl("get", *what, "-o", "json"))
+
+
+def execute(pod, *command, container=None):
+    """Run something in a pod, the way its owner could. Returns whether it worked, and what it printed."""
+    chosen = ("-c", container) if container else ()
+    line = ["kubectl", "--context", cluster.context(), "-n", cluster.NAMESPACE, "exec", pod, *chosen, "--", *command]
+    done = subprocess.run(line, capture_output=True, text=True, timeout=120)
+    return done.returncode == 0, done.stdout + done.stderr
+
+
+def python(pod, code, **options):
+    return execute(pod, "python", "-c", code, **options)
+
+
+def connects(pod, host, port, container=None):
+    code = f"import socket; print(socket.socket().connect_ex((socket.gethostbyname({host!r}), {port})))"
+    code = "import socket; socket.setdefaulttimeout(4); " + code
+    worked, printed = python(pod, code, container=container)
+    assert worked and printed.strip().isdigit(), printed  # so that a broken check isn't mistaken for a refusal
+    return int(printed) == 0
+
+
+class Session:
+    def __init__(self, url, user, team):
+        self.user, self.team = user, team
+        self.browser, _ = steps.sign_in(url, user)
+        self.base = steps.start(self.browser, url, user, team)
+        assert isinstance(self.base, str), self.base.text[-3000:]
+        label = f"statsforge.dev/team={team.split('/')[1]},hub.jupyter.org/username={user}"
+        (self.pod,) = get("pods", "-l", label)["items"]
+        self.name, self.address = self.pod["metadata"]["name"], self.pod["status"]["podIP"]
+
+    def works(self):
+        return self.browser.get(self.base + "api/contents/", timeout=30).ok
+
+
+@pytest.fixture(scope="module")
+def tunnel():
+    """A list holding the open tunnel, so a test that replaces the hub can replace this too."""
+    current = [contextlib.ExitStack()]
+    current[0].enter_context(cluster.forwarded())
+    yield current
+    current[0].close()
+
+
+@pytest.fixture(scope="module")
+def url(tunnel):
+    return "http://127.0.0.1:8000"
+
+
+@pytest.fixture(scope="module")
+def sessions(url):
+    return {user: Session(url, user, team) for user, team in (("ana", FRAUD), ("fay", FRAUD), ("ben", CREDIT))}
+
+
+@pytest.fixture(scope="module")
+def hub():
+    (pod,) = get("pods", "-l", "statsforge.dev/component=app", "--field-selector=status.phase=Running")["items"]
+    return pod
+
+
+def test_sessions_run_from_the_hubs_image(sessions, hub):
+    images = {container["name"]: container["image"] for container in hub["spec"]["containers"]}
+    for session in sessions.values():
+        assert session.works()
+        assert session.pod["spec"]["containers"][0]["image"] == images["hub"]
+
+
+def test_each_session_has_only_its_teams_volumes(sessions):
+    def claims(session):
+        volumes = session.pod["spec"]["volumes"]
+        return {item["persistentVolumeClaim"]["claimName"] for item in volumes if "persistentVolumeClaim" in item}
+
+    assert claims(sessions["ana"]) == {"home-ana", "team-retail-banking--fraud-analytics", "sas-fraud"}
+    assert claims(sessions["fay"]) == {"home-fay", "team-retail-banking--fraud-analytics", "sas-fraud"}
+    assert claims(sessions["ben"]) == {"home-ben", "team-commercial-banking--credit-risk"}
+
+
+def test_data_comes_from_the_sessions_own_team(sessions):
+    look = "from statsforge_sas import lib; print(len(lib('fraud')['alerts'].read()), sorted(lib('warehouse')))"
+    assert python(sessions["ana"].name, look) == (True, "3 ['alerts', 'regions']\n")
+    worked, printed = python(sessions["ben"].name, "from statsforge_sas import lib; print(sorted(lib('warehouse')))")
+    assert (worked, printed) == (True, "['accounts']\n")
+    assert not python(sessions["ben"].name, "from statsforge_sas import lib; lib('fraud')")[0]
+
+
+def test_members_write_and_readers_only_read(sessions):
+    assert execute(sessions["ana"].name, "sh", "-c", "echo hello > /work/team/note.txt")[0]
+    assert execute(sessions["fay"].name, "cat", "/work/team/note.txt") == (True, "hello\n")
+    worked, printed = execute(sessions["fay"].name, "sh", "-c", "echo changed > /work/team/note.txt")
+    assert not worked and "Read-only file system" in printed
+    assert not execute(sessions["ben"].name, "cat", "/work/team/note.txt")[0]
+    worked, printed = execute(sessions["ana"].name, "sh", "-c", "echo x > /libraries/fraud/new.txt")
+    assert not worked and "Read-only file system" in printed
+
+
+def test_a_session_cannot_reach_another(sessions, hub):
+    ana, ben = sessions["ana"], sessions["ben"]
+    # The hub can, so the port is open and only the network rules are in the way.
+    assert connects(hub["metadata"]["name"], ben.address, 8888, container="hub")
+    assert not connects(ana.name, ben.address, 8888)
+    assert not connects(ana.name, sessions["fay"].address, 8888)
+    assert ana.browser.get(ben.base + "api/contents/", timeout=30).status_code in (403, 404)
+
+
+def test_a_session_reaches_only_the_ports_it_needs(sessions, hub):
+    ana, address = sessions["ana"], hub["status"]["podIP"]
+    assert all(connects(ana.name, "statsforge", port) for port in (8081, 8082, 8083))
+    assert not connects(ana.name, address, 8001)  # changing the proxy's routes
+    assert not connects(ana.name, address, 8090)
+
+
+def test_a_session_has_no_cluster_rights_or_shared_passwords(sessions):
+    for session in sessions.values():
+        assert not execute(session.name, "ls", "/var/run/secrets/kubernetes.io/serviceaccount/token")[0]
+        assert not execute(session.name, "ls", "/etc/statsforge-secrets")[0]
+        _, environment = execute(session.name, "env")
+        for file in (cluster.ROOT / ".dev" / "cluster-secrets").iterdir():
+            assert file.read_text() not in environment, file.name
+
+
+@pytest.mark.parametrize(
+    ("action", "allowed"),
+    [
+        (("create", "pods"), "yes"),
+        (("create", "persistentvolumeclaims"), "yes"),
+        (("get", "secrets"), "no"),
+        (("create", "pods", "--subresource=exec"), "no"),
+        (("create", "rolebindings"), "no"),
+        (("list", "nodes"), "no"),
+        (("list", "pods", "--all-namespaces"), "no"),
+    ],
+)
+def test_the_hub_has_only_the_rights_it_needs(action, allowed):
+    account = f"system:serviceaccount:{cluster.NAMESPACE}:statsforge-hub"
+    line = ["kubectl", "--context", cluster.context(), "-n", cluster.NAMESPACE, "auth", "can-i", *action]
+    assert subprocess.run([*line, f"--as={account}"], capture_output=True, text=True).stdout.strip() == allowed
+
+
+def test_a_pod_from_elsewhere_reaches_only_the_web_port(sessions):
+    """The database's pod stands in for some other application."""
+    (database,) = get("pods", "-l", "app=postgres")["items"]
+
+    def open_port(host, port):
+        script = f"timeout 4 bash -c '</dev/tcp/{host}/{port}' && echo connected"
+        return "connected" in execute(database["metadata"]["name"], "bash", "-c", script)[1]
+
+    assert open_port("statsforge", 80)
+    assert not open_port("statsforge", 8081) and not open_port("statsforge", 8082)
+    assert not open_port(sessions["ana"].address, 8888)
+
+
+def gone(session, seconds=90):
+    for _ in range(seconds):
+        names = {item["metadata"]["name"] for item in get("pods")["items"]}
+        if session.name not in names:
+            return True
+        time.sleep(1)
+    return False
+
+
+def test_leaving_the_team_removes_an_idle_session(sessions, hub):
+    code = "import json; f = open('/run/idp/users.json', 'r+'); u = json.load(f); u['ben'] = []; "
+    code += "f.seek(0); f.truncate(); json.dump(u, f)"
+    assert python(hub["metadata"]["name"], code, container="idp")[0]
+    assert gone(sessions["ben"])
+    assert sessions["ana"].works()
+
+
+def test_sessions_outlive_the_hub(sessions, tunnel, url):
+    """An upgrade replaces the application's pod. The sessions carry on, and the new hub still knows them."""
+    tunnel[0].close()
+    cluster.kubectl("rollout", "restart", "deployment/statsforge")
+    cluster.kubectl("rollout", "status", "deployment/statsforge", "--timeout=300s")
+    names = {item["metadata"]["name"] for item in get("pods")["items"]}
+    assert {sessions["ana"].name, sessions["fay"].name} <= names
+    tunnel[0] = contextlib.ExitStack()
+    tunnel[0].enter_context(cluster.forwarded())
+
+    browser, _ = steps.sign_in(url, "ana")
+    base = f"{url}/user/ana/"
+    for _ in range(30):
+        browser.get(base + "lab", timeout=30)
+        if browser.get(base + "api/contents/", timeout=30).ok:
+            break
+        time.sleep(1)
+    else:
+        pytest.fail("The session that was running can't be opened")
+    # The new hub knows it well enough to stop it.
+    steps.stop_all(url, "ana")
+    assert gone(sessions["ana"])

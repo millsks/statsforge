@@ -3,7 +3,7 @@
 What Statsforge runs, what each part listens on, and who connects to it. Use it to understand your own computer, or to request firewall rules for a deployment.
 
 - **Local** lists were checked against a running copy.
-- **Kubernetes** lists come from the manifests and code. Nothing has run on a cluster yet.
+- **Kubernetes** lists come from the manifests and code. CI runs them on a small cluster, but not on OpenShift yet.
 - **Bare metal** isn't built yet. [What to expect](#bare-metal) is a plan.
 
 ## Ports
