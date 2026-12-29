@@ -1,5 +1,6 @@
 """Try to cross team boundaries on a real cluster. `pixi run cluster-up` installs what this checks."""
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -42,8 +43,11 @@ def python(pod, code, **options):
 
 
 def connects(pod, host, port, container=None):
-    code = f"import socket; socket.create_connection(({host!r}, {port}), 4); print('connected')"
-    return "connected" in python(pod, code, container=container)[1]
+    code = f"import socket; print(socket.socket().connect_ex((socket.gethostbyname({host!r}), {port})))"
+    code = "import socket; socket.setdefaulttimeout(4); " + code
+    worked, printed = python(pod, code, container=container)
+    assert worked and printed.strip().isdigit(), printed  # so that a broken check isn't mistaken for a refusal
+    return int(printed) == 0
 
 
 class Session:
@@ -61,9 +65,17 @@ class Session:
 
 
 @pytest.fixture(scope="module")
-def url():
-    with cluster.forwarded() as address:
-        yield address
+def tunnel():
+    """A list holding the open tunnel, so a test that replaces the hub can replace this too."""
+    current = [contextlib.ExitStack()]
+    current[0].enter_context(cluster.forwarded())
+    yield current
+    current[0].close()
+
+
+@pytest.fixture(scope="module")
+def url(tunnel):
+    return "http://127.0.0.1:8000"
 
 
 @pytest.fixture(scope="module")
@@ -185,20 +197,25 @@ def test_leaving_the_team_removes_an_idle_session(sessions, hub):
     assert sessions["ana"].works()
 
 
-def test_sessions_outlive_the_hub(sessions):
+def test_sessions_outlive_the_hub(sessions, tunnel, url):
     """An upgrade replaces the application's pod. The sessions carry on, and the new hub still knows them."""
+    tunnel[0].close()
     cluster.kubectl("rollout", "restart", "deployment/statsforge")
     cluster.kubectl("rollout", "status", "deployment/statsforge", "--timeout=300s")
     names = {item["metadata"]["name"] for item in get("pods")["items"]}
     assert {sessions["ana"].name, sessions["fay"].name} <= names
-    with cluster.forwarded() as url:
-        browser, _ = steps.sign_in(url, "ana")
-        base = f"{url}/user/ana/"
-        for _ in range(30):
-            browser.get(base + "lab", timeout=30)
-            if browser.get(base + "api/contents/", timeout=30).ok:
-                break
-            time.sleep(1)
-        assert browser.get(base + "api/contents/", timeout=30).ok
-        steps.stop_all(url, "ana")
-        assert gone(sessions["ana"])
+    tunnel[0] = contextlib.ExitStack()
+    tunnel[0].enter_context(cluster.forwarded())
+
+    browser, _ = steps.sign_in(url, "ana")
+    base = f"{url}/user/ana/"
+    for _ in range(30):
+        browser.get(base + "lab", timeout=30)
+        if browser.get(base + "api/contents/", timeout=30).ok:
+            break
+        time.sleep(1)
+    else:
+        pytest.fail("The session that was running can't be opened")
+    # The new hub knows it well enough to stop it.
+    steps.stop_all(url, "ana")
+    assert gone(sessions["ana"])
