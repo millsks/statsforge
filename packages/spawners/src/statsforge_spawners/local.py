@@ -9,7 +9,7 @@ from jupyterhub.spawner import SimpleLocalProcessSpawner
 from tornado import web
 from traitlets import Unicode
 
-from . import RemembersAccess, session_arguments, time_limits
+from . import SESSION_ENVIRONMENT, RemembersAccess, session_arguments, time_limits
 
 PROXY_VARIABLES = [
     *("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"),
@@ -62,6 +62,7 @@ class LocalTeamSpawner(RemembersAccess, SimpleLocalProcessSpawner):
         self.notebook_dir = str(root)
         credentials = data / "run" / "sessions" / f"{launch.user_slug}--{launch.team_slug}--{self.name}.json"
         self.environment = {
+            **SESSION_ENVIRONMENT,
             "PATH": f"{environment / 'bin'}:{os.defpath}",
             "STATSFORGE_TEAM": launch.team.key,
             "STATSFORGE_TEAM_FOLDER": str(root / "team"),

@@ -1,7 +1,9 @@
 """Run the real hub, proxy, test IdP and sessions, and try to cross team boundaries."""
 
 import json
+import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -148,6 +150,41 @@ def test_member_gets_a_working_session(site):
     for path in ("api/contents/", "lab"):
         response = other.get(base + path, timeout=30)
         assert response.status_code in (403, 404), (path, response.status_code)
+
+
+@pytest.mark.parametrize(
+    ("pack", "user", "team"),
+    [("data-science", "ana", FRAUD), ("data-engineering", "ben", CREDIT), ("visualization", "ana", FRAUD)],
+)
+def test_every_pack_starts_a_session_and_runs_its_example(site, tmp_path, pack, user, team):
+    url, folder = site
+    if not (ROOT / ".pixi/envs" / pack).exists() and not os.environ.get("STATSFORGE_ALL_PACKS"):
+        pytest.skip(f"needs `pixi install -e {pack}`")
+    stop_all(url, user)
+    browser, _ = sign_in(url, user)
+    base = start(browser, url, user, team, pack=pack)
+    assert isinstance(base, str), base.text
+    environment = session_environment(folder, user, team)
+    assert environment["STATSFORGE_PACK"] == pack
+    # Without this computer's own programs, because a container has almost none. Spark once used the computer's Java.
+    bin_folder, few = Path(environment["PATH"].split(":")[0]), tmp_path / "few"
+    few.mkdir()
+    for name in ("bash", "cat", "dirname", "env", "rm", "sh", "uname"):
+        if found := shutil.which(name):
+            (few / name).symlink_to(found)
+    command = [bin_folder / "python", "-m", "nbconvert", "--to", "notebook", "--execute", "--stdout"]
+    done = subprocess.run(
+        [*command, ROOT / "examples/packs" / f"{pack}.ipynb"],
+        env={**environment, "PATH": f"{bin_folder}:{few}"},
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert done.returncode == 0, done.stderr[-3000:]
+    outputs = json.dumps([cell.get("outputs") for cell in json.loads(done.stdout)["cells"]])
+    expected = {"data-science": "Correct: True", "data-engineering": "Built and tested: True"}
+    assert expected.get(pack, "application/vnd.plotly.v1+json") in outputs
+    stop_all(url, user)
 
 
 def session_environment(folder, user, team):

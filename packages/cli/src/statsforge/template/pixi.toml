@@ -40,11 +40,17 @@ statsmodels = "*"
 
 [feature.data-engineering.dependencies]
 dbt-core = "*"
+dbt-duckdb = "*"
 ibis-duckdb = "*"
 pyspark = "*"
+openjdk = "21.*"  # Spark is a Java program, and its package doesn't include Java
+pandas = "<3"  # PySpark doesn't fully support pandas 3 yet
 
 [feature.visualization.dependencies]
 altair = "*"
+# These two let Altair draw without fetching anything from the internet.
+anywidget = "*"
+vl-convert-python = "1.*"
 panel = "*"
 plotly = "*"
 

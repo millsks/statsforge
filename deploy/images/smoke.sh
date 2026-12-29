@@ -37,6 +37,14 @@ esac
 
 $run "$image" jupyterhub-singleuser --version
 $run "$image" python -c 'import jupyterlab, pyreadstat, statsforge_sas; print("libraries load")'
+# Spark is a Java program, which this image has to hold. This runs as the image's own user, as Kubernetes does.
+if $run "$image" python -c 'import pyspark' 2> /dev/null; then
+    ${run%%--user*}${run#*--user 123456:0 } "$image" python -c '
+from pyspark.sql import SparkSession
+spark = SparkSession.builder.master("local[1]").getOrCreate()
+assert spark.range(5).selectExpr("sum(id)").first()[0] == 10
+print("Spark runs")'
+fi
 # A personal project installs and runs, although the image is read-only.
 $run --network host --tmpfs /work:exec,mode=1777 -e HOME=/work/home -e PIXI_CACHE_DIR=/work/cache \
     -e STATSFORGE_PROJECTS="{\"channels\": [$channels], \"pypi_index\": \"https://pypi.org/simple\"}" "$image" sh -c '

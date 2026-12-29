@@ -4,6 +4,24 @@ A pack is a Pixi environment that people can choose when they start a session, p
 
 People can also add packages for themselves in a [project](projects.md). Make a pack when many people need the same packages.
 
+## The packs that come with Statsforge
+
+| Pack | For example | Good to know |
+| --- | --- | --- |
+| Data science | pandas, Polars, DuckDB, scikit-learn, statsmodels | |
+| Data engineering | PySpark, Ibis, dbt with DuckDB | Has pandas 2, because PySpark doesn't fully support pandas 3 yet |
+| Visualization | Plotly, Altair, Panel | Charts work without internet access, but Altair needs one extra line |
+
+[examples/packs](../../examples/packs) has a short notebook for each. CI starts a session with every pack and runs them.
+
+**Spark runs inside the session,** so it can use only that session's processors and memory. This suits learning, testing and moderate data. To use a real Spark cluster, set `SPARK_LOCAL_IP` to the session's own address first. Sessions keep Spark to themselves otherwise, because its web page has no password.
+
+**Altair charts stay blank without internet access,** unless the notebook starts with this:
+
+```python
+alt.renderers.enable("jupyter", offline=True)
+```
+
 ## Make a pack
 
 ```
@@ -29,6 +47,8 @@ podman build --build-arg ENVIRONMENTS="app data-science visualization" -t my-pla
 ```
 
 Run this in a [platform folder](install.md), after `pixi lock`. List `app` first, then every pack you turn on. A pack that isn't in the image can't start a session.
+
+Spark needs its user to have a name in the image. The `Containerfile` names user 1001, and OpenShift names the user it picks. If your cluster runs sessions as another user, Spark won't start until the image names that one too.
 
 **A pack can have its own image instead.** That suits a very large pack, or one that changes often. Build it alone, then set `image` in its `pack.toml`:
 

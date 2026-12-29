@@ -1,6 +1,12 @@
 import time
 
 # Packs decide what is installed, so JupyterLab doesn't add extensions or contact outside sites for updates and news.
+# Settings for packages that come with the packs.
+SESSION_ENVIRONMENT = {
+    "SPARK_LOCAL_IP": "127.0.0.1",  # or Spark's own web page is open to the network, without a password
+    "PANEL_INLINE": "true",  # Panel otherwise fetches its browser code from the internet
+    "DO_NOT_TRACK": "1",  # dbt otherwise reports its use to its maker
+}
 _ARGUMENTS = (
     "--LabApp.extension_manager=readonly",
     "--LabApp.check_for_updates_class=jupyterlab.handlers.announcements.NeverCheckForUpdate",

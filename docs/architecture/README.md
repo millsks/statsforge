@@ -69,12 +69,11 @@ flowchart TB
 - JupyterLab sessions with isolated team storage
 - Reading SAS datasets, format catalogs and transport files
 - A PostgreSQL connector and S3-compatible object storage
-- A data science pack
+- Packs for data science, data engineering and visualization
 
 **Later**
 
 - PROC-style Python procedures, a data viewer and scheduled jobs
-- Data engineering and visualization packs
 
 **Not planned**
 

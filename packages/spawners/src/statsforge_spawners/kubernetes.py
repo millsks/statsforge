@@ -10,7 +10,7 @@ from kubespawner import KubeSpawner
 from kubespawner.objects import make_pvc
 from statsforge_hub.settings import SESSION_PORT
 
-from . import RemembersAccess, session_arguments, time_limits
+from . import SESSION_ENVIRONMENT, RemembersAccess, session_arguments, time_limits
 
 LABEL = "statsforge.dev"
 ENVIRONMENTS = "/app/.pixi/envs"  # where deploy/images/Containerfile puts them
@@ -74,6 +74,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         "volumes": volumes,
         "volume_mounts": mounts,
         "environment": {
+            **SESSION_ENVIRONMENT,
             **search_path,
             "HOME": "/work/home",
             "STATSFORGE_TEAM": team.key,
