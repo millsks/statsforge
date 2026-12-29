@@ -25,6 +25,14 @@ spec:
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
+metadata: { name: team-commercial-banking--quick-look }
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: shared-files
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
 metadata: { name: sas-fraud }
 spec:
   accessModes: [ReadWriteMany]
