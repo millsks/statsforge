@@ -170,11 +170,42 @@ jobs:
       - run: deploy/images/smoke.sh statsforge-test ${{ matrix.kind }}
       - run: docker image ls statsforge-test
 
+  # Installs into a real, small Kubernetes, then tries to cross from one team to another.
+  cluster:
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+    steps:
+      - uses: actions/checkout@v7
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          locked: true
+          environments: cluster release
+      - name: k3s
+        run: |
+          which socat || echo 'socat is missing'
+          sudo apt-get install -qq -y socat > /dev/null  # Docker needs it for port forwarding
+          curl -sfL https://get.k3s.io |
+            INSTALL_K3S_VERSION=v1.37.4+k3s1 sh -s - --docker --disable traefik --write-kubeconfig-mode 644
+          for _ in $(seq 60); do kubectl get nodes 2> /dev/null | grep -q " Ready" && break; sleep 2; done
+          kubectl -n kube-system rollout status deployment/local-path-provisioner --timeout=120s
+      - run: pixi run cluster-up
+      - run: pixi run cluster-check
+      - if: failure()
+        run: |
+          kubectl -n statsforge-test get all,pvc,events
+          kubectl -n statsforge-test describe pods | tail -200
+          for name in proxy hub gateway packages idp; do
+            echo "== $name"; kubectl -n statsforge-test logs deployment/statsforge -c "$name" --tail=80
+          done
+          kubectl -n statsforge-test logs deployment/postgres --tail=50
+
   # The one check the branch rule asks for. A new job has to be added to this list to count.
   result:
     name: CI result
     if: always()
-    needs: [test, quickstart, package, platform, demos, windows, image]
+    needs: [test, quickstart, package, platform, demos, windows, image, cluster]
     runs-on: ubuntu-latest
     steps:
       - run: echo "$RESULTS" && test "$FAILED" = false

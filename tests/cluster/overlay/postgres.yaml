@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres }
+spec:
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      securityContext: { runAsUser: 999, runAsGroup: 999, fsGroup: 999, runAsNonRoot: true }
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:17
+          env:
+            - { name: PGDATA, value: /var/lib/postgresql/data/files }
+            - { name: POSTGRES_DB, value: statsforge }
+            - { name: POSTGRES_PASSWORD_FILE, value: /passwords/admin }
+          readinessProbe:
+            exec: { command: [pg_isready, -U, postgres, -h, 127.0.0.1] }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            seccompProfile: { type: RuntimeDefault }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: setup, mountPath: /docker-entrypoint-initdb.d }
+            - { name: tables, mountPath: /tables }
+            - { name: passwords, mountPath: /passwords }
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: setup, configMap: { name: postgres-setup } }
+        - { name: tables, configMap: { name: postgres-tables } }
+        - { name: passwords, secret: { secretName: postgres } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]

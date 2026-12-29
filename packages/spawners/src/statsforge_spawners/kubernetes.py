@@ -84,7 +84,14 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         "extra_container_config": {"envFrom": [{"secretRef": {"name": f"team-{launch.team_slug}", "optional": True}}]},
         "service_account": None,
         "automount_service_account_token": False,
+        # Clusters that enforce the restricted policy refuse a pod that doesn't say all of this.
         "allow_privilege_escalation": False,
+        "container_security_context": {
+            "allowPrivilegeEscalation": False,
+            "capabilities": {"drop": ["ALL"]},
+            "runAsNonRoot": True,
+            "seccompProfile": {"type": "RuntimeDefault"},
+        },
     }
 
 

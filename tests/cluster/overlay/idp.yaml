@@ -1,0 +1,20 @@
+# The development sign-in runs in the application's pod, because it listens only on 127.0.0.1.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: statsforge }
+spec:
+  template:
+    spec:
+      containers:
+        - name: idp
+          image: statsforge:dev
+          command: [python, /etc/idp/start.py]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: idp, mountPath: /etc/idp }
+            - { name: idp-users, mountPath: /run/idp }
+      volumes:
+        - { name: idp, configMap: { name: idp } }
+        - { name: idp-users, emptyDir: {} }

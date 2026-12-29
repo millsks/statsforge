@@ -1,0 +1,61 @@
+# Try it on a test cluster
+
+This installs Statsforge into a small Kubernetes on your own computer, with made-up users and data. Then it checks that sessions work and that teams can't reach each other. CI does the same on every pull request.
+
+Don't use it for real data. The sign-in has no passwords.
+
+## Before you start
+
+You need a copy of the repository, [Pixi](https://pixi.sh), the `docker` command, and a cluster that runs Docker's own images. On a Mac, [Colima](https://github.com/abiosoft/colima) gives you both in a profile of its own:
+
+```
+colima start statsforge --kubernetes --cpu 6 --memory 12 --disk 60
+kubectl config use-context colima-statsforge
+```
+
+The commands below refuse to run against anything that doesn't look like a cluster on your computer.
+
+## Install and check it
+
+```
+pixi run cluster-up
+pixi run cluster-check
+```
+
+`cluster-up` builds the conda packages, makes a platform folder, builds one image from it, and installs that with [`deploy/k8s`](../../deploy/k8s). The first time takes 10 minutes or more. `cluster-check` takes about two.
+
+## Use it in a browser
+
+Stop `pixi run dev` first, because both use port 8000. Then:
+
+```
+pixi run cluster-open
+```
+
+Open http://127.0.0.1:8000 and choose a user. In another window, `kubectl get pods -n statsforge-test --watch` shows session pods come and go.
+
+## Remove it
+
+```
+pixi run cluster-down
+colima delete statsforge
+```
+
+## What it shows
+
+| Checked | Not checked |
+| --- | --- |
+| The hub starts and stops session pods with rights in its own namespace only | OpenShift's rules for user IDs, and its Routes |
+| Sessions run from the hub's own image | Pulling the image from a private registry |
+| A session reaches its own team's folders, SAS files and tables, and no others | Real shared storage, such as NFS |
+| Readers can't write to the team folder | More than one node |
+| Network rules keep sessions apart, and the hub's private ports closed | Limits on what a session can connect to outside |
+| Kubernetes' strictest pod policy accepts every pod | |
+| Idle sessions stop when their owner leaves the team | |
+| Sessions keep running while the hub is replaced | |
+
+## If something goes wrong
+
+- **Port forwarding fails and mentions `socat`:** Docker needs that program next to it. Install it in the machine that runs Docker. For Colima, that is `colima ssh --profile statsforge -- sudo apt-get install -y socat`.
+- **"Port 8000" errors:** something else is using it, often `pixi run dev`.
+- **A pod doesn't start:** `kubectl describe pods -n statsforge-test` says why.

@@ -2,7 +2,7 @@
 
 For people who write or generate their own Helm chart or manifests. It lists everything that Statsforge expects from Kubernetes or OpenShift. [`deploy/k8s`](../../deploy/k8s) is a complete example, and a test keeps this page in step with it.
 
-**It hasn't run on a real cluster yet.** The images are tested in CI, and the pod settings have tests, but expect to adjust something.
+CI installs that example into a small Kubernetes and checks it. It hasn't run on OpenShift yet, so expect to adjust something there. To see it work first, [try it on a test cluster](test-cluster.md).
 
 ## At a glance
 

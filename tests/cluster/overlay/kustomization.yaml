@@ -1,0 +1,18 @@
+# deploy/k8s with a small database, made-up users and storage, for a throwaway cluster. Never use this for real data.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: statsforge-test
+resources:
+  - ../../../deploy/k8s
+  - namespace.yaml
+  - storage.yaml
+  - postgres.yaml
+patches:
+  - path: idp.yaml
+    target: { kind: Deployment, name: statsforge }
+configMapGenerator:
+  - name: statsforge-settings
+    behavior: replace
+    files: [statsforge.toml]
+  - name: postgres-setup
+    files: [postgres-setup.sh]
