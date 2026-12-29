@@ -64,7 +64,32 @@ class DatabaseTable:
 
     def read(self, columns: list[str] | None = None, where: list[tuple] | None = None, limit: int | None = None):
         """Read rows. The database applies the filters, such as ``where=[("region", "=", "EAST")]``."""
-        request = {"columns": columns, "where": [list(item) for item in where or []], "limit": limit}
+        return self._ask({"columns": columns, "where": [list(item) for item in where or []], "limit": limit})
+
+    def totals(
+        self,
+        by: str | list[str] | None = None,
+        stats: dict[str, str | list[str]] | None = None,
+        where: list[tuple] | None = None,
+        limit: int | None = None,
+    ) -> pd.DataFrame:
+        """Count and summarize in the database, so only the totals travel.
+
+        >>> table.totals(by="region", stats={"amount": ["sum", "mean"]})
+
+        The result has one row for each group, with the columns region, rows, amount_sum and amount_mean.
+        Totals are count, sum, mean, std, min and max. They leave out missing values, as in SAS and pandas.
+        Rows with a missing ``by`` value are kept, as their own group. Leave out ``by`` for one overall row.
+        """
+        pairs = [
+            [column, total]
+            for column, totals in (stats or {}).items()
+            for total in ([totals] if isinstance(totals, str) else totals)
+        ]
+        groups = [by] if isinstance(by, str) else list(by or [])
+        return self._ask({"by": groups, "stats": pairs, "where": [list(item) for item in where or []], "limit": limit})
+
+    def _ask(self, request: dict) -> pd.DataFrame:
         with self.library._call("POST", self.name, json=request, stream=True) as response:
             response.raw.decode_content = True
             return pa.ipc.open_stream(response.raw).read_all().to_pandas()

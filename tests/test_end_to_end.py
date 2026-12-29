@@ -163,6 +163,11 @@ def run_in_session(folder, user, team, code, **extra):
 
 
 SHOW = "from statsforge_sas import lib; w = lib('warehouse'); print(list(w))"
+TOTALS = """
+from statsforge_sas import lib
+table = lib("warehouse")["alerts"].totals(by="region", stats={"amount": "sum"})
+print(table.astype(object).where(table.notna(), None).values.tolist())
+"""
 SAVE = """
 import pandas as pd
 from statsforge_sas import lib
@@ -182,6 +187,11 @@ def test_claims_decide_database_access(site):
     # The same library name leads each team to its own schema.
     assert "Alerts" in run_in_session(folder, "ana", FRAUD, SHOW)
     assert run_in_session(folder, "ben", CREDIT, SHOW) == "['accounts']"
+
+    # The database does the counting, for readers too.
+    for user in ("ana", "fay"):
+        assert run_in_session(folder, user, FRAUD, TOTALS) == "[[None, 1, 980.0], ['EAST', 2, 163.75]]"
+    assert "No table 'alerts'" in run_in_session(folder, "ben", CREDIT, TOTALS)
 
     # Members save, readers don't, and the reader sees what the member saved.
     assert run_in_session(folder, "ana", FRAUD, SAVE) == "1"

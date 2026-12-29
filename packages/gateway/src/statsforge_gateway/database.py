@@ -7,6 +7,7 @@ here: PostgreSQL offers too many ways to step outside a schema from inside a que
 
 import re
 from contextlib import contextmanager
+from itertools import batched
 
 import psycopg
 import pyarrow as pa
@@ -29,6 +30,19 @@ _ARROW = {
     "date": pa.date32(),
     "timestamp": pa.timestamp("us"),
     "timestamptz": pa.timestamp("us", tz="UTC"),
+}
+
+NUMBERS = {"int2", "int4", "int8", "float4", "float8", "numeric"}
+TEXT = {"text", "varchar", "bpchar"}
+ORDERED = NUMBERS | TEXT | {"date", "timestamp", "timestamptz"}
+# What each total is called, its SQL, and the column types it works on. None means every type.
+TOTALS = {
+    "count": ("count({})", None),
+    "sum": ("sum({})", NUMBERS),
+    "mean": ("avg({})::float8", NUMBERS),
+    "std": ("stddev_samp({})::float8", NUMBERS),
+    "min": ("min({})", ORDERED),
+    "max": ("max({})", ORDERED),
 }
 
 
@@ -147,15 +161,20 @@ class Database:
         with self._transaction(caller, write=False) as connection:
             table = self._resolve(connection, schema, table)
             available = {name: kind for name, kind, _ in self._columns(connection, schema, table)}
-            statement, values, names = _build_select(schema, table, available, request)
-            fields = pa.schema([pa.field(name, _ARROW.get(available[name], pa.string())) for name in names])
+            totals = isinstance(request, dict) and bool({"by", "stats"} & set(request))
+            build = _build_totals if totals else _build_select
+            statement, values, fields = build(schema, table, available, request)
             total = 0
+            # PostgreSQL uses only one processor for a server-side cursor, which is too slow for totals.
             with (
-                connection.cursor(name="rows") as cursor,
+                connection.cursor(name=None if totals else "rows") as cursor,
                 pa.ipc.new_stream(sink, fields, options=pa.ipc.IpcWriteOptions(compression="zstd")) as writer,
             ):
-                cursor.execute(statement, values)
-                while rows := cursor.fetchmany(BATCH):
+                if totals:
+                    found = cursor.stream(statement, values)
+                else:
+                    found = cursor.execute(statement, values)
+                for rows in batched(found, BATCH, strict=False):
                     columns = [
                         pa.array(column, type=field.type)
                         for column, field in zip(zip(*rows, strict=True), fields, strict=True)
@@ -214,44 +233,114 @@ class Database:
 
 
 def _build_select(schema, table, available, request):
-    if not isinstance(request, dict) or set(request) - {"columns", "where", "limit"}:
-        raise RequestError(400, "A read takes columns, where and limit.")
-
-    def known(name):
-        if not isinstance(name, str) or name not in available:
-            raise RequestError(400, f"No column {name!r} in this table.")
-        return sql.Identifier(name)
-
+    _only(request, {"columns", "where", "limit"}, "A read takes columns, where and limit.")
     names = request.get("columns") or list(available)
     if not isinstance(names, list) or not names:
         raise RequestError(400, "columns must be a list of names.")
-    selected = [
-        known(name) if available.get(name) in _ARROW else sql.SQL("{}::text").format(known(name)) for name in names
-    ]
-    statement = sql.SQL("SELECT {} FROM {}").format(sql.SQL(", ").join(selected), sql.Identifier(schema, table))
+    selected = [_value(available, name) for name in names]
+    statement = sql.SQL("SELECT {} FROM {}").format(sql.SQL(", ").join(selected), _name(schema, table))
+    conditions, values = _conditions(available, request)
+    limit, more = _limit(request)
+    fields = pa.schema([pa.field(name, _ARROW.get(available[name], pa.string())) for name in names])
+    return statement + conditions + limit, values + more, fields
 
+
+def _build_totals(schema, table, available, request):
+    """One row for each group. ``by`` lists columns, and ``stats`` lists pairs of a column and a total."""
+    _only(request, {"by", "stats", "where", "limit"}, "Totals take by, stats, where and limit.")
+    by, stats = request.get("by") or [], request.get("stats") or []
+    if not isinstance(by, list) or not isinstance(stats, list):
+        raise RequestError(400, "by and stats must be lists.")
+
+    selected = [_comparable(available, name) for name in by]
+    fields = [pa.field(name, _ARROW.get(available[name], pa.string())) for name in by]
+    selected.append(sql.SQL("count(*)"))
+    fields.append(pa.field("rows", pa.int64()))
+    for item in stats:
+        if not isinstance(item, list) or len(item) != 2 or not isinstance(item[1], str) or item[1] not in TOTALS:
+            raise RequestError(400, f"Each total is a column and one of {', '.join(TOTALS)}.")
+        name, total = item
+        value, (function, kinds) = _comparable(available, name), TOTALS[total]
+        kind = available[name]
+        if kinds is not None and kind not in kinds:
+            raise RequestError(400, f"{total} doesn't work on {name!r}, which has the type {kind}.")
+        if total == "sum" and kind == "float4":
+            value = sql.SQL("{}::float8").format(value)  # or PostgreSQL rounds the sum to about six digits
+        if total == "sum" and kind == "int8":
+            function += "::int8"  # exact, or an error if it doesn't fit
+        selected.append(sql.SQL(function).format(value))
+        result = {"count": pa.int64(), "mean": pa.float64(), "std": pa.float64()}
+        fields.append(pa.field(f"{name}_{total}", result.get(total) or _ARROW.get(kind, pa.string())))
+    names = [field.name for field in fields]
+    if twice := next((name for name in names if names.count(name) > 1), None):
+        raise RequestError(400, f"The result would have two columns called {twice!r}.")
+
+    statement = sql.SQL("SELECT {} FROM {}").format(sql.SQL(", ").join(selected), _name(schema, table))
+    conditions, values = _conditions(available, request)
+    statement += conditions
+    if by:
+        places = [str(place) for place in range(1, len(by) + 1)]
+        statement += sql.SQL(" GROUP BY " + ", ".join(places))
+        statement += sql.SQL(" ORDER BY " + ", ".join(f"{place} NULLS FIRST" for place in places))
+    limit, more = _limit(request)
+    return statement + limit, values + more, pa.schema(fields)
+
+
+def _only(request, allowed, message):
+    if not isinstance(request, dict) or set(request) - allowed:
+        raise RequestError(400, message)
+
+
+def _name(*parts):
+    """A quoted name. psycopg reads % as the start of a parameter, so it has to be doubled."""
+    return sql.SQL(sql.Identifier(*parts).as_string().replace("%", "%%"))
+
+
+def _column(available, name):
+    if not isinstance(name, str) or name not in available:
+        raise RequestError(400, f"No column {name!r} in this table.")
+    return _name(name)
+
+
+def _value(available, name):
+    column = _column(available, name)
+    return column if available[name] in _ARROW else sql.SQL("{}::text").format(column)
+
+
+def _comparable(available, name):
+    """A column the way Python and SAS see it: NaN is missing, and text sorts by its characters' codes."""
+    value = _value(available, name)
+    if available[name] in ("float4", "float8", "numeric"):
+        return sql.SQL("NULLIF({}, 'NaN')").format(value)
+    return value if available[name] in _ARROW else sql.SQL('{} COLLATE "C"').format(value)
+
+
+def _conditions(available, request):
     conditions, values = [], []
     for condition in request.get("where") or []:
         if not isinstance(condition, list) or len(condition) != 3:
             raise RequestError(400, "Each filter is a column, an operator and a value.")
         name, operator, value = condition
+        column = _column(available, name)
         if operator == "in" and isinstance(value, list):
-            conditions.append(sql.SQL("{} = ANY(%s)").format(known(name)))
+            conditions.append(sql.SQL("{} = ANY(%s)").format(column))
         elif operator in ("=", "!=") and value is None:
-            conditions.append(sql.SQL("{} IS {}NULL").format(known(name), sql.SQL("" if operator == "=" else "NOT ")))
+            conditions.append(sql.SQL("{} IS {}NULL").format(column, sql.SQL("" if operator == "=" else "NOT ")))
             continue
         elif operator in OPERATORS and isinstance(value, (str, int, float, bool)):
-            conditions.append(sql.SQL("{} {} %s").format(known(name), sql.SQL(OPERATORS[operator])))
+            conditions.append(sql.SQL("{} {} %s").format(column, sql.SQL(OPERATORS[operator])))
         else:
             raise RequestError(400, f"Filters can use {', '.join([*OPERATORS, 'in'])} with simple values.")
         values.append(value)
-    if conditions:
-        statement += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions)
+    if not conditions:
+        return sql.SQL(""), []
+    return sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions), values
 
+
+def _limit(request):
     limit = request.get("limit")
-    if limit is not None:
-        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
-            raise RequestError(400, "limit must be a whole number.")
-        statement += sql.SQL(" LIMIT %s")
-        values.append(limit)
-    return statement, values, names
+    if limit is None:
+        return sql.SQL(""), []
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+        raise RequestError(400, "limit must be a whole number.")
+    return sql.SQL(" LIMIT %s"), [limit]
