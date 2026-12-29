@@ -192,7 +192,7 @@ DuckDB is an optional tool for SQL inside a session, on data the team was allowe
 One repository and one Pixi lockfile define every environment. A software pack is a Pixi environment plus a small manifest, and administrators allow packs per organization. The **foundry** creates and builds packs. See [Packs](../guides/packs.md).
 
 - **Adding packages:** people make their own Pixi [projects](../guides/projects.md) and run notebooks in them with `pixi-kernel`. Packs stay fixed. This works locally. A package gateway fetches from private [sources](../guides/package-sources.md), so sessions never hold the shared account's password. Blocking other sources needs network rules, which aren't built yet. [Issue 33](https://github.com/millsks/statsforge/issues/33) tracks it.
-- **Python 3.15:** the application and each pack have separate environments, so each can upgrade on its own. CI tests 3.15 alongside 3.14.
+- **Python 3.15:** the application and each pack have separate environments, so each can upgrade on its own. CI tests 3.15 alongside 3.14, in real sessions too. [Which packs are ready](../guides/packs.md#move-a-pack-to-python-315).
 - **Pixi preview features:** local packages install as editable path dependencies, which avoids the `pixi-build` preview feature. The repository pins its Pixi version.
 
 ## Deployment

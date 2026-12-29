@@ -22,6 +22,28 @@ People can also add packages for themselves in a [project](projects.md). Make a 
 alt.renderers.enable("jupyter", offline=True)
 ```
 
+## Move a pack to Python 3.15
+
+Packs use Python 3.14. Each can move on its own, because it doesn't share an environment with the application or other packs.
+
+| Pack | Ready for 3.15? | What holds it up |
+| --- | --- | --- |
+| Data science | Yes, on Linux, macOS and Windows | Nothing. CI starts sessions with it on 3.15. |
+| Visualization | Not yet | `vl-convert-python` 1.x, which draws Altair charts without internet access. Its 2.0 pre-releases work. |
+| Data engineering | Not yet | PySpark needs pandas 2, and dbt needs `protobuf` 6. Neither is built for 3.15. |
+
+This is what conda-forge had in December 2026. To move a pack in a [platform folder](install.md), change `pixi.toml` and build your image again:
+
+```toml
+[feature.py315.dependencies]
+python = "3.15.*"
+
+[environments]
+data-science = { features = ["py315", "session", "data-science"] }
+```
+
+If a package isn't ready, `pixi lock` stops and names it. People's own [projects](projects.md) keep the Python they were made with.
+
 ## Make a pack
 
 ```

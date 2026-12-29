@@ -16,7 +16,7 @@ jobs:
           - { os: ubuntu-latest, environment: default }
           - { os: macos-latest, environment: default }
           # Python 3.15 runs from day one, so the upgrade holds no surprises.
-          - { os: ubuntu-latest, environment: py315 }
+          - { os: ubuntu-latest, environment: py315, packs: data-science-py315 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -24,7 +24,7 @@ jobs:
         with:
           pixi-version: v0.87.0
           locked: true
-          environments: ${{ matrix.environment }} data-science postgres17 storage
+          environments: ${{ matrix.environment }} data-science ${{ matrix.packs }} postgres17 storage
       - run: pixi run -e ${{ matrix.environment }} lint
       - run: pixi run -e ${{ matrix.environment }} examples
       - run: pixi run -e ${{ matrix.environment }} test
@@ -104,7 +104,7 @@ jobs:
       - if: failure()
         run: cat "$RUNNER_TEMP/my-platform/dev.log"
 
-  # A real session with each pack, running its example.
+  # A real session with each pack, running its example. Data science also runs on the next Python.
   packs:
     runs-on: ubuntu-latest
     steps:
@@ -113,7 +113,7 @@ jobs:
         with:
           pixi-version: v0.87.0
           locked: true
-          environments: default data-science data-engineering visualization postgres17 browser check-data-engineering
+          environments: default data-science data-science-py315 data-engineering visualization postgres17 browser check-data-engineering
       - run: pixi run pytest -v tests/test_end_to_end.py -k every_pack
         env:
           STATSFORGE_ALL_PACKS: "1"

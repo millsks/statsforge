@@ -20,6 +20,7 @@ from psycopg.conninfo import conninfo_to_dict
 ROOT = Path(__file__).parents[1]
 FRAUD, CREDIT = "retail-banking/fraud-analytics", "commercial-banking/credit-risk"
 PACK = "data-science"
+NEXT = "data-science-py315"
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32" or not (ROOT / ".pixi/envs" / PACK / "bin/jupyterhub-singleuser").exists(),
@@ -30,9 +31,14 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(scope="module")
 def site(tmp_path_factory, postgres, maybe_s3_server):
     folder = tmp_path_factory.mktemp("site")
-    for name in ("packs", "examples", ".pixi", "pixi.toml"):
+    for name in ("examples", ".pixi", "pixi.toml"):
         (folder / name).symlink_to(ROOT / name)
-    settings = (ROOT / "statsforge.toml").read_text()
+    # The data science pack again, on the next Python. A company would move a pack the same way.
+    shutil.copytree(ROOT / "packs", folder / "packs")
+    pack = (ROOT / "packs" / PACK / "pack.toml").read_text()
+    (folder / "packs" / NEXT).mkdir()
+    (folder / "packs" / NEXT / "pack.toml").write_text(pack.replace(f'"{PACK}"', f'"{NEXT}"'))
+    settings = (ROOT / "statsforge.toml").read_text().replace('packs = ["', f'packs = ["{NEXT}", "')
     settings = settings.replace(":8000", ":18000").replace(":8090", ":18090")
     settings = settings.replace(":8082", ":18082").replace("port = 8082", "port = 18082")
     fast = "recheck_access_seconds = 1\ninternal_port = 18081\nproxy_api_port = 18001"
@@ -153,10 +159,15 @@ def test_member_gets_a_working_session(site):
 
 
 @pytest.mark.parametrize(
-    ("pack", "user", "team"),
-    [("data-science", "ana", FRAUD), ("data-engineering", "ben", CREDIT), ("visualization", "ana", FRAUD)],
+    ("pack", "user", "team", "python"),
+    [
+        (PACK, "ana", FRAUD, "3.14"),
+        (NEXT, "ana", FRAUD, "3.15"),
+        ("data-engineering", "ben", CREDIT, "3.14"),
+        ("visualization", "ana", FRAUD, "3.14"),
+    ],
 )
-def test_every_pack_starts_a_session_and_runs_its_example(site, tmp_path, pack, user, team):
+def test_every_pack_starts_a_session_and_runs_its_example(site, tmp_path, pack, user, team, python):
     url, folder = site
     if not (ROOT / ".pixi/envs" / pack).exists() and not os.environ.get("STATSFORGE_ALL_PACKS"):
         pytest.skip(f"needs `pixi install -e {pack}`")
@@ -172,9 +183,12 @@ def test_every_pack_starts_a_session_and_runs_its_example(site, tmp_path, pack, 
     for name in ("bash", "cat", "dirname", "env", "rm", "sh", "uname"):
         if found := shutil.which(name):
             (few / name).symlink_to(found)
+    version = "import sys; print('%d.%d' % sys.version_info[:2])"
+    assert subprocess.check_output([bin_folder / "python", "-c", version], text=True).strip() == python
+    example = pack.removesuffix("-py315")
     command = [bin_folder / "python", "-m", "nbconvert", "--to", "notebook", "--execute", "--stdout"]
     done = subprocess.run(
-        [*command, ROOT / "examples/packs" / f"{pack}.ipynb"],
+        [*command, ROOT / "examples/packs" / f"{example}.ipynb"],
         env={**environment, "PATH": f"{bin_folder}:{few}"},
         capture_output=True,
         text=True,
@@ -183,7 +197,7 @@ def test_every_pack_starts_a_session_and_runs_its_example(site, tmp_path, pack, 
     assert done.returncode == 0, done.stderr[-3000:]
     outputs = json.dumps([cell.get("outputs") for cell in json.loads(done.stdout)["cells"]])
     expected = {"data-science": "Correct: True", "data-engineering": "Built and tested: True"}
-    assert expected.get(pack, "application/vnd.plotly.v1+json") in outputs
+    assert expected.get(example, "application/vnd.plotly.v1+json") in outputs
     stop_all(url, user)
 
 
