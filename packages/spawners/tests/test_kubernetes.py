@@ -10,6 +10,7 @@ pytest.importorskip("kubespawner", reason="the spawners don't run on Windows")
 from statsforge_hub.launch import Launch
 from statsforge_hub.settings import Pack, Team
 from statsforge_spawners.kubernetes import TeamKubeSpawner, pod_settings
+from statsforge_spawners.local import LocalTeamSpawner
 
 PROJECTS = {"channels": ["conda-forge"], "pypi_index": "https://pypi.org/simple"}
 
@@ -84,3 +85,23 @@ def test_turning_projects_off_leaves_only_the_packs_python():
     only_python = "--KernelSpecManager.allowed_kernelspecs=python3"
     assert only_python in pod_settings(make(), {})["args"]
     assert only_python not in pod_settings(make(), {}, projects=PROJECTS)["args"]
+
+
+@pytest.mark.parametrize("kind", [LocalTeamSpawner, TeamKubeSpawner])
+def test_a_session_remembers_what_it_can_write_when_the_hub_restarts(kind, monkeypatch):
+    monkeypatch.setattr("kubespawner.spawner.load_config", lambda **_: None)
+    monkeypatch.setattr("kubespawner.spawner.shared_client", lambda *_: None)
+
+    def restarted(state):
+        spawner = kind(_mock=True)
+        spawner.user = SimpleNamespace(name="ana", id=1, url="/user/ana/", escaped_name="ana")
+        spawner.load_state(state)
+        return spawner
+
+    running = restarted({})
+    assert running.can_write is None  # started before sessions kept a record
+    for given in (True, False):
+        running.can_write = given
+        assert restarted(running.get_state()).can_write is given
+    running.clear_state()
+    assert "can_write" not in running.get_state()

@@ -120,7 +120,7 @@ Lines of business separated by a regulatory information barrier should each get 
 
 ### Removing access
 
-The hub rechecks claims before every launch, and every five minutes by default for everyone with a running session, even an idle one. When a team is gone from the claims, its running sessions stop. If the IdP can't be reached, they keep running and the hub keeps trying, but nothing new starts. This depends on the IdP returning current groups from its userinfo endpoint, not a copy saved at sign-in.
+The hub rechecks claims before every launch, and every five minutes by default for everyone with a running session, even an idle one. When a team is gone from the claims, its running sessions stop. So do sessions that can write when their user becomes a reader. If the IdP can't be reached, they keep running and the hub keeps trying, but nothing new starts. This depends on the IdP returning current groups from its userinfo endpoint, not a copy saved at sign-in.
 
 ## Data
 
