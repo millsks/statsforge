@@ -124,6 +124,7 @@ kubernetes-client = "*"
 
 [feature.cluster.tasks]
 cluster-up = { cmd = "python tests/cluster/cluster.py up", description = "Install into a test cluster, such as Colima's" }
+cluster-install = { cmd = "python tests/cluster/cluster.py install", description = "Install again, with the image already built" }
 cluster-check = { cmd = "pytest -v tests/cluster", env = { STATSFORGE_CLUSTER = "1" }, description = "Check the test cluster" }
 cluster-open = { cmd = "python tests/cluster/cluster.py open", description = "Use the test cluster in a browser" }
 cluster-down = { cmd = "python tests/cluster/cluster.py down", description = "Remove it from the test cluster" }

@@ -141,6 +141,8 @@ The hub labels session pods itself. Put the `app` label on the Deployment's pod.
 | `packages` | 100m | 128Mi | 1Gi |
 | Each session | The team's `cpu_limit` | The team's `mem_limit` | The team's `mem_limit` |
 
+The gateway also asks for 1Gi of temporary disk space and may use up to 20Gi, for large tables. Always set a request beside a limit, or Kubernetes reserves the whole limit.
+
 **Sessions reserve their whole limit, even when idle.** Statsforge sets only limits, and Kubernetes then reserves the same amount. With the default of 2 CPUs and 4 GB, 20 sessions reserve 40 CPUs and 80 GB of your quota.
 
 The quota also has to allow one pod for each session, one claim for each person and team, and one more pod for the application. These settings cap the number of sessions:

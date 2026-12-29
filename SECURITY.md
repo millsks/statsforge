@@ -16,7 +16,7 @@ Statsforge has a small team, so there is no guaranteed reply time. We'll tell yo
 
 There are no releases yet. Fixes go to the `main` branch only.
 
-**Statsforge isn't ready for real data.** It hasn't been tested on a cluster, and nobody outside the project has reviewed its security.
+**Statsforge isn't ready for real data.** CI checks on a small Kubernetes cluster that teams stay apart, but it hasn't been tested on OpenShift, and nobody outside the project has reviewed its security.
 
 ## What to report
 
