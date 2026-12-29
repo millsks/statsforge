@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 pytest.importorskip("oauthenticator", reason="The hub doesn't run here")
 
 from statsforge_hub.auth import SignInUnavailable, StatsforgeAuthenticator
-from statsforge_hub.recheck import AccessRecheck
+from statsforge_hub.recheck import AccessRecheck, stop_long_sessions
 from tornado import web
 from tornado.httpserver import HTTPServer
 from tornado.testing import bind_unused_port
@@ -249,3 +250,18 @@ async def test_people_without_sessions_are_left_alone(site):
     site.user.spawners[FRAUD].ready = False
     await site.later()
     assert site.idp.calls == 0
+
+
+def test_only_sessions_past_their_teams_longest_time_stop():
+    async def run():
+        site = Site([FRAUD, CREDIT])
+        now = datetime(2026, 1, 5, 12, tzinfo=UTC)
+        for spawner in site.user.spawners.values():
+            # JupyterHub keeps this in its database, in UTC, so a restarted hub still knows it.
+            spawner.orm_spawner = SimpleNamespace(started=(now - timedelta(hours=8)).replace(tzinfo=None))
+        for longest, stopped in (({}, []), ({FRAUD: 9}, []), ({FRAUD: 8, CREDIT: 9}, [FRAUD])):
+            stop_long_sessions(site.authenticator, {1: site.user}, lambda team, hours=longest: hours.get(team, 0), now)
+            await asyncio.sleep(0.01)
+            assert site.stopped == stopped
+
+    asyncio.run(run())

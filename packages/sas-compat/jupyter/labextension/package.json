@@ -1,0 +1,10 @@
+{
+  "name": "statsforge",
+  "version": "0.1.0",
+  "description": "Warns before Statsforge stops a session",
+  "license": "Apache-2.0",
+  "jupyterlab": {
+    "extension": true,
+    "_build": { "load": "static/remoteEntry.js", "extension": "./extension" }
+  }
+}

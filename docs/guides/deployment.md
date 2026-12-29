@@ -139,11 +139,24 @@ The hub labels session pods itself. Put the `app` label on the Deployment's pod.
 | `hub` | 200m | 512Mi | 1Gi |
 | `gateway` | 200m | 512Mi | 2Gi |
 | `packages` | 100m | 128Mi | 1Gi |
-| Each session | The team's `cpu_limit` | The team's `mem_limit` | The team's `mem_limit` |
+| Each session | The team's `cpu_request` | The team's `mem_request` | The team's `mem_limit` |
 
 The gateway also asks for 1Gi of temporary disk space and may use up to 20Gi, for large tables. Always set a request beside a limit, or Kubernetes reserves the whole limit.
 
-**Sessions reserve their whole limit, even when idle.** Statsforge sets only limits, and Kubernetes then reserves the same amount. With the default of 2 CPUs and 4 GB, 20 sessions reserve 40 CPUs and 80 GB of your quota.
+A session reserves less than it may use, because most sessions wait for their owner most of the time. These are the settings for a team:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `cpu_request` | 0.25 | Reserved for the session from start to stop |
+| `mem_request` | `1G` | Reserved for the session from start to stop |
+| `cpu_limit` | 2 | The most it can use. Above this, it slows down. |
+| `mem_limit` | `4G` | The most it can use. Above this, the calculation is ended. |
+
+With the defaults, 20 sessions reserve 5 CPUs and 20 GB, and may together use up to 40 CPUs and 80 GB. A quota can cap both, as `requests.*` and `limits.*`.
+
+**Raise `mem_request` if sessions disappear when the cluster is busy.** When a node runs out of memory, Kubernetes ends pods that use more than they reserved. For a team whose work must not be interrupted, set `mem_request` equal to `mem_limit`. CPU is safer to share, because work only slows down.
+
+Sessions that nobody uses stop by themselves after 4 hours. [When sessions stop](sessions.md) explains how to change that.
 
 The quota also has to allow one pod for each session, one claim for each person and team, and one more pod for the application. These settings cap the number of sessions:
 

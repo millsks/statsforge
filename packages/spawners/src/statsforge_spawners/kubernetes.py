@@ -7,7 +7,7 @@ from pathlib import Path
 from kubespawner import KubeSpawner
 from statsforge_hub.settings import SESSION_PORT
 
-from . import RemembersAccess, session_arguments
+from . import RemembersAccess, session_arguments, time_limits
 
 LABEL = "statsforge.dev"
 ENVIRONMENTS = "/app/.pixi/envs"  # where deploy/images/Containerfile puts them
@@ -55,6 +55,9 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         "port": SESSION_PORT,
         "cpu_limit": team.cpu_limit,
         "mem_limit": team.mem_limit,
+        # Without these, Kubernetes would reserve the limits.
+        "cpu_guarantee": team.cpu_request,
+        "mem_guarantee": team.mem_request,
         "extra_labels": {
             f"{LABEL}/component": "session",
             f"{LABEL}/organization": team.organization,
@@ -72,6 +75,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
             "HOME": "/work/home",
             "STATSFORGE_TEAM": team.key,
             "STATSFORGE_PACK": launch.pack.name,
+            **time_limits(team),
             # KubeSpawner formats environment values as templates, so JSON braces are doubled.
             "STATSFORGE_LIBRARIES": json.dumps(libraries).replace("{", "{{").replace("}", "}}"),
             "STATSFORGE_DATA_URL": data_url,

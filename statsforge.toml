@@ -9,6 +9,7 @@ stop_sessions_on_exit = true
 sessions_per_user = 4
 database_url = "postgresql://statsforge_hub@127.0.0.1:5433/statsforge"
 db_schema = "statsforge"  # where the hub keeps its own tables; no team library may use it
+idle_hours = 4  # stop sessions that nobody has used for this long; a team or organization can set its own
 recheck_access_seconds = 300  # sessions stop when a check finds their owner has left the team
 expired_sign_in_hours = 24  # how long sessions keep running once the IdP refuses their owner's saved sign-in
 

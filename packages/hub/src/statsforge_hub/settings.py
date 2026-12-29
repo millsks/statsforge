@@ -25,6 +25,12 @@ class Team:
     cpu_limit: float
     mem_limit: str
     libraries: dict = field(default_factory=dict)
+    # What a session holds on to even when it is idle. It can use more, up to its limits.
+    cpu_request: float = 0.25
+    mem_request: str = "1G"
+    # How long a session can go unused, and how long it can run at all. 0 means there is no such limit.
+    idle_hours: float = 4
+    max_hours: float = 0
 
     @property
     def key(self) -> str:
@@ -139,6 +145,31 @@ def _positive(where: str, data: dict, key: str, default):
     return value
 
 
+def _hours(where: str, name: str, *levels: dict) -> float:
+    """The closest setting wins: the team's, then the organization's, then the platform's."""
+    value = next((level[name] for level in levels if name in level), 0)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        raise SettingsError(f"{where}: {name} must be a number of hours, or 0 for no limit")
+    return value
+
+
+def _memory(where: str, name: str, value) -> int:
+    found = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT])", value) if isinstance(value, str) else None
+    if not found or not float(found[1]):
+        raise SettingsError(f"{where}: {name} must be an amount of memory, such as 4G or 512M")
+    return int(float(found[1]) * 1024 ** ("KMGT".index(found[2]) + 1))
+
+
+def _resources(where: str, team: dict) -> dict:
+    limits = {"cpu_limit": _positive(where, team, "cpu_limit", 2), "mem_limit": team.get("mem_limit", "4G")}
+    most = _memory(where, "mem_limit", limits["mem_limit"])
+    cpu = _positive(where, team, "cpu_request", min(0.25, limits["cpu_limit"]))
+    memory = team.get("mem_request", "1G" if most >= 1024**3 else limits["mem_limit"])
+    if cpu > limits["cpu_limit"] or _memory(where, "mem_request", memory) > most:
+        raise SettingsError(f"{where}: a session can't be promised more than its limit")
+    return {**limits, "cpu_request": cpu, "mem_request": memory}
+
+
 def _database_address(where: str, value) -> str:
     """A database address without its password, because many people can read the settings file."""
     if value is None:
@@ -237,7 +268,7 @@ def _projects(data: dict, sources: dict[str, Source]) -> dict:
 def load_settings(path: str | Path) -> Settings:
     path = Path(path).resolve()
     data = tomllib.loads(path.read_text())
-    hub = {"db_schema": "statsforge", **data.get("hub", {})}
+    hub = {"db_schema": "statsforge", "idle_hours": 4, "max_hours": 0, **data.get("hub", {})}
     app_schema = hub["db_schema"]
     if not isinstance(app_schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", app_schema):
         raise SettingsError("hub.db_schema: use lowercase letters, numbers and underscores")
@@ -271,8 +302,9 @@ def load_settings(path: str | Path) -> Settings:
                 name=team_name,
                 title=team.get("title", team_name),
                 max_sessions=_positive(here, team, "max_sessions", 5),
-                cpu_limit=_positive(here, team, "cpu_limit", 2),
-                mem_limit=team.get("mem_limit", "4G"),
+                **_resources(here, team),
+                idle_hours=_hours(here, "idle_hours", team, org, hub),
+                max_hours=_hours(here, "max_hours", team, org, hub),
                 libraries={
                     name: _library(f"{here}.libraries.{name}", library, app_schema)
                     for name, library in team.get("libraries", {}).items()
