@@ -88,10 +88,10 @@ def lib(name: str):
     if name not in configured:
         raise KeyError(f"No library {name!r} for this team. Found: {', '.join(sorted(configured)) or 'none'}")
     settings = configured[name]
-    if settings["kind"] == "postgres":
-        from .database import DatabaseLibrary
+    if settings["kind"] in ("postgres", "s3"):
+        from .database import DatabaseLibrary, ObjectLibrary
 
-        return DatabaseLibrary(name)
+        return DatabaseLibrary(name) if settings["kind"] == "postgres" else ObjectLibrary(name)
     if settings["kind"] == "sas":
         return Library(name, settings["path"])
     raise NotImplementedError(f"Library kind {settings['kind']!r} isn't supported.")

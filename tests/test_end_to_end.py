@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory, postgres):
+def site(tmp_path_factory, postgres, maybe_s3_server):
     folder = tmp_path_factory.mktemp("site")
     for name in ("packs", "examples", ".pixi", "pixi.toml"):
         (folder / name).symlink_to(ROOT / name)
@@ -52,6 +52,14 @@ def site(tmp_path_factory, postgres):
     settings += (
         f'\n[organizations.commercial-banking.teams.quick-look]\ntitle = "Quick Look"\nidle_hours = {15 / 3600}\n'
     )
+    if maybe_s3_server:
+        endpoint, keys, _ = maybe_s3_server
+        for name, value in zip(("access", "secret"), keys, strict=True):
+            (folder / f".dev/secrets/gateway/object-storage-{name}-key").write_text(value + "\n")
+        for title, prefix in (("Fraud Analytics", "fraud"), ("Credit Risk", "credit")):
+            library = f'libraries.lake = {{ kind = "s3", bucket = "analytics", prefix = "live/{prefix}" }}'
+            settings = settings.replace(f'title = "{title}"', f'title = "{title}"\n{library}')
+        settings += f'\n[object_storage]\nendpoint = "{endpoint}"\n'
     settings += """
 [data.rules.customers]
 schema = "fraud"
@@ -130,7 +138,8 @@ def test_member_gets_a_working_session(site):
     update = browser.get(base + "lab/api/update", timeout=30)
     assert (news.json()["news"], update.json()["notification"]) == ([], None)
 
-    assert set(json.loads(session_environment(folder, "ana", FRAUD)["STATSFORGE_LIBRARIES"])) == {"fraud", "warehouse"}
+    given = set(json.loads(session_environment(folder, "ana", FRAUD)["STATSFORGE_LIBRARIES"]))
+    assert given - {"lake"} == {"fraud", "warehouse"}
     code = "from statsforge_sas import lib; print(lib('fraud')['alerts'].read()['AMOUNT'].sum())"
     assert run_in_session(folder, "ana", FRAUD, code) == "1143.75"
 
@@ -221,6 +230,44 @@ def test_claims_decide_database_access(site):
     refused = run_in_session(folder, "ana", FRAUD, SHOW, JUPYTERHUB_API_TOKEN=made.json()["token"])
     assert "Only a Statsforge session" in refused
     assert "expired" in run_in_session(folder, "ana", FRAUD, SHOW, JUPYTERHUB_API_TOKEN="nonsense")
+
+
+LAKE = """
+import sys
+import pandas as pd
+from statsforge_sas import DataError, lib
+lake = lib("lake")
+try:
+    if "save" in sys.argv:
+        lake["made"] = pd.DataFrame({"n": [1, 2, 3], "team": sys.argv[-1]})
+    print(list(lake), lake["made"].read(where=[("n", ">", 1)]).values.tolist())
+except (DataError, KeyError) as refused:
+    print("refused:", refused)
+"""
+
+
+def test_claims_decide_object_storage_access(site, s3_server):
+    url, folder = site
+    for user, team in (("ana", FRAUD), ("fay", FRAUD), ("ben", CREDIT)):
+        browser, _ = sign_in(url, user)
+        start(browser, url, user, team)
+
+    def lake(user, team, *words):
+        code = LAKE.replace("sys.argv", repr(["x", *words]))
+        return run_in_session(folder, user, team, code)
+
+    # Readers read what members save, and the same name is a different table in another team.
+    assert "read this library but not change it" in lake("fay", FRAUD, "save", "fay")
+    assert lake("ana", FRAUD, "save", "ana") == "['made'] [[2, 'ana'], [3, 'ana']]"
+    assert lake("fay", FRAUD) == "['made'] [[2, 'ana'], [3, 'ana']]"
+    assert "No table 'made'" in lake("ben", CREDIT)
+    assert lake("ben", CREDIT, "save", "ben") == "['made'] [[2, 'ben'], [3, 'ben']]"
+    assert lake("fay", FRAUD) == "['made'] [[2, 'ana'], [3, 'ana']]"
+
+    # The key stays with the gateway.
+    _, keys, _ = s3_server
+    given = json.dumps(session_environment(folder, "ana", FRAUD))
+    assert not any(key in given for key in (keys[1], "object-storage"))
 
 
 CUSTOMERS = """

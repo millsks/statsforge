@@ -37,7 +37,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
     ]
     libraries = {}
     for index, (name, library) in enumerate(sorted(team.libraries.items())):
-        if library["kind"] == "postgres":
+        if library["kind"] in ("postgres", "s3"):
             libraries[name] = library
             continue
         path = f"/libraries/{name}"

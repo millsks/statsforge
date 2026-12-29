@@ -24,7 +24,7 @@ jobs:
         with:
           pixi-version: v0.87.0
           locked: true
-          environments: ${{ matrix.environment }} data-science postgres17
+          environments: ${{ matrix.environment }} data-science postgres17 storage
       - run: pixi run -e ${{ matrix.environment }} lint
       - run: pixi run -e ${{ matrix.environment }} examples
       - run: pixi run -e ${{ matrix.environment }} test

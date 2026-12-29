@@ -55,7 +55,8 @@ audit {"event": "read", "user": "hal", "team": "retail-banking/fraud-analytics",
 
 ## What rules don't protect
 
-- **SAS and Parquet files.** Sessions read them straight from the shared drive. Load files that need limits into PostgreSQL, and keep them out of the team's SAS libraries.
+- **SAS files.** Sessions read them straight from the shared drive. Load files that need limits into PostgreSQL, and keep them out of the team's SAS libraries.
+- **[Object storage](object-storage.md).** Rules only cover database tables for now.
 - **Copies.** Someone who sees everything can save a copy to the team folder or a new table. A rule for `["*"]` still covers a copy in the same schema, as long as the column keeps its name.
 - **Tables that use inheritance.** The parts of an ordinary partitioned table are covered, because Statsforge only offers the whole table.
 - **Views and other schemas** that show the same data under another column name.

@@ -1,4 +1,4 @@
-"""The data gateway: the only part of Statsforge that holds the database credentials."""
+"""The data gateway: the only part of Statsforge that can sign in to team databases and object storage."""
 
 import asyncio
 import json
@@ -8,19 +8,21 @@ import tempfile
 
 from psycopg.conninfo import make_conninfo
 from statsforge_hub.secretfiles import SecretError, SecretFiles
-from statsforge_hub.settings import GATEWAY_PORT, load_settings
+from statsforge_hub.settings import GATEWAY_PORT, load_settings, storage_folder
 from tornado import web
 
 from .access import AccessDenied, HubClient, find_target
-from .database import Database, RequestError
+from .database import NEW_NAME, Database
+from .objects import ObjectStorage
+from .rules import RequestError
 
 log = logging.getLogger("statsforge.gateway")
 CHUNK = 1 << 20
 
 
 class Handler(web.RequestHandler):
-    def initialize(self, settings, hub, database, max_bytes):
-        self.statsforge, self.hub, self.database, self.max_bytes = settings, hub, database, max_bytes
+    def initialize(self, settings, hub, stores, max_bytes):
+        self.statsforge, self.hub, self.stores, self.max_bytes = settings, hub, stores, max_bytes
 
     def check_xsrf_cookie(self):
         pass  # requests are authenticated by a header, never by a cookie
@@ -34,7 +36,7 @@ class Handler(web.RequestHandler):
         if write and not target.can_write:
             self.audit(caller, "write-refused", library=library)
             raise AccessDenied(403, "You can read this library but not change it.")
-        return caller, target.schema
+        return caller, self.stores[target.kind], target.place
 
     def audit(self, caller, event, **details):
         log.info("audit %s", json.dumps({"event": event, "user": caller.username, "team": caller.team, **details}))
@@ -55,8 +57,8 @@ class Handler(web.RequestHandler):
 
 class Tables(Handler):
     async def get(self, library):
-        caller, schema = await self.allow(library)
-        self.finish({"tables": await self.run(self.database.tables, caller, schema)})
+        caller, store, place = await self.allow(library)
+        self.finish({"tables": await self.run(store.tables, caller, place)})
 
 
 @web.stream_request_body
@@ -83,20 +85,20 @@ class Table(Handler):
             self.body.close()
 
     async def get(self, library, table):
-        caller, schema = await self.allow(library)
-        seen = await self.run(self.database.describe, caller, schema, table)
+        caller, store, place = await self.allow(library)
+        seen = await self.run(store.describe, caller, place, table)
         columns = [{"name": name, "type": kind, "label": label} for name, kind, label in seen.columns]
         self.finish({"columns": columns, "limits": seen.limits})
 
     async def post(self, library, table):
-        caller, schema = await self.allow(library)
+        caller, store, place = await self.allow(library)
         self.body.seek(0)
         try:
             request = json.loads(self.body.read() or b"{}")
         except ValueError:
             raise RequestError(400, "The request isn't valid JSON.") from None
         with tempfile.SpooledTemporaryFile(max_size=32 << 20) as sink:
-            rows, seen = await self.run(self.database.read, caller, schema, table, request, sink, self.max_bytes)
+            rows, seen = await self.run(store.read, caller, place, table, request, sink, self.max_bytes)
             event = "totals" if "by" in request or "stats" in request else "read"
             self.audit(caller, event, library=library, table=table, rows=rows, rules=seen.rules)
             self.set_header("Content-Type", "application/vnd.apache.arrow.stream")
@@ -107,13 +109,13 @@ class Table(Handler):
                 await self.flush()
 
     async def put(self, library, table):
-        caller, schema = self.access
+        caller, store, place = self.access
         mode = self.get_query_argument("mode", "create")
         if mode not in ("create", "append", "replace"):
             raise RequestError(400, "mode must be create, append or replace.")
         self.body.seek(0)
         try:
-            rows = await self.run(self.database.write, caller, schema, table, mode, self.body)
+            rows = await self.run(store.write, caller, place, table, mode, self.body)
         except RequestError as error:
             if error.status == 403:
                 self.audit(caller, "write-refused", library=library, table=table, mode=mode)
@@ -127,8 +129,8 @@ class Health(web.RequestHandler):
         self.finish({"ok": True})
 
 
-def make_app(settings, hub, database, max_bytes=2 << 30) -> web.Application:
-    context = {"settings": settings, "hub": hub, "database": database, "max_bytes": max_bytes}
+def make_app(settings, hub, stores, max_bytes=2 << 30) -> web.Application:
+    context = {"settings": settings, "hub": hub, "stores": stores, "max_bytes": max_bytes}
     return web.Application(
         [
             ("/health", Health),
@@ -164,14 +166,28 @@ async def serve():
         statement_seconds=options.get("statement_seconds", 300),
         rules=settings.rules,
     )
+    stores = {"postgres": database}
+    if settings.object_storage:
+        names = ("object-storage-access-key", "object-storage-secret-key")
+        stores["s3"] = ObjectStorage(
+            settings.object_storage,
+            key=lambda: tuple(secrets.get(name) for name in names),
+            new_name=NEW_NAME,
+            seconds=options.get("statement_seconds", 300),
+        )
+        for name in names:
+            secrets.get(name)  # stop now if it's missing, not when someone needs data
     hub = HubClient(os.environ["STATSFORGE_HUB_API_URL"], secrets.get("gateway-token"))
-    app = make_app(settings, hub, database, options.get("max_transfer_mb", 2048) << 20)
+    app = make_app(settings, hub, stores, options.get("max_transfer_mb", 2048) << 20)
     app.listen(options.get("port", GATEWAY_PORT), address=options.get("listen", "127.0.0.1"))
     try:
         try:
             await asyncio.get_running_loop().run_in_executor(None, database.check_rules)
         except RequestError as error:
             log.error("The data rules couldn't be checked: %s", error)
+        if "s3" in stores:
+            folders = [storage_folder(library) for library in settings.libraries("s3")]
+            await asyncio.get_running_loop().run_in_executor(None, stores["s3"].check, folders)
         await asyncio.Event().wait()
     finally:
         database.close()
