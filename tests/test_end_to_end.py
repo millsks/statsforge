@@ -52,6 +52,15 @@ def site(tmp_path_factory, postgres):
     settings += (
         f'\n[organizations.commercial-banking.teams.quick-look]\ntitle = "Quick Look"\nidle_hours = {15 / 3600}\n'
     )
+    settings += """
+[data.rules.customers]
+schema = "fraud"
+tables = ["customers"]
+unless = ["app:all-customers"]
+mask = { account = "last4" }
+rows_by = "region"
+rows = { "app:east" = ["EAST"] }
+"""
     (folder / "statsforge.toml").write_text(settings)
 
     log = (folder / "log.txt").open("w")
@@ -212,6 +221,47 @@ def test_claims_decide_database_access(site):
     refused = run_in_session(folder, "ana", FRAUD, SHOW, JUPYTERHUB_API_TOKEN=made.json()["token"])
     assert "Only a Statsforge session" in refused
     assert "expired" in run_in_session(folder, "ana", FRAUD, SHOW, JUPYTERHUB_API_TOKEN="nonsense")
+
+
+CUSTOMERS = """
+import warnings
+from statsforge_sas import LimitedData, lib
+with warnings.catch_warnings(record=True) as told:
+    warnings.simplefilter("always")
+    table = lib("warehouse")["customers"].read(columns=["id", "account"], where=[("id", "<", 4)])
+print(sorted(table["id"]), table["account"].min(), [w.category is LimitedData for w in told])
+"""
+
+
+def test_claims_decide_which_rows_and_columns(site):
+    url, folder = site
+    file, member = folder / ".dev" / "users.json", "statsforge:retail-banking:fraud-analytics:member"
+    before = file.read_text()
+    people = {
+        "gil": ([member], "[] nan [True]"),
+        "hal": ([member, "app:east"], "[1, 3] **** [True]"),
+        "ivy": ([member, "app:all-customers"], "[1, 2, 3] 1111222233334444 []"),
+    }
+    file.write_text(json.dumps({**json.loads(before), **{name: claims for name, (claims, _) in people.items()}}))
+    try:
+        for name, (_, sees) in people.items():
+            browser, _ = sign_in(url, name)
+            started = start(browser, url, name, FRAUD)
+            assert isinstance(started, str), started.text
+            assert run_in_session(folder, name, FRAUD, CUSTOMERS) == sees
+        # Losing the claim takes effect in a session that is already running.
+        file.write_text(json.dumps({**json.loads(before), "ivy": [member], "hal": [member], "gil": [member]}))
+        for _ in range(60):
+            time.sleep(1)
+            if (sees := run_in_session(folder, "ivy", FRAUD, CUSTOMERS)) == "[] nan [True]":
+                break
+        assert sees == "[] nan [True]"
+        log = (folder / "log.txt").read_text()
+        assert '"user": "hal"' in log and '"rules": ["customers"]' in log
+    finally:
+        for name in people:
+            stop_all(url, name)
+        file.write_text(before)
 
 
 def test_no_process_has_a_secret_in_its_environment(site):

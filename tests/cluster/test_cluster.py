@@ -62,6 +62,8 @@ class Session:
         self.name, self.address = self.pod["metadata"]["name"], self.pod["status"]["podIP"]
 
     def works(self):
+        # The proxy closes unused connections after a few seconds. Unlike a real browser, this one wouldn't try again.
+        self.browser.close()
         return self.browser.get(self.base + "api/contents/", timeout=30).ok
 
 

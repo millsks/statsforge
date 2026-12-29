@@ -265,3 +265,19 @@ def test_only_sessions_past_their_teams_longest_time_stop():
             assert site.stopped == stopped
 
     asyncio.run(run())
+
+
+def test_only_claims_in_data_rules_are_passed_on():
+    member, extra = "statsforge:retail-banking:fraud-analytics:member", "app:sees-accounts"
+    authenticator = StatsforgeAuthenticator(data_claims={extra, member})
+
+    def groups(entries):
+        return asyncio.run(
+            authenticator.get_user_groups({authenticator.user_auth_state_key: {"entitlements": entries}})
+        )
+
+    teams = {FRAUD, f"{FRAUD}:member"}
+    assert groups([member, extra, "app:other", 7]) == teams | {f"claim:{extra}", f"claim:{member}"}
+    assert groups(member) == teams | {f"claim:{member}"}
+    # Without a team, a claim for a data rule doesn't let anyone in.
+    assert groups([extra]) == groups(extra) == groups(None) == groups({}) == set()

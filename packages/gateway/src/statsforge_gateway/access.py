@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from statsforge_hub.claims import WRITER_ROLES
+from statsforge_hub.claims import CLAIM_GROUP, WRITER_ROLES
 from statsforge_hub.settings import Settings
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 
@@ -28,6 +28,7 @@ class Caller:
     username: str
     team: str
     can_write: bool
+    claims: frozenset[str] = frozenset()  # only those that a data rule mentions
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,8 @@ def decide(identity: dict, user: dict) -> Caller:
     groups = set(user.get("groups") or [])
     if not isinstance(team, str) or team not in groups:
         raise AccessDenied(403, "You no longer have access to this team.")
-    return Caller(username, team, any(f"{team}:{role}" in groups for role in WRITER_ROLES))
+    claims = frozenset(group.removeprefix(CLAIM_GROUP) for group in groups if group.startswith(CLAIM_GROUP))
+    return Caller(username, team, any(f"{team}:{role}" in groups for role in WRITER_ROLES), claims)
 
 
 def find_target(settings: Settings, caller: Caller, library: str) -> Target:

@@ -25,6 +25,13 @@ CREATE TABLE fraud."Alerts" (id int, amount numeric(10,2), region text, opened d
 COMMENT ON COLUMN fraud."Alerts".amount IS 'Amount in dollars';
 INSERT INTO fraud."Alerts" VALUES (1, 120.50, 'EAST', '2026-01-05', '2026-01-05 10:00+00', '{"a": 1}'),
   (2, 980, NULL, NULL, NULL, NULL), (3, 43.25, 'EAST', '2026-02-01', now(), NULL);
+-- Account 4 has a number stored the way SAS stores it, and the last two rows are easy to get wrong.
+CREATE TABLE fraud.customers
+  (id int, account text, card float8, number numeric(20,2), region text, balance int, ssn text);
+COMMENT ON COLUMN fraud.customers.ssn IS 'Social security number';
+INSERT INTO fraud.customers VALUES (1, '1111222233334444', 4000123412341234, 1234567890, 'EAST', 100, 'a'),
+  (2, '5555666677778888', 5000, 12345678.50, 'WEST', 9000, 'b'), (3, '9999', NULL, 5, 'EAST', 300, 'c'),
+  (4, NULL, 'NaN', NULL, NULL, 40000, 'd'), (5, '12345678', 1e300, 0, 'NORTH', 5, NULL);
 CREATE TABLE credit.accounts (id int, balance float8); INSERT INTO credit.accounts VALUES (1, 10);
 GRANT USAGE ON SCHEMA fraud, credit TO sf_read, sf_write;
 GRANT CREATE ON SCHEMA fraud, credit TO sf_write;

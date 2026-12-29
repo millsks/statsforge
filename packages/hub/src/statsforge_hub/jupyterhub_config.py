@@ -53,6 +53,7 @@ c.StatsforgeAuthenticator.username_claim = oidc.get("username_claim", "sub")
 c.StatsforgeAuthenticator.scope = oidc.get("scopes", ["openid", "profile"])
 c.StatsforgeAuthenticator.entitlements_claim = oidc.get("entitlements_claim", "entitlements")
 c.StatsforgeAuthenticator.entitlements = settings.entitlements
+c.StatsforgeAuthenticator.data_claims = {claim for rule in settings.rules for claim in rule.claims}
 c.StatsforgeAuthenticator.login_service = oidc.get("title", "single sign-on")
 
 # Access is rechecked on a timer and before each launch, and stale access is refused.

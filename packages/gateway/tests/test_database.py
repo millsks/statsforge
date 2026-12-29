@@ -19,7 +19,7 @@ def database(postgres):
 
 def read(database, table, schema="fraud", max_bytes=1 << 30, **request):
     sink = io.BytesIO()
-    rows = database.read(ANA, schema, table, request, sink, max_bytes)
+    rows, _ = database.read(ANA, schema, table, request, sink, max_bytes)
     sink.seek(0)
     frame = pa.ipc.open_stream(sink).read_all().to_pandas()
     assert len(frame) == rows
@@ -46,7 +46,7 @@ def test_reads_and_filters(database):
     assert read(database, "alerts", where=[["id", "in", [1, 2]], ["amount", ">", 500]])["id"].tolist() == [2]
     assert len(read(database, "alerts", limit=1)) == 1
     assert len(read(database, "alerts", limit=0)) == 0
-    assert database.describe(ANA, "fraud", "alerts")[1]["label"] == "Amount in dollars"
+    assert database.describe(ANA, "fraud", "alerts").columns[1][2] == "Amount in dollars"
 
 
 @pytest.mark.parametrize(

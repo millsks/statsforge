@@ -9,9 +9,9 @@ from oauthenticator.generic import GenericOAuthenticator
 from tornado import web
 from tornado.httpclient import HTTPClientError
 from tornado.ioloop import PeriodicCallback
-from traitlets import Callable, Float, Instance, Unicode
+from traitlets import Callable, Float, Instance, Set, Unicode
 
-from .claims import EntitlementRules
+from .claims import CLAIM_GROUP, EntitlementRules, as_list
 from .launch import has_write_role
 from .recheck import AccessRecheck, stop_long_sessions
 
@@ -39,6 +39,7 @@ def _is_refusal(error: Exception) -> bool:
 class StatsforgeAuthenticator(GenericOAuthenticator):
     entitlements_claim = Unicode("entitlements", config=True, help="Claim that lists entitlements.")
     entitlements = Instance(EntitlementRules, args=(), config=True, help="How entitlements name team roles.")
+    data_claims = Set(config=True, help="Entries in the entitlements claim that data rules mention.")
     expired_sign_in_hours = Float(
         24, min=0, config=True, help="How long sessions keep running once the IdP refuses their owner's sign-in."
     )
@@ -64,9 +65,13 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
 
     async def get_user_groups(self, auth_state):
         claims = auth_state.get(self.user_auth_state_key) or {}
-        found = self.entitlements.parse(claims.get(self.entitlements_claim))
+        entries = claims.get(self.entitlements_claim)
+        found = self.entitlements.parse(entries)
+        if not found:
+            return set()  # a claim for a data rule alone doesn't let anyone sign in
         # Each team appears twice: once for belonging, and once with the role.
-        return {name for item in found for name in (item.key, f"{item.key}:{item.role}")}
+        teams = {name for item in found for name in (item.key, f"{item.key}:{item.role}")}
+        return teams | {CLAIM_GROUP + entry for entry in as_list(entries) if entry in self.data_claims}
 
     async def check_allowed(self, username, auth_model):
         if auth_model is None:

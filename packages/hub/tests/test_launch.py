@@ -167,3 +167,48 @@ def test_a_small_limit_lowers_what_is_reserved(tmp_path):
     text = (ROOT / "statsforge.toml").read_text(encoding="utf-8").replace("cpu_limit = 2", "cpu_limit = 0.1")
     team = load(tmp_path, text.replace('mem_limit = "4G"', 'mem_limit = "512M"')).team(FRAUD)
     assert (team.cpu_request, team.mem_request) == (0.1, "512M")
+
+
+def with_rule(tmp_path, rule, name="limit"):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    return load(tmp_path, f"{text}\n[data.rules.{name}]\n{rule}").rules
+
+
+def test_data_rules(tmp_path):
+    assert load_settings(ROOT / "statsforge.toml").rules == ()
+    rule = 'schema = "fraud"\ntables = ["alerts"]\nunless = ["all"]\nmask = { account = "last4" }\n'
+    rule += 'rows_by = "region"\nrows = { "app:east" = ["EAST"], "app:west" = ["WEST", "NORTH"] }'
+    (found,) = with_rule(tmp_path, rule)
+    assert (found.name, found.unless, found.rows["app:west"]) == ("limit", ("all",), ("WEST", "NORTH"))
+    assert found.claims == {"all", "app:east", "app:west"}
+    assert found.covers("ALERTS") and not found.covers("alerts2")
+    assert with_rule(tmp_path, 'schema = "fraud"\ntables = ["*"]\nhide = ["ssn"]')[0].covers("anything")
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        'tables = ["a"]\nhide = ["x"]',
+        'schema = "frraud"\ntables = ["a"]\nhide = ["x"]',
+        'schema = "fraud"\nhide = ["x"]',
+        'schema = "fraud"\ntables = "a"\nhide = ["x"]',
+        'schema = "fraud"\ntables = []\nhide = ["x"]',
+        'schema = "fraud"\ntables = ["*", "a"]\nhide = ["x"]',
+        'schema = "fraud"\ntables = ["a"]',
+        'schema = "fraud"\ntables = ["a"]\nhide = "x"',
+        'schema = "fraud"\ntables = ["a"]\nhidden = ["x"]',
+        'schema = "fraud"\ntables = ["a"]\nmask = { x = "last5" }',
+        'schema = "fraud"\ntables = ["a"]\nmask = ["x"]',
+        'schema = "fraud"\ntables = ["a"]\nhide = ["x"]\nunless = "all"',
+        'schema = "fraud"\ntables = ["a"]\nrows_by = "x"',
+        'schema = "fraud"\ntables = ["a"]\nrows = { c = ["x"] }',
+        'schema = "fraud"\ntables = ["a"]\nrows_by = "x"\nrows = { c = "x" }',
+        'schema = "fraud"\ntables = ["a"]\nrows_by = "x"\nrows = { c = [] }',
+        'schema = "fraud"\ntables = ["a"]\nrows_by = "x"\nrows = { c = [true] }',
+        'schema = "fraud"\ntables = ["a"]\nrows_by = "x"\nrows = { c = ["x"], d = [1] }',
+        'schema = "fraud"\ntables = ["a"]\nhide = ["x"]\nunless = ["%s"]' % ("c" * 241),
+    ],
+)
+def test_a_wrong_data_rule_stops_the_hub(tmp_path, rule):
+    with pytest.raises(SettingsError, match="data.rules.limit"):
+        with_rule(tmp_path, rule)

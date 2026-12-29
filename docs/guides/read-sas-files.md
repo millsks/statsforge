@@ -10,6 +10,8 @@ accounts = lib("risk")["accounts"].read()
 
 Names ignore capital letters, as in SAS. Files are only read, never changed.
 
+Everyone on the team can read everything in these files. To hide some rows or columns, load the data into PostgreSQL and use [data rules](data-rules.md).
+
 | Option | What it does |
 | --- | --- |
 | `columns=["ID", "BALANCE"]` | Reads only these columns, which is faster for wide files |

@@ -71,6 +71,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Decision log](docs/decisions/README.md): what is settled and what is open
 - [Development](docs/guides/development.md): local commands, problems and Windows
 - [Entitlements](docs/guides/entitlements.md): match your IdP's names
+- [Limit rows and columns](docs/guides/data-rules.md): hide part of a table from some of a team
 - [Processes and ports](docs/guides/processes-and-ports.md): what runs, what it listens on and who connects
 - [Database](docs/guides/database.md): schemas, roles and grants
 - [Secrets](docs/guides/secrets.md): where passwords and keys go, and how to change them

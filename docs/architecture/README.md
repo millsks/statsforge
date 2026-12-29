@@ -136,7 +136,7 @@ lib("warehouse")["alerts"].head()  # a PostgreSQL schema
 | Source | Connection | Access |
 | --- | --- | --- |
 | SAS files | [pyreadstat](https://github.com/Roche/pyreadstat), for datasets, catalogs and transport files | Per team, read-only |
-| PostgreSQL | The data gateway | Claims decide; readers read, members also save |
+| PostgreSQL | The data gateway | Claims decide; readers read, members also save. [Data rules](../guides/data-rules.md) can hide rows and columns. |
 | Object storage (not built yet) | DuckDB or Arrow over Parquet | Per team |
 
 ### SAS files

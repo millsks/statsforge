@@ -38,6 +38,12 @@ def test_readers_cannot_write():
     assert decide(IDENTITY, changed(USER, groups=[FRAUD, f"{CREDIT}:member"])).can_write is False
 
 
+def test_claims_for_data_rules_come_along():
+    groups = [*USER["groups"], "claim:sees:accounts"]
+    assert decide(IDENTITY, changed(USER, groups=groups)).claims == {"sees:accounts"}
+    assert decide(IDENTITY, USER).claims == frozenset()
+
+
 @pytest.mark.parametrize(
     ("identity", "user"),
     [
