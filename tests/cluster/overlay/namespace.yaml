@@ -1,0 +1,8 @@
+# The strictest of Kubernetes' own policies, which is close to what OpenShift enforces.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: statsforge-test
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted

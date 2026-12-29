@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: team-retail-banking--fraud-analytics }
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: local-path
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: team-commercial-banking--credit-risk }
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: local-path
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: sas-fraud }
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: local-path
+  resources: { requests: { storage: 1Gi } }
+---
+# Puts the example SAS file on the shared drive.
+apiVersion: batch/v1
+kind: Job
+metadata: { name: fill-sas-drive }
+spec:
+  template:
+    metadata:
+      labels: { statsforge.dev/component: setup }
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: copy
+          image: statsforge:dev
+          command: [cp, /examples/alerts.xpt, /drive/alerts.xpt]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            runAsNonRoot: true
+            seccompProfile: { type: RuntimeDefault }
+          volumeMounts:
+            - { name: examples, mountPath: /examples }
+            - { name: drive, mountPath: /drive }
+      volumes:
+        - { name: examples, configMap: { name: sas-examples } }
+        - { name: drive, persistentVolumeClaim: { claimName: sas-fraud } }
