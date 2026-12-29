@@ -184,6 +184,8 @@ jobs:
           environments: cluster release
       - name: k3s
         run: |
+          which socat || echo 'socat is missing'
+          sudo apt-get install -qq -y socat > /dev/null  # Docker needs it for port forwarding
           curl -sfL https://get.k3s.io |
             INSTALL_K3S_VERSION=v1.37.4+k3s1 sh -s - --docker --disable traefik --write-kubeconfig-mode 644
           for _ in $(seq 60); do kubectl get nodes 2> /dev/null | grep -q " Ready" && break; sleep 2; done

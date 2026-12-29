@@ -181,24 +181,31 @@ def up():
 def forwarded():
     """Make it reachable at http://127.0.0.1:8000, and the made-up sign-in at 8090."""
     command = ["kubectl", "--context", context(), "-n", NAMESPACE, "port-forward"]
-    options = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    options = {"stdout": subprocess.DEVNULL, "stderr": subprocess.PIPE, "text": True}
     tunnels = [
         subprocess.Popen([*command, "service/statsforge", "8000:80"], **options),
         subprocess.Popen([*command, "deployment/statsforge", "8090:8090"], **options),
     ]
     try:
-        for _ in range(60):
-            try:
-                with urllib.request.urlopen("http://127.0.0.1:8000/hub/health", timeout=2):  # noqa: S310
-                    break
-            except urllib.error.URLError, OSError:
-                time.sleep(1)
-        else:
-            sys.exit("Statsforge didn't answer on port 8000. Is another program using it?")
-        yield "http://127.0.0.1:8000"
+        answered = _answers("http://127.0.0.1:8000/hub/health")
+        if answered:
+            yield "http://127.0.0.1:8000"
     finally:
         for tunnel in tunnels:
             tunnel.terminate()
+        said = "".join(tunnel.communicate()[1] for tunnel in tunnels)
+    if not answered:
+        raise RuntimeError(f"Statsforge didn't answer on port 8000. Port forwarding said:\n{said or 'nothing'}")
+
+
+def _answers(url: str) -> bool:
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen(url, timeout=2):  # noqa: S310
+                return True
+        except urllib.error.URLError, OSError:
+            time.sleep(1)
+    return False
 
 
 def open_it():
