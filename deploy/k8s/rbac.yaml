@@ -9,8 +9,12 @@ metadata:
   name: statsforge-hub
 rules:
   - apiGroups: [""]
-    resources: [pods, persistentvolumeclaims]
+    resources: [pods]
     verbs: [get, list, watch, create, delete]
+  # It can't delete volumes, so removing a person or a team keeps their files.
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, create]
   - apiGroups: [""]
     resources: [events]
     verbs: [get, list, watch]

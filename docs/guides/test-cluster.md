@@ -61,6 +61,7 @@ colima delete statsforge
 | The hub starts and stops session pods with rights in its own namespace only | OpenShift's rules for user IDs, and its Routes |
 | Sessions run from the hub's own image | Pulling the image from a private registry |
 | A session reaches its own team's folders, SAS files and tables, and no others | Real shared storage, such as NFS |
+| The hub makes each team's folder, and can't delete any | Whether your storage class can make them |
 | Readers can't write to the team folder | A node that fails without warning |
 | Network rules keep sessions apart, and the hub's private ports closed | Limits on what a session can connect to outside |
 | Kubernetes' strictest pod policy accepts every pod | |

@@ -15,8 +15,8 @@ CI installs that example into a small Kubernetes and checks it. It hasn't run on
 | Secrets | 3, plus 1 for shared package sources | You, or your vault |
 | ServiceAccount, Role and RoleBinding | 1 of each | You |
 | NetworkPolicy | 2 | You |
-| Claim for each team's folder, and each SAS drive | 1 each | You |
-| Session pods, and a claim for each person's home | As needed | The hub, while it runs |
+| Claim for each SAS drive | 1 each | You |
+| Session pods, and a claim for each person's home and each team's folder | As needed | The hub, while it runs |
 
 PostgreSQL 17 and your identity provider are outside the chart.
 
@@ -96,7 +96,8 @@ The hub starts each session as its own pod, so its service account needs this Ro
 
 | Resources | Actions |
 | --- | --- |
-| `pods`, `persistentvolumeclaims` | get, list, watch, create, delete |
+| `pods` | get, list, watch, create, delete |
+| `persistentvolumeclaims` | get, create |
 | `events` | get, list, watch |
 
 A new service account has no rights until a RoleBinding gives it some. To see whether your pipeline may add one, run this as the pipeline's account:
@@ -118,8 +119,25 @@ oc auth can-i create pods -n <namespace> --as=system:serviceaccount:<namespace>:
 | Claim | Access | Made by |
 | --- | --- | --- |
 | `home-<person>` | ReadWriteMany | The hub, with `kubernetes.home_storage_class` and `home_size` |
-| `team-<organization>--<team>` | ReadWriteMany | You, before the team's first session |
+| `team-<organization>--<team>` | ReadWriteMany | The hub, when the team's first session starts |
 | The `claim` named by each SAS library | ReadOnlyMany | You |
+
+These settings decide what the hub asks for:
+
+| Setting | Default |
+| --- | --- |
+| `kubernetes.home_storage_class` | The cluster's default class |
+| `kubernetes.home_size` | `10Gi` for each person |
+| `kubernetes.team_storage_class` | The same class as home folders |
+| `kubernetes.team_size` | `50Gi` for each team |
+| `storage_size`, for one team | `kubernetes.team_size` |
+
+The class has to support ReadWriteMany, because several sessions use a folder at once. Many clusters' default class doesn't.
+
+- **To make a team's claim yourself,** for example on a drive that already exists, create it with the name above before the team's first session. The hub uses a claim that is already there and changes nothing about it.
+- **To make a folder bigger,** change the claim itself, if its class allows that. The settings only matter when a claim is made.
+- **Removing a team or a person keeps their files.** The hub has no right to delete claims, so an administrator does that when the files are no longer needed. A team that gets a new name also gets a new, empty folder.
+- **Deleting the namespace deletes the claims.** Whether the files go too depends on the class's reclaim policy, so choose one with `Retain` if you can.
 
 ## Network rules
 

@@ -31,6 +31,7 @@ class Team:
     # How long a session can go unused, and how long it can run at all. 0 means there is no such limit.
     idle_hours: float = 4
     max_hours: float = 0
+    storage_size: str = "50Gi"  # the team's shared folder, on Kubernetes
 
     @property
     def key(self) -> str:
@@ -160,6 +161,12 @@ def _memory(where: str, name: str, value) -> int:
     return int(float(found[1]) * 1024 ** ("KMGT".index(found[2]) + 1))
 
 
+def _size(where: str, name: str, value) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[1-9]\d*[MGTP]i?", value):
+        raise SettingsError(f"{where}: {name} must be an amount of storage, such as 50Gi")
+    return value
+
+
 def _resources(where: str, team: dict) -> dict:
     limits = {"cpu_limit": _positive(where, team, "cpu_limit", 2), "mem_limit": team.get("mem_limit", "4G")}
     most = _memory(where, "mem_limit", limits["mem_limit"])
@@ -283,6 +290,9 @@ def load_settings(path: str | Path) -> Settings:
         if name not in catalog:
             raise SettingsError(f"platform.packs: no pack called {name!r}")
 
+    kubernetes = data.get("kubernetes", {})
+    team_size = _size("kubernetes", "team_size", kubernetes.get("team_size", "50Gi"))
+    _size("kubernetes", "home_size", kubernetes.get("home_size", "10Gi"))
     organizations = {}
     for org_name, org in data.get("organizations", {}).items():
         where = f"organizations.{org_name}"
@@ -305,6 +315,7 @@ def load_settings(path: str | Path) -> Settings:
                 **_resources(here, team),
                 idle_hours=_hours(here, "idle_hours", team, org, hub),
                 max_hours=_hours(here, "max_hours", team, org, hub),
+                storage_size=_size(here, "storage_size", team.get("storage_size", team_size)),
                 libraries={
                     name: _library(f"{here}.libraries.{name}", library, app_schema)
                     for name, library in team.get("libraries", {}).items()
@@ -341,7 +352,7 @@ def load_settings(path: str | Path) -> Settings:
         hub=hub,
         oidc=oidc,
         entitlements=entitlements,
-        kubernetes=data.get("kubernetes", {}),
+        kubernetes=kubernetes,
         data=gateway,
         dev=data.get("dev", {}),
         projects=_projects(data.get("projects", {}), sources),
