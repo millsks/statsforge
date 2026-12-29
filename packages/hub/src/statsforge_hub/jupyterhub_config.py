@@ -99,3 +99,6 @@ else:
 
 config_dir = Path(os.environ.get("STATSFORGE_RUN_DIR", "."))
 c.ConfigurableHTTPProxy.pid_file = str(config_dir / "proxy.pid")
+# For other applications that sign in through the hub. Nothing does, so a new key at each start is fine, but it
+# can't go in the current folder, which is read-only in a container.
+c.JupyterHub.token_signing_keys_dir = str(config_dir / "jupyterhub_token_keys")

@@ -111,7 +111,7 @@ def share_storage():
     if "sharedFileSystemPath" in config:
         return
     path = config["nodePathMap"][0]["paths"][0]
-    patch = {"data": {"config.json": json.dumps({"sharedFileSystemPath": path})}}
+    patch = {"data": {"config.json": json.dumps({"nodePathMap": [], "sharedFileSystemPath": path})}}
     kubectl("patch", "configmap", name, *namespace, "--type", "merge", "-p", json.dumps(patch))
     kubectl("rollout", "restart", "deployment/local-path-provisioner", *namespace)
     kubectl("rollout", "status", "deployment/local-path-provisioner", *namespace, "--timeout=120s")
@@ -211,6 +211,7 @@ def open_it():
 
 def down():
     run("kubectl", "--context", context(), "delete", "namespace", NAMESPACE, "--ignore-not-found")
+    run("kubectl", "--context", context(), "delete", "storageclass", "shared-files", "--ignore-not-found")
     shutil.rmtree(ROOT / ".dev" / "cluster-secrets", ignore_errors=True)  # they only fit the database just deleted
 
 

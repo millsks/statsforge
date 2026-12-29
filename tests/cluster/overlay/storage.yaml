@@ -1,9 +1,18 @@
+# k3s's own storage, as folders that several pods can use at once. That works because there is only one computer.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: shared-files
+  annotations: { defaultVolumeType: hostPath }
+provisioner: rancher.io/local-path
+volumeBindingMode: WaitForFirstConsumer
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata: { name: team-retail-banking--fraud-analytics }
 spec:
   accessModes: [ReadWriteMany]
-  storageClassName: local-path
+  storageClassName: shared-files
   resources: { requests: { storage: 1Gi } }
 ---
 apiVersion: v1
@@ -11,7 +20,7 @@ kind: PersistentVolumeClaim
 metadata: { name: team-commercial-banking--credit-risk }
 spec:
   accessModes: [ReadWriteMany]
-  storageClassName: local-path
+  storageClassName: shared-files
   resources: { requests: { storage: 1Gi } }
 ---
 apiVersion: v1
@@ -19,7 +28,7 @@ kind: PersistentVolumeClaim
 metadata: { name: sas-fraud }
 spec:
   accessModes: [ReadWriteMany]
-  storageClassName: local-path
+  storageClassName: shared-files
   resources: { requests: { storage: 1Gi } }
 ---
 # Puts the example SAS file on the shared drive.
