@@ -143,7 +143,7 @@ def test_a_session_has_no_cluster_rights_or_shared_passwords(sessions):
         (("create", "pods"), "yes"),
         (("create", "persistentvolumeclaims"), "yes"),
         (("get", "secrets"), "no"),
-        (("create", "pods/exec"), "no"),
+        (("create", "pods", "--subresource=exec"), "no"),
         (("create", "rolebindings"), "no"),
         (("list", "nodes"), "no"),
         (("list", "pods", "--all-namespaces"), "no"),

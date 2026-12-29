@@ -91,7 +91,10 @@ elif target == "kubernetes":
 
     c.JupyterHub.spawner_class = TeamKubeSpawner
     c.JupyterHub.hub_bind_url = f"http://:{internal_port}"
-    c.JupyterHub.hub_connect_url = settings.kubernetes.get("hub_url", f"http://statsforge:{HUB_PORT}")
+    # The proxy is in the hub's own pod. Going out through the Service and back can fail, because the network rules
+    # may not recognize the pod's own traffic. Sessions are elsewhere, so they do use the Service.
+    c.JupyterHub.hub_connect_url = f"http://127.0.0.1:{internal_port}"
+    c.TeamKubeSpawner.hub_connect_url = settings.kubernetes.get("hub_url", f"http://statsforge:{HUB_PORT}")
     c.ConfigurableHTTPProxy.should_start = False
     c.ConfigurableHTTPProxy.api_url = settings.kubernetes.get("proxy_api_url", f"http://127.0.0.1:{PROXY_API_PORT}")
 else:
