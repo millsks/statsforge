@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 URL = os.environ.get("STATSFORGE_QUICKSTART_URL")
-ROOT = Path(__file__).parents[1]
+# CI also points this at a platform made by `statsforge init`, outside the repository.
+ROOT = Path(os.environ.get("STATSFORGE_QUICKSTART_ROOT") or Path(__file__).parents[1])
 FRAUD, CREDIT = "retail-banking/fraud-analytics", "commercial-banking/credit-risk"
 
 pytestmark = pytest.mark.skipif(not URL, reason="set STATSFORGE_QUICKSTART_URL to check a running copy")

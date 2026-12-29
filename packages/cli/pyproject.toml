@@ -34,7 +34,9 @@ Changelog = "https://github.com/millsks/statsforge/blob/main/CHANGELOG.md"
 statsforge = "statsforge.main:main"
 
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "README.md", "LICENSE"]
+only-include = ["src", "README.md", "LICENSE", "hatch_build.py"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/statsforge"]
+
+[tool.hatch.build.hooks.custom]

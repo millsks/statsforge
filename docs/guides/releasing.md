@@ -34,7 +34,7 @@ Someone with a PyPI account and admin access to the repository does this.
 The Release workflow does the rest:
 
 1. It checks that CI passed on the newest commit on `main`.
-2. It sets the version and adds a section to `CHANGELOG.md`, made by [git-cliff](https://git-cliff.org) from the commit messages since the last release.
+2. It sets the version of every package and adds a section to `CHANGELOG.md`, made by [git-cliff](https://git-cliff.org) from the commit messages since the last release.
 3. It builds the package, installs it in an empty environment and scans the examples.
 4. It commits that as `chore(release): v0.2.0`, and pushes the commit and the tag to `main` together.
 
@@ -46,4 +46,12 @@ To see what a release would look like, run `pixi run prepare-release` in a clean
 
 ## conda-forge
 
-The first version needs a recipe in [staged-recipes](https://conda-forge.org/docs/maintainer/adding_pkgs), which downloads the source file from PyPI. After that, conda-forge's bot opens a pull request for each new version.
+The first `statsforge` recipe goes through [staged-recipes](https://conda-forge.org/docs/maintainer/adding_pkgs), and builds only that package. Once it has a feedstock, one recipe there can build all five packages from the source on GitHub:
+
+1. Check out the release's tag, and run `pixi run -q conda-recipe v0.2.0 > recipe.yaml`. It takes names, versions and dependencies from each package's `pyproject.toml`.
+2. Ask conda-forge to allow the four new names on the feedstock, with an [admin request](https://github.com/conda-forge/admin-requests).
+3. Open a pull request on the feedstock with that recipe.
+
+After that, conda-forge's bot opens a pull request for each new version. If the dependencies changed, make the recipe again.
+
+CI builds the same packages from every pull request, installs a whole platform from them in an empty folder, and uses it.
