@@ -24,6 +24,19 @@ pixi run cluster-check
 
 `cluster-up` builds the conda packages, makes a platform folder, builds one image from it, and installs that with [`deploy/k8s`](../../deploy/k8s). The first time takes 10 minutes or more. `cluster-check` takes about two.
 
+## Several nodes
+
+Colima's own Kubernetes has one node. [k3d](https://k3d.io) makes a cluster with three, as containers in the same Docker:
+
+```
+brew install k3d
+pixi run cluster-nodes
+pixi run cluster-up
+pixi run cluster-check
+```
+
+The checks then put sessions on different nodes, and empty a node while a session is on it. `cluster-nodes` switches `kubectl` to the new cluster. To go back, use `kubectl config use-context colima-statsforge`. `k3d cluster delete statsforge` removes it.
+
 ## Use it in a browser
 
 Stop `pixi run dev` first, because both use port 8000. Then:
@@ -48,11 +61,12 @@ colima delete statsforge
 | The hub starts and stops session pods with rights in its own namespace only | OpenShift's rules for user IDs, and its Routes |
 | Sessions run from the hub's own image | Pulling the image from a private registry |
 | A session reaches its own team's folders, SAS files and tables, and no others | Real shared storage, such as NFS |
-| Readers can't write to the team folder | More than one node |
+| Readers can't write to the team folder | A node that fails without warning |
 | Network rules keep sessions apart, and the hub's private ports closed | Limits on what a session can connect to outside |
 | Kubernetes' strictest pod policy accepts every pod | |
 | Idle sessions stop when their owner leaves the team | |
 | Sessions keep running while the hub is replaced | |
+| With several nodes: a session can start again elsewhere, with its files | |
 
 ## If something goes wrong
 
