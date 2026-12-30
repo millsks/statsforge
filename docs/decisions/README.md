@@ -12,6 +12,7 @@ Statuses: **decided**, **proposed** (recommended, not confirmed) and **open** (n
 | Packaging | Everything installed through Pixi, in one monorepo |
 | Adding packages | Anyone can add packages in their own Pixi projects, using `pixi-kernel`, from channels and mirrors an administrator approves. Packs stay fixed. Built for local use; [issue 33](https://github.com/millsks/statsforge/issues/33) tracks the rest. |
 | Private packages | A package gateway signs in with a shared read-only account. Sources can be limited to teams by IdP claims, or use each person's own token. |
+| Team packages | Teams publish versions of their own code as conda packages, through the package gateway. They are kept in a folder by default, so it works without any other service or account. Object storage comes next, then an outside server such as Artifactory or prefix.dev. A published version never changes. |
 | Secrets | Read from files instead of environment variables, with one folder for each process. Database addresses stay in the settings file, without passwords. The proxy's token is the exception. See [Secrets](../guides/secrets.md). |
 | Python | 3.14, with a path to 3.15 |
 | Footprint | One namespace for the whole application |

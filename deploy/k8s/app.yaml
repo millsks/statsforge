@@ -113,6 +113,7 @@ spec:
             - { name: packages-secrets, mountPath: /etc/statsforge-secrets, readOnly: true }
             - { name: source-secrets, mountPath: /etc/statsforge-sources, readOnly: true }
             - { name: packages-tmp, mountPath: /tmp }
+            - { name: team-packages, mountPath: /var/lib/statsforge/team-packages }
       volumes:
         # Each container mounts only its own. Kubernetes updates these files when a Secret changes.
         - name: hub-secrets
@@ -139,6 +140,8 @@ spec:
         - name: source-secrets
           secret: { secretName: statsforge-sources, optional: true }
         - { name: packages-tmp, emptyDir: {} }
+        - name: team-packages
+          persistentVolumeClaim: { claimName: statsforge-team-packages }
         - name: settings
           configMap: { name: statsforge-settings }
         - { name: run, emptyDir: {} }
@@ -154,6 +157,15 @@ spec:
                   items: [{ key: ca.crt, path: ca.crt }]
               - downwardAPI:
                   items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }]
+---
+# What teams publish. Back it up like their other files.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: statsforge-team-packages
+spec:
+  accessModes: [ReadWriteOnce] # only the application's pod uses it
+  resources: { requests: { storage: 10Gi } }
 ---
 # Point your Route or Ingress at the "web" port and terminate TLS there. Sessions use the others.
 apiVersion: v1

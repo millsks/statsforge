@@ -58,16 +58,21 @@ def _pixi(folder: Path, *arguments):
         raise ProjectError(f"Pixi couldn't finish `pixi {' '.join(arguments)}`:\n{done.stdout.strip()}")
 
 
-def _manifest(name: str, options: dict, sources) -> str:
+def platform_name() -> str:
+    """This computer, as Pixi calls it, such as linux-64."""
     system = {"Darwin": "osx", "Windows": "win"}.get(platform.system(), "linux")
     machine = {"arm64": "arm64" if system == "osx" else "aarch64", "aarch64": "aarch64"}.get(platform.machine(), "64")
+    return f"{system}-{machine}"
+
+
+def _manifest(name: str, options: dict, sources) -> str:
     python = ".".join(platform.python_version_tuple()[:2])
     added = {"conda": [], "pypi": []}
     for source in sources:
         added[options["sources"][source]["kind"]].append(options["sources"][source]["address"])
     channels = [*added["conda"], *(channel for channel in options["channels"] if channel not in added["conda"])]
     lines = ["[workspace]", f"name = {json.dumps(name)}", f"channels = {json.dumps(channels)}"]
-    lines += [f'platforms = ["{system}-{machine}"]', "", "[dependencies]", f'python = "{python}.*"']
+    lines += [f'platforms = ["{platform_name()}"]', "", "[dependencies]", f'python = "{python}.*"']
     lines += [f'{package} = "*"' for package in BASICS]
     # A copy of the repository uses its own source. An installed one gets the same version from the channels.
     source = Path(__file__).parents[2]

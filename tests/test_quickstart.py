@@ -110,6 +110,80 @@ def test_people_can_add_packages_in_their_own_project():
         assert "Added: 0" in printed
 
 
+PUBLISH = """
+import json, pathlib, re, sys
+from statsforge_sas import ProjectError, new_package, new_project, publish, team_packages
+folder = new_package("fraud-tools")
+assert publish("fraud-tools") == "0.1.0"
+try:
+    publish("fraud-tools")
+except ProjectError as error:
+    print("Again:", "versions never change" in str(error))
+
+code, about = folder / "src/fraud_tools/__init__.py", folder / "pyproject.toml"
+code.write_text(code.read_text().replace(".gt(limit)", ".ge(limit)"))
+about.write_text(about.read_text().replace('"0.1.0"', '"0.2.0"'))
+publish("fraud-tools")
+code.write_text("broken = True")
+about.write_text(about.read_text().replace('"0.2.0"', '"0.3.0"'))
+try:
+    publish("fraud-tools")
+except ProjectError as error:
+    print("Broken:", "test" in str(error))
+print("Listed:", team_packages()[["package", "version", "source", "published_by"]].values.tolist())
+"""
+USE = """
+import subprocess, sys
+from statsforge_sas import new_project
+TRY = (
+    "import pandas as pd; from fraud_tools import flag_large; "
+    "print(flag_large(pd.DataFrame({'a': [1, 2]}), 'a', 2)['large'].tolist())"
+)
+for name, version in (("old", "==0.1.0"), ("new", "")):
+    folder = new_project(name, packages=["fraud-tools" + version], sources=["team"])
+    done = subprocess.run(["pixi", "run", "python", "-c", TRY], cwd=folder, capture_output=True, text=True)
+    print(name, done.stdout.strip() or done.stderr[-500:])
+"""
+REFUSED = """
+from statsforge_sas import ProjectError, new_package, publish, team_packages
+print(len(team_packages()))
+new_package("other-tools")
+try:
+    publish("other-tools")
+except ProjectError as error:
+    print(error)
+"""
+
+
+def test_a_team_publishes_its_own_code():
+    steps = helpers()
+
+    def run(user, team, code):
+        browser, _ = steps.sign_in(URL, user)
+        steps.start(browser, URL, user, team)
+        environment = steps.session_environment(ROOT, user, team)
+        for name in ("packages/fraud-tools", "packages/other-tools", "projects/old", "projects/new"):
+            shutil.rmtree(Path(environment["HOME"]) / name, ignore_errors=True)
+        python = Path(environment["PATH"].split(":")[0]) / "python"
+        done = subprocess.run([python, "-c", code], env=environment, capture_output=True, text=True, timeout=1200)
+        assert done.returncode == 0, done.stdout[-1500:] + done.stderr[-3000:]
+        return done.stdout
+
+    shutil.rmtree(ROOT / ".dev" / "team-packages", ignore_errors=True)  # left by an earlier run
+    printed = run("ana", FRAUD, PUBLISH)
+    assert "Again: True" in printed and "Broken: True" in printed
+    listed = "[['fraud-tools', '0.2.0', 'team', 'ana'], ['fraud-tools', '0.1.0', 'team', 'ana']]"
+    assert f"Listed: {listed}" in printed
+
+    # A project stays on the version it was made with. Readers can use packages but not publish them.
+    printed = run("fay", FRAUD, USE)
+    assert "old [False, False]" in printed and "new [False, True]" in printed
+    assert "readers can't" in run("fay", FRAUD, REFUSED)
+
+    # Another team doesn't see them.
+    assert run("cam", CREDIT, REFUSED.partition("new_package(")[0]).strip() == "0"
+
+
 def test_people_without_a_team():
     steps = helpers()
     _, refused = steps.sign_in(URL, "dee")

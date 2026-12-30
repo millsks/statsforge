@@ -169,6 +169,36 @@ def test_members_write_and_readers_only_read(sessions):
     assert not worked and "Read-only file system" in printed
 
 
+# A package made by hand, because these sessions are too small to build one.
+PUBLISH = """
+import io, json, tarfile, zipfile
+from compression import zstd
+from statsforge_sas import ProjectError, shared_code, team_packages
+index = {"name": "tiny", "version": "1.0", "build": "0", "build_number": 0, "depends": [], "subdir": "noarch"}
+content, details, made = json.dumps(index).encode(), io.BytesIO(), io.BytesIO()
+with tarfile.open(fileobj=details, mode="w") as files:
+    entry = tarfile.TarInfo("info/index.json")
+    entry.size = len(content)
+    files.addfile(entry, io.BytesIO(content))
+with zipfile.ZipFile(made, "w") as package:
+    package.writestr("info-tiny.tar.zst", zstd.compress(details.getvalue()))
+try:
+    shared_code._ask("PUT", shared_code._team_source() + "/noarch/tiny-1.0-0.conda", data=made.getvalue())
+except ProjectError as error:
+    print(error)
+print(team_packages()[["package", "published_by"]].values.tolist())
+"""
+
+
+def test_teams_publish_packages(sessions):
+    assert python(sessions["ana"].name, PUBLISH) == (True, "[['tiny', 'ana']]\n")
+    worked, printed = python(sessions["fay"].name, PUBLISH)
+    assert worked and "readers can't" in printed and "[['tiny', 'ana']]" in printed
+    assert python(sessions["ben"].name, "from statsforge_sas import team_packages; print(len(team_packages()))") == (
+        *(True, "0\n"),
+    )
+
+
 def test_readers_use_a_members_copy_of_a_sas_file(sessions):
     code = "from statsforge_sas import DataError, lib; table = lib('fraud')['alerts']; "
     copied = "import os; print(os.listdir('/work/team/.sas-copies/fraud'), table.read()['AMOUNT'].sum())"

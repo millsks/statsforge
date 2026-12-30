@@ -119,6 +119,7 @@ class Settings:
     organizations: dict[str, Organization]
     rules: tuple[DataRule, ...] = ()
     object_storage: dict = field(default_factory=dict)
+    team_packages: dict = field(default_factory=dict)  # folder, and share: what teams let others use
 
     def libraries(self, kind: str) -> list[dict]:
         return _libraries(self.organizations, kind)
@@ -133,6 +134,7 @@ class Settings:
         organization = self.organizations.get(team.organization)
         if not self.projects or not organization or not organization.projects:
             return None
+        gateway = self.package_gateway.get("url", "").rstrip("/")
         sources = {
             source.name: {
                 "kind": source.kind,
@@ -143,6 +145,13 @@ class Settings:
             if source.open_to(team.key)
         }
 
+        for owner in self.organizations.values() if self.team_packages else ():
+            for key in (one.key for one in owner.teams.values()):
+                if self.shared_packages(key, team.key) != ():
+                    # A team knows its own as "team", and others by their full names.
+                    name, address = "team" if key == team.key else key, f"{gateway}/team/{key}"
+                    sources[name] = {"kind": "conda", "address": address, "personal": False}
+
         def resolve(entry):
             return sources[entry]["address"] if entry in sources else entry
 
@@ -152,6 +161,20 @@ class Settings:
             "sources": sources,
             "gateway": self.package_gateway.get("url", "") if sources else "",
         }
+
+    def shared_packages(self, owner: str, team: str) -> tuple[str, ...] | None:
+        """Which of the owner's packages a team may use. None means all of them, and an empty tuple means none."""
+        if not self.team_packages or not self.team(owner):
+            return ()
+        if owner == team:
+            return None
+        names = {
+            name
+            for rule in self.team_packages["share"]
+            if rule["team"] == owner and {team, team.partition("/")[0]} & set(rule["with"])
+            for name in rule["packages"]
+        }
+        return tuple(sorted(names))
 
     def address(self, source: Source) -> str:
         """Where sessions find this source. Lock files keep these addresses, so they shouldn't change."""
@@ -307,6 +330,32 @@ def _sources(data: dict, organizations: dict) -> dict[str, Source]:
         files = tuple(_web_address(where, address) + "/" for address in source.files)
         sources[name] = replace(source, url=url, teams=tuple(source.teams), files=files)
     return sources
+
+
+def _team_packages(data: dict, sources: dict, organizations: dict, folder: Path) -> dict:
+    """Where packages that teams publish are kept, and which ones other teams may use."""
+    if not data:
+        return {}
+    if set(data) - {"folder", "share"} or not isinstance(data.get("folder"), str) or not data["folder"]:
+        raise SettingsError("team_packages: set the folder, and use only folder and share")
+    if "team" in sources:
+        raise SettingsError("package_sources.team: that name is for each team's own packages. Use another one")
+    teams = {team.key for organization in organizations.values() for team in organization.teams.values()}
+    share = []
+    for name, rule in data.get("share", {}).items():
+        where = f"team_packages.share.{name}"
+        if not isinstance(rule, dict) or set(rule) != {"team", "packages", "with"}:
+            raise SettingsError(f"{where}: give the team, its packages, and who to share them with")
+        if rule["team"] not in teams:
+            raise SettingsError(f"{where}: no team called {rule['team']!r}")
+        for key in ("packages", "with"):
+            if not isinstance(rule[key], list) or not rule[key] or not all(isinstance(one, str) for one in rule[key]):
+                raise SettingsError(f"{where}: {key} is a list with at least one name")
+        for one in rule["with"]:
+            if one not in teams and one not in organizations:
+                raise SettingsError(f"{where}: no organization or team called {one!r}")
+        share.append(rule)
+    return {"folder": str((folder / data["folder"]).resolve()), "share": tuple(share)}
 
 
 def storage_folder(library: dict) -> str:
@@ -491,7 +540,8 @@ def load_settings(path: str | Path) -> Settings:
 
     package_gateway = data.get("package_gateway", {})
     sources = _sources(data.get("package_sources", {}), organizations)
-    if sources:
+    team_packages = _team_packages(data.get("team_packages", {}), sources, organizations, path.parent)
+    if sources or team_packages:
         _web_address("package_gateway.url", package_gateway.get("url"))
 
     return Settings(
@@ -509,4 +559,5 @@ def load_settings(path: str | Path) -> Settings:
         organizations=organizations,
         rules=_data_rules(rules, organizations),
         object_storage=_object_storage(data.get("object_storage", {}), organizations, path.parent),
+        team_packages=team_packages,
     )

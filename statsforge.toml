@@ -74,6 +74,10 @@ pypi_index = "pypi"
 url = "http://127.0.0.1:8083"
 port = 8083
 
+# Teams can publish packages of their own code here, for their own projects.
+[team_packages]
+folder = ".dev/team-packages"
+
 [package_sources.conda-forge]
 kind = "conda"
 url = "https://conda.anaconda.org/conda-forge"

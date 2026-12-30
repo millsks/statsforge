@@ -32,7 +32,7 @@ On Kubernetes, the manifests in `deploy/k8s` also hold the port numbers, so chan
 | **Proxy** (`configurable-http-proxy`) | The hub locally; its own container on Kubernetes | Every request from a browser | Nobody can reach Statsforge. Running sessions keep running. |
 | **Hub** (`jupyterhub`) | `pixi run dev`, or its own container | Sign-in, access checks, starting and stopping sessions | Nobody can sign in or start a session, and database libraries stop. Open notebooks work until their access needs checking again. |
 | **Data gateway** (`statsforge_gateway.server`) | `pixi run dev`, or its own container | Database libraries | Database libraries stop. SAS files and notebooks still work. |
-| **Package gateway** (`statsforge_gateway.packages`) | `pixi run dev`, or its own container | Installing packages in [projects](projects.md) | Nobody can add packages. Installed ones still work. |
+| **Package gateway** (`statsforge_gateway.packages`) | `pixi run dev`, or its own container | Installing packages in [projects](projects.md), and publishing [team packages](team-packages.md) | Nobody can add packages. Installed ones still work. |
 | **Session** (`jupyterhub-singleuser`) | The hub, one per user and team | One person's JupyterLab | That session ends. Saved files are kept. |
 | **Kernel** (`ipykernel_launcher`) | A session, one per open notebook | Running a notebook's code | That notebook loses its variables |
 | **PostgreSQL 17** | `pixi run dev`; managed by your database team otherwise | The hub's records and team tables | The hub and database libraries stop |

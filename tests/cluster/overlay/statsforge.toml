@@ -63,6 +63,9 @@ pypi_index = "pypi"
 url = "http://statsforge:8083"
 listen = "0.0.0.0"
 
+[team_packages]
+folder = "/var/lib/statsforge/team-packages"
+
 [package_sources.conda-forge]
 kind = "conda"
 url = "https://conda.anaconda.org/conda-forge"
