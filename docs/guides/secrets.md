@@ -26,13 +26,14 @@ These are separate:
 
 - Shared passwords for package sources. See [Package sources](package-sources.md).
 - The client secrets of teams' job accounts, which only the hub reads. See [Run jobs on a schedule](jobs.md#set-up-a-teams-job-account).
+- The addresses and keys of alert channels, which only the hub reads. See [Teams, Slack and other services](jobs.md#teams-slack-and-other-services).
 - The two authorities that sign certificates. See [Encrypt connections](encryption.md).
 
 ## Where to put them
 
 | Where | Folder |
 | --- | --- |
-| Local development | `.dev/secrets/hub`, `gateway`, `packages` and `jobs`. `pixi run dev` makes them. |
+| Local development | `.dev/secrets/hub`, `gateway`, `packages`, `jobs` and `alerts`. `pixi run dev` makes them. |
 | Kubernetes | Mounted from Secrets at `/etc/statsforge-secrets` in each container |
 | Anywhere else | Set `STATSFORGE_SECRETS` to a folder that only that process's account can read |
 
@@ -44,6 +45,7 @@ On Kubernetes, the manifests expect these Secrets, with the file names above as 
 | `statsforge-data` | `database-read-password`, `database-write-password`, and the two `object-storage` keys if you use them |
 | `statsforge-internal` | `proxy-token`, `gateway-token` |
 | `statsforge-jobs`, if teams schedule jobs | `<organization>--<team>` for each of them |
+| `statsforge-alerts`, if you use alert channels | The name of each channel |
 | `statsforge-certificates` | Four files that [one command makes](encryption.md#set-it-up) |
 
 ```
@@ -65,6 +67,7 @@ Kubernetes can take a minute or two to update the files after a Secret changes.
 | Object storage keys | No | Make a second key, change both files, then delete the old one. |
 | `oidc-client-secret` | No | Add the new one at your identity provider, change the file, then remove the old one. The hub reads it for every sign-in. |
 | `email-password` | No | Change it at the mail server and in the file. Emails wait until both match. |
+| An alert channel's secret | No | Alerts wait, for a day at most, until the new one works. |
 | A team's job secret | No | The same. The hub reads it before every run. |
 | `crypt-keys` | Yes | Put the new key on the first line and keep the old one below it, then restart. Remove the old key after a week or so. Anyone whose details still use it signs in again. |
 | `cookie-secret` | Yes | Change the file and restart. Everyone signs in again. |

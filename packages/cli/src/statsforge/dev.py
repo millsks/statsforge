@@ -279,6 +279,7 @@ async def _serve(project: Project, reload: bool) -> int:
     # Only folder names go in the environment. Each part gets its own.
     secrets = project.root / ".dev" / "secrets"
     hub_env = env | {"STATSFORGE_SECRETS": str(secrets / "hub"), "STATSFORGE_JOB_SECRETS": str(secrets / "jobs")}
+    hub_env["STATSFORGE_ALERT_SECRETS"] = str(secrets / "alerts")
     gateway_env = env | {"STATSFORGE_SECRETS": str(secrets / "gateway")}
     packages_env = env | {"STATSFORGE_SECRETS": str(secrets / "packages")}
     packages_env["STATSFORGE_SOURCE_SECRETS"] = str(secrets / "sources")

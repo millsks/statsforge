@@ -23,6 +23,14 @@ class SettingsError(ValueError):
     pass
 
 
+def safe_address(url: str) -> bool:
+    """Whether a secret can be sent there."""
+    parts = urlsplit(url)
+    return bool(parts.hostname) and (
+        parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost"))
+    )
+
+
 @dataclass(frozen=True)
 class JobAccount:
     """What a team's scheduled jobs run as: a client of its own at the identity provider."""
@@ -52,6 +60,45 @@ class Email:
 
     def where(self) -> str:
         return "an address at " + " or ".join(self.domains)
+
+
+@dataclass(frozen=True)
+class Channel:
+    """Another way to tell people about jobs, under a name that jobs use."""
+
+    name: str
+    kind: str  # teams, slack or api
+    teams: tuple[str, ...] = ()  # organizations or teams that may use it; empty means everyone
+    ca_file: str = ""
+    # Only for an API. Teams and Slack have an address that is a secret itself.
+    url: str = ""
+    headers: dict = field(default_factory=dict)
+    body: dict = field(default_factory=dict)
+    body_works: dict = field(default_factory=dict)  # for when a job works again
+
+    @property
+    def needs_secret(self) -> bool:
+        return self.kind != "api" or "{secret}" in f"{self.headers}{self.body}{self.body_works}"
+
+    def open_to(self, team: str) -> bool:
+        return not self.teams or team in self.teams or team.partition("/")[0] in self.teams
+
+
+def check_notify(given, team: str, email: Email | None, channels: dict[str, Channel]) -> tuple[str, ...]:
+    """Email addresses and names of channels that a team may use. Raises SettingsError with what is wrong."""
+    if not isinstance(given, list) or len(given) > 10 or not all(isinstance(one, str) for one in given):
+        raise SettingsError("notify is a list of up to 10 email addresses or channels")
+    open_ones = sorted(name for name, channel in channels.items() if channel.open_to(team))
+    for one in given:
+        if "@" not in one:
+            if one not in open_ones:
+                known = f"This team can use {', '.join(open_ones)}" if open_ones else "This team has none yet"
+                raise SettingsError(f"notify: there is no channel called {one!r}. {known}.")
+        elif not email:
+            raise SettingsError("notify: Statsforge can't send email yet. An administrator has to set that up first.")
+        elif not email.allows(one):
+            raise SettingsError(f"notify: {one!r} can't get email from here. Use {email.where()}.")
+    return tuple(sorted({one.lower() for one in given}))
 
 
 @dataclass(frozen=True)
@@ -156,6 +203,7 @@ class Settings:
     object_storage: dict = field(default_factory=dict)
     team_packages: dict = field(default_factory=dict)  # folder, and share: what teams let others use
     email: Email | None = None
+    channels: dict[str, Channel] = field(default_factory=dict)
 
     def libraries(self, kind: str) -> list[dict]:
         return _libraries(self.organizations, kind)
@@ -260,7 +308,7 @@ def _size(where: str, name: str, value) -> str:
     return value
 
 
-def _jobs(where: str, options, email: Email | None) -> JobAccount | None:
+def _jobs(where: str, team: str, options, email: Email | None, channels: dict) -> JobAccount | None:
     if options is None:
         return None
     if not isinstance(options, dict) or set(options) - {
@@ -273,13 +321,10 @@ def _jobs(where: str, options, email: Email | None) -> JobAccount | None:
     whole = {name: _positive(where, options, name, usual) for name, usual in (("max_running", 2), ("keep_runs", 50))}
     if any(not isinstance(value, int) for value in whole.values()):
         raise SettingsError(f"{where}: max_running and keep_runs are whole numbers")
-    notify = options.get("notify", [])
-    if not isinstance(notify, list) or (notify and not email):
-        raise SettingsError(f"{where}: notify is a list of email addresses, and needs [email]")
-    for one in notify:
-        if not isinstance(one, str) or not email.allows(one):
-            raise SettingsError(f"{where}: {one!r} in notify has to be {email.where()}")
-    whole["notify"] = tuple(sorted({one.lower() for one in notify}))
+    try:
+        whole["notify"] = check_notify(options.get("notify", []), team, email, channels)
+    except SettingsError as error:
+        raise SettingsError(f"{where}: {error}") from None
     return JobAccount(client, max_hours=_positive(where, options, "max_hours", 12), **whole)
 
 
@@ -374,6 +419,36 @@ def _email(options: dict, folder: Path) -> Email | None:
     if not isinstance(email.sender, str) or not _ADDRESS.fullmatch(email.sender):
         raise SettingsError("email.sender: use the address that alerts come from, such as statsforge@example.com")
     return email
+
+
+def _channels(data: dict, organizations: dict, folder: Path) -> dict[str, Channel]:
+    known = {*organizations, *(f"{org}/{team}" for org, found in organizations.items() for team in found["teams"])}
+    channels = {}
+    for name, options in data.items():
+        where = f"alert_channels.{name}"
+        if not is_slug(name) or name == "email":
+            raise SettingsError(f"{where}: not a valid name")
+        try:
+            channel = Channel(name=name, **options)
+        except TypeError as error:
+            raise SettingsError(f"{where}: {error}") from None
+        if channel.kind not in ("teams", "slack", "api"):
+            raise SettingsError(f"{where}: kind is teams, slack or api")
+        only_api = channel.url or channel.headers or channel.body or channel.body_works
+        if channel.kind == "api":
+            if not isinstance(channel.url, str) or not safe_address(channel.url):
+                raise SettingsError(f"{where}: url has to be a full address that starts with https://")
+            if "{secret}" in channel.url:
+                raise SettingsError(f"{where}: put the secret in headers or body, because addresses end up in logs")
+        elif only_api:
+            raise SettingsError(f"{where}: the address goes in a secret called {name}, and only an api has a body")
+        if not isinstance(channel.teams, list | tuple) or set(channel.teams) - known:
+            raise SettingsError(f"{where}: teams is a list of organizations and teams from this file")
+        if not all(isinstance(one, dict) for one in (channel.headers, channel.body, channel.body_works)):
+            raise SettingsError(f"{where}: headers, body and body_works are tables")
+        ca_file = str((folder / channel.ca_file).resolve()) if channel.ca_file else ""
+        channels[name] = replace(channel, teams=tuple(channel.teams), ca_file=ca_file)
+    return channels
 
 
 def _sign_in(oidc: dict) -> dict:
@@ -575,6 +650,8 @@ def load_settings(path: str | Path) -> Settings:
             raise SettingsError(f"platform.packs: no pack called {name!r}")
 
     email = _email(data.get("email", {}), path.parent)
+    names = {org: {"teams": found.get("teams", {})} for org, found in data.get("organizations", {}).items()}
+    channels = _channels(data.get("alert_channels", {}), names, path.parent)
     kubernetes = data.get("kubernetes", {})
     team_size = _size("kubernetes", "team_size", kubernetes.get("team_size", "50Gi"))
     _size("kubernetes", "home_size", kubernetes.get("home_size", "10Gi"))
@@ -601,7 +678,7 @@ def load_settings(path: str | Path) -> Settings:
                 idle_hours=_hours(here, "idle_hours", team, org, hub),
                 max_hours=_hours(here, "max_hours", team, org, hub),
                 storage_size=_size(here, "storage_size", team.get("storage_size", team_size)),
-                jobs=_jobs(f"{here}.jobs", team.get("jobs"), email),
+                jobs=_jobs(f"{here}.jobs", f"{org_name}/{team_name}", team.get("jobs"), email, channels),
                 libraries={
                     name: _library(f"{here}.libraries.{name}", library, app_schema)
                     for name, library in team.get("libraries", {}).items()
@@ -657,4 +734,5 @@ def load_settings(path: str | Path) -> Settings:
         object_storage=_object_storage(data.get("object_storage", {}), organizations, path.parent),
         team_packages=team_packages,
         email=email,
+        channels=channels,
     )

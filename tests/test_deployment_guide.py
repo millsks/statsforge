@@ -153,6 +153,7 @@ def test_the_jobs_match_the_application():
             "authorities",
             "hub-secrets",
             "job-secrets",
+            "alert-secrets",
             "gateway-secrets",
             "packages-secrets",
             "source-secrets",

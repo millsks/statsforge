@@ -144,11 +144,11 @@ def _unhandled(run_id: str) -> tuple:
     return RUNS.c.id == run_id, RUNS.c.handled.is_(false())
 
 
-def _tell(connection, run: dict, job: dict | None, changes: dict | None, alert: dict | None):
+def _tell(connection, run: dict, job: dict | None, changes: dict | None, alerts: list[dict]):
     if job and changes:
         connection.execute(update(JOBS).where(JOBS.c.id == job["id"]).values(**changes))
-    if alert:
-        about = {"id": uuid.uuid4().hex, "team": run["team"], "job_name": run["job_name"], "run_id": run["id"]}
+    for alert in alerts:
+        about = {"id": uuid.uuid4().hex, "job_name": run["job_name"], "run_id": run["id"]}
         connection.execute(insert(ALERTS).values(**about, created=now(), problem="", **alert))
 
 
@@ -279,19 +279,19 @@ class JobStore:
         wanted = RUNS.c.state.in_(ENDED), RUNS.c.handled.is_(false())
         return self._all(select(*shown).where(*wanted).order_by(RUNS.c.ended))
 
-    def handle(self, run: dict, job: dict | None = None, changes: dict | None = None, alert: dict | None = None):
+    def handle(self, run: dict, job: dict | None = None, changes: dict | None = None, alerts: list[dict] = ()):
         """Done with a run that has ended. Remembers what people were told, together with the email itself."""
         with self.engine.begin() as connection:
             if connection.execute(update(RUNS).where(*_unhandled(run["id"])).values(**HANDLED)).rowcount:
-                _tell(connection, run, job, changes, alert)
+                _tell(connection, run, job, changes, alerts)
 
     def late(self, moment: datetime) -> list[dict]:
         return [run for run in self.active() if run["late_at"] and run["late_at"] <= moment]
 
-    def told_late(self, run: dict, job: dict | None, changes: dict, alert: dict | None):
+    def told_late(self, run: dict, job: dict | None = None, changes: dict | None = None, alerts: list[dict] = ()):
         with self.engine.begin() as connection:
             connection.execute(update(RUNS).where(RUNS.c.id == run["id"]).values(late_at=None))
-            _tell(connection, run, job, changes, alert)
+            _tell(connection, run, job, changes, alerts)
 
     # --- Alerts -------------------------------------------------------------------
 
@@ -301,6 +301,10 @@ class JobStore:
             wanted = ALERTS.c.done.is_(None), ALERTS.c.channel == channel
             waiting = select(ALERTS).where(*wanted).order_by(ALERTS.c.created)
             return [dict(row._mapping) for row in connection.execute(waiting)]
+
+    def add_test(self, alerts: list[dict]):
+        with self.engine.begin() as connection:
+            _tell(connection, {"job_name": "", "id": ""}, None, None, alerts)
 
     def alert_done(self, alert_id: str, problem: str = ""):
         self._change(update(ALERTS).where(ALERTS.c.id == alert_id).values(done=now(), problem=problem))
@@ -314,4 +318,4 @@ class JobStore:
             self._change(delete(RUNS).where(RUNS.c.id.in_(old)))
         gone = RUNS.c.job_id.not_in(select(JOBS.c.id)), RUNS.c.created < now() - FORGET_AFTER
         self._change(delete(RUNS).where(*gone, RUNS.c.handled))
-        self._change(delete(ALERTS).where(ALERTS.c.done < now() - FORGET_AFTER))
+        self._change(delete(ALERTS).where(ALERTS.c.created < now() - FORGET_AFTER))

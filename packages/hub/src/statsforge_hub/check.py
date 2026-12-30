@@ -92,6 +92,14 @@ def _hub(settings: Settings, secrets: SecretFiles, connect: bool):
         yield f"the secret for the jobs of {team.key}", lambda team=team: ours.get(job_secret(team))
     if settings.email and settings.email.username:
         yield "the secret email-password", lambda: secrets.get("email-password")
+    from .job_alerts import channel_secrets
+
+    for channel in settings.channels.values():
+        if channel.needs_secret:
+            yield (
+                f"the secret for the channel {channel.name}",
+                lambda one=channel: _channel(one, channel_secrets()),
+            )
     if connect:
         if settings.email:
             yield "the mail server", lambda: _mail(settings.email, secrets)
@@ -142,6 +150,14 @@ def _sign_in(address: str):
         raise Problem(f"Its description at {address} can't be read: {error}") from None
     if not isinstance(about, dict) or not about.get("token_endpoint"):
         raise Problem(f"{address} doesn't describe a sign-in service.")
+
+
+def _channel(channel, secrets: SecretFiles):
+    from .settings import safe_address
+
+    secret = secrets.get(channel.name)
+    if channel.kind != "api" and not safe_address(secret):
+        raise Problem("It has to be the whole address that Teams or Slack gave you, starting with https://.")
 
 
 def _mail(email, secrets: SecretFiles):

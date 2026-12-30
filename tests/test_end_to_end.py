@@ -444,11 +444,19 @@ def test_a_failed_job_is_tried_again_and_then_people_hear(site, postgres_server)
     tries += "Path(os.environ['STATSFORGE_TEAM_FOLDER'], 'tried').open('a').write('x')\nraise SystemExit(3)"
     (folder / "fails.py").write_text(tries)
     ask = "from statsforge_sas import jobs\n"
+    in_session(folder, "ana", FRAUD, ask + "jobs.try_alert('ana@example.com')")
+    for _ in range(40):
+        if (folder / ".dev/mail").exists():
+            break
+        time.sleep(1)
+    (tried,) = (folder / ".dev/mail").iterdir()
+    assert "Subject: [Statsforge] This is a test (Fraud Analytics)" in tried.read_text()
+    shutil.rmtree(folder / ".dev/mail")
     options = "schedule='0 0 1 1 *', time_zone='America/Chicago', retries=1, retry_minutes=0"
     create = f"jobs.create('fails', {str(folder / 'fails.py')!r}, {options}, notify="
     assert "can't get email from here" in in_session(folder, "ana", FRAUD, ask + create + "'x@elsewhere.org')")
     made = in_session(folder, "ana", FRAUD, ask + f"print({create}'ops@example.com'))")
-    assert "Email goes to: ops@example.com" in made, made
+    assert "Tells: ops@example.com" in made, made
     # Someone who waits for it sees both tries, and gets no email.
     waited = in_session(folder, "ana", FRAUD, ask + "jobs.run('fails', wait=True)")
     assert "The program ended with code 3" in waited, waited
