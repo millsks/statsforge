@@ -89,7 +89,7 @@ To add a source to a project you already have, copy its address from `package_so
 
 Know the limits:
 
-- **Settings alone don't block other sources.** People can edit their own project files. Only network rules can stop that, and [issue 34](https://github.com/millsks/statsforge/issues/34) tracks them. Turning projects off hides the kernel and stops `new_project`, but someone determined can still run Pixi.
+- **On Kubernetes, other sources are blocked.** People can edit their own project files, but [network rules](network-rules.md) stop a session from reaching anything except the package gateway. Pixi then says "Connection refused" or times out. On one computer, nothing stops them. Turning projects off hides the kernel and stops `new_project`, but someone determined can still run Pixi.
 - **Pixi shows only an error number** when a source refuses a request. 403 usually means a missing or expired token, and 404 a source your team can't use.
 - **Not tried on a cluster.** Projects hold tens of thousands of small files, which may be slow on network storage.
 - **Python 3.14 or later is required**, because the Statsforge library needs it.

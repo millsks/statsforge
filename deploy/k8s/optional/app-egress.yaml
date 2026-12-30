@@ -1,0 +1,38 @@
+# Optional: limits where the application itself can connect. Kubernetes' own rules take addresses, not names, so replace
+# each example range with your own before you use this. A wrong one stops sign-in or data. See
+# docs/guides/network-rules.md.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-egress
+spec:
+  podSelector:
+    matchLabels: { statsforge.dev/component: app }
+  policyTypes: [Egress]
+  egress:
+    - to: # DNS
+        - namespaceSelector:
+            matchExpressions:
+              - { key: kubernetes.io/metadata.name, operator: In, values: [kube-system, openshift-dns] }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+        - { port: 5353, protocol: UDP }
+        - { port: 5353, protocol: TCP }
+    - to: # sessions
+        - podSelector:
+            matchLabels: { statsforge.dev/component: session }
+      ports:
+        - { port: 8888 }
+    - to: # the Kubernetes API, at its real addresses: kubectl get endpointslices -n default
+        - ipBlock: { cidr: 192.0.2.0/28 }
+      ports:
+        - { port: 6443 }
+    - to: # PostgreSQL
+        - ipBlock: { cidr: 198.51.100.10/32 }
+      ports:
+        - { port: 5432 }
+    - to: # the identity provider, package repositories and object storage
+        - ipBlock: { cidr: 203.0.113.0/24 }
+      ports:
+        - { port: 443 }

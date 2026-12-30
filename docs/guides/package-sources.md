@@ -107,5 +107,5 @@ For code that your own teams write, [team packages](team-packages.md) need no ot
 - **Lock files keep the gateway's address.** If `[package_gateway] url` or a source's name changes, existing projects need `pixi.toml` and `pixi.lock` updated.
 - **Passwords never appear** in a session, project file, lock file or log. Each package download is logged with the user, team and source.
 - **Company certificates:** set `SSL_CERT_FILE` for the gateway if your repository uses a private certificate authority. `HTTPS_PROXY` works too.
-- **People can still edit a project to use another address.** Network rules have to block that, and [issue 34](https://github.com/millsks/statsforge/issues/34) tracks them. With the gateway, sessions don't need any outside access for packages.
+- **People can edit a project to use another address, but it won't work on Kubernetes.** [Network rules](network-rules.md) let sessions reach only the gateway.
 - **Tested with** conda-forge, PyPI and made-up servers that need a password, including one that copies Artifactory's layout. It hasn't been tried with a real Artifactory server yet.

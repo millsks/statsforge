@@ -1,4 +1,6 @@
-# Sessions accept traffic only from the application, so one session can't reach another.
+# Sessions accept traffic only from the application, so one session can't reach another. They connect only to the
+# application, so code in a session can't send data anywhere else. To allow more, add a policy of your own instead of
+# changing this one. See docs/guides/network-rules.md.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -6,13 +8,31 @@ metadata:
 spec:
   podSelector:
     matchLabels: { statsforge.dev/component: session }
-  policyTypes: [Ingress]
+  policyTypes: [Ingress, Egress]
   ingress:
     - from:
         - podSelector:
             matchLabels: { statsforge.dev/component: app }
       ports:
         - { port: 8888 }
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { statsforge.dev/component: app }
+      ports:
+        - { port: 8081 }
+        - { port: 8082 }
+        - { port: 8083 }
+    # Finding the application by name. OpenShift's DNS listens on 5353 behind port 53.
+    - to:
+        - namespaceSelector:
+            matchExpressions:
+              - { key: kubernetes.io/metadata.name, operator: In, values: [kube-system, openshift-dns] }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+        - { port: 5353, protocol: UDP }
+        - { port: 5353, protocol: TCP }
 ---
 # Anyone may reach the web port. Only sessions and the application itself may reach the hub and gateways.
 apiVersion: networking.k8s.io/v1

@@ -63,7 +63,7 @@ colima delete statsforge
 | A session reaches its own team's folders, SAS files and tables, and no others | Real shared storage, such as NFS |
 | The hub makes each team's folder, and can't delete any | Whether your storage class can make them |
 | Readers can't write to the team folder | A node that fails without warning |
-| Network rules keep sessions apart, and the hub's private ports closed | Limits on what a session can connect to outside |
+| Network rules keep sessions apart, the hub's private ports closed, and sessions away from everything outside | OpenShift's network and its `EgressFirewall` |
 | Kubernetes' strictest pod policy accepts every pod | |
 | Idle sessions stop when their owner leaves the team | |
 | Sessions keep running while the hub is replaced | |

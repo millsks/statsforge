@@ -93,7 +93,7 @@ For a Kubernetes or OpenShift deployment. Your own ports may differ from the usu
 | Kubernetes nodes | Shared drives over NFS | 2049 | Depends on your storage |
 | Kubernetes nodes | Image registry | 443 | Yes |
 
-Inside the cluster, the hub also needs the Kubernetes API, and every pod needs DNS. Statsforge itself downloads nothing while it runs, and JupyterLab's update and news checks are turned off. Code that people run can still connect out. [Projects](projects.md) download packages through the package gateway. Computers that build it need HTTPS to conda-forge, PyPI and GitHub, or to your internal mirrors.
+Inside the cluster, the hub also needs the Kubernetes API, and every pod needs DNS. Statsforge itself downloads nothing while it runs, and JupyterLab's update and news checks are turned off. Code that people run can't connect out either, unless you [allow it](network-rules.md). [Projects](projects.md) download packages through the package gateway. Computers that build it need HTTPS to conda-forge, PyPI and GitHub, or to your internal mirrors.
 
 ## What the network policies allow
 
@@ -105,12 +105,18 @@ Inside the cluster, the hub also needs the Kubernetes API, and every pod needs D
 | Application | 8081, 8082, 8083 | The application and sessions |
 | Sessions | 8888 | The application |
 
+And outgoing traffic from sessions:
+
+| From | To | Port |
+| --- | --- | --- |
+| Sessions | The application | 8081, 8082, 8083 |
+| Sessions | The cluster's DNS | 53, 5353 |
+
 Port 8001 isn't in the list because it listens only inside the pod. Health checks come from the node and need 8000, 8081, 8082 and 8083.
 
-Two things aren't covered yet:
+The application's own outgoing traffic isn't limited by default. [Control where Statsforge can connect](network-rules.md) explains how to do that, and how to let sessions reach more.
 
-- **Outgoing traffic from sessions isn't limited.** A session can connect to anything the cluster allows. [Issue 34](https://github.com/millsks/statsforge/issues/34) tracks this.
-- **Traffic between pods isn't encrypted.** Requests between the application and sessions use plain HTTP, including tokens and table data. [Issue 35](https://github.com/millsks/statsforge/issues/35) tracks this.
+**Traffic between pods isn't encrypted yet.** Requests between the application and sessions use plain HTTP, including tokens and table data. [Issue 35](https://github.com/millsks/statsforge/issues/35) tracks this.
 
 ## Bare metal
 
