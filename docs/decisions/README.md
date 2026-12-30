@@ -19,6 +19,7 @@ Statuses: **decided**, **proposed** (recommended, not confirmed) and **open** (n
 | Images | UBI 9, with Python and packages from the Pixi lockfile. The hub, proxy, both gateways and sessions share one image by default. A pack can have its own. The project doesn't publish images. |
 | Delivery | Packages on conda-forge, installed with Pixi. Companies build their own image and generate their own Helm chart, so neither comes from this project. |
 | Upgrades | Companies' own pipelines install and upgrade. Statsforge supplies commands that work with any chart: update a platform folder, check settings and secrets, and put the hub's database back. The hub copies its tables before JupyterHub upgrades them, because JupyterHub makes no backup on PostgreSQL and an earlier version can't use the new tables. An installer of our own could come later. See [Upgrade, and go back](../guides/upgrade.md). |
+| Backups | Companies' own tools back up the database and storage. Statsforge says what they have to cover, and CI tests a restore into an empty namespace. The hub's own records aren't precious: without them, people sign in again. See [Back up, and recover](../guides/backup.md). |
 | Access | OIDC through PingFederate or another IdP. Organization, team and role come from claims that share a common prefix. |
 | Sessions | Each session belongs to exactly one team |
 | Data sources | SAS files on shared drives, databases, warehouses and object storage |

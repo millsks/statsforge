@@ -106,6 +106,8 @@ def all_nodes():
 @pytest.fixture(scope="module")
 def sessions(url):
     """Ana's session is on the hub's node. With several nodes, the others are somewhere else."""
+    for user in ("ana", "fay", "ben"):
+        steps.stop_all(url, user)  # left from an earlier check
     hub, busy = node_of("statsforge.dev/component=app"), node_of("app=postgres")
     with only_on([hub]):
         found = {"ana": Session(url, "ana", FRAUD)}
@@ -191,7 +193,8 @@ print(team_packages()[["package", "published_by"]].values.tolist())
 
 
 def test_teams_publish_packages(sessions):
-    assert python(sessions["ana"].name, PUBLISH) == (True, "[['tiny', 'ana']]\n")
+    worked, printed = python(sessions["ana"].name, PUBLISH)  # an earlier check may have published it already
+    assert worked and "readers can't" not in printed and printed.endswith("[['tiny', 'ana']]\n")
     worked, printed = python(sessions["fay"].name, PUBLISH)
     assert worked and "readers can't" in printed and "[['tiny', 'ana']]" in printed
     assert python(sessions["ben"].name, "from statsforge_sas import team_packages; print(len(team_packages()))") == (

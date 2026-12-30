@@ -70,7 +70,7 @@ Deploy the new image the way you always do.
 
 The copy holds the same private details as the hub's own tables, such as encrypted sign-in details. It needs as much room again, and is replaced by the next upgrade that changes the database.
 
-**It isn't a backup.** It's in the same database, so it doesn't help if that is lost.
+**It isn't a backup.** It's in the same database, so it doesn't help if that is lost. See [Back up, and recover](backup.md).
 
 ## Go back
 

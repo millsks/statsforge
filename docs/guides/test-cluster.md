@@ -22,7 +22,7 @@ pixi run cluster-up
 pixi run cluster-check
 ```
 
-`cluster-up` builds the conda packages, makes a platform folder, builds one image from it, and installs that with [`deploy/k8s`](../../deploy/k8s). The first time takes 10 minutes or more. `cluster-check` takes about two.
+`cluster-up` builds the conda packages, makes a platform folder, builds one image from it, and installs that with [`deploy/k8s`](../../deploy/k8s). The first time takes 10 minutes or more. `cluster-check` takes about eight. At the end it deletes the namespace and restores it from copies, so don't keep anything there.
 
 ## Several nodes
 
@@ -67,6 +67,7 @@ colima delete statsforge
 | Kubernetes' strictest pod policy accepts every pod | |
 | Idle sessions stop when their owner leaves the team | |
 | Sessions keep running while the hub is replaced | |
+| Everything can be restored into an empty namespace | Real storage snapshots and a managed database |
 | With several nodes: a session can start again elsewhere, with its files | |
 
 ## If something goes wrong

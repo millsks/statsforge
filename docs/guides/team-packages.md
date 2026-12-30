@@ -116,6 +116,6 @@ with = ["retail-banking"]
 - **Each request is checked** against the person's current claims. Publishing, downloads and refused attempts are in the audit log.
 - **Building needs three packages** from your usual channel: `pixi-build-python`, `hatchling` and `pytest`. conda-forge has them all. A company mirror has to include them.
 - **Nothing is deleted.** To withdraw a version, remove its file from the team's `versions` folder. Projects that use it can't be installed again after that.
-- **Back up the folder.** It is the only copy.
+- **Back up the folder.** It is the only copy. See [Back up, and recover](backup.md).
 
 Other places to keep packages, such as object storage and Artifactory, are planned in [issue 69](https://github.com/millsks/statsforge/issues/69).
