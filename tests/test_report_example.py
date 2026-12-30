@@ -6,6 +6,7 @@ from pathlib import Path
 
 import openpyxl
 import pytest
+from docx import Document
 from pptx import Presentation
 from pypdf import PdfReader
 
@@ -30,6 +31,7 @@ def test_the_example_report(tmp_path):
         *["Refused", "Unknown", "Below 600", "600 to 719", "720 and above"]
     ]
     assert "Below 600" in PdfReader(report.save(tmp_path / "report.pdf")).pages[0].extract_text()
+    assert [len(table.rows) for table in Document(report.save(tmp_path / "report.docx")).tables] == [14, 8, 13]
     slides = Presentation(report.save(tmp_path / "report.pptx")).slides
     assert [slide.shapes.title.text_frame.text for slide in slides][-1] == "By month"
     assert "Southern" in report.save(tmp_path / "report.html").read_text(encoding="utf-8")

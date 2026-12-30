@@ -8,13 +8,8 @@ from pathlib import Path
 from .database import DataError
 from .report import Table, Text
 from .report_chart import Chart
-from .report_fit import fit
+from .report_fit import MOST_CELLS, fit_page
 from .report_html import CSS, _table, figure, numbers
-
-MOST_CELLS = 20_000  # about 60 pages. More takes minutes and gigabytes.
-PAPER = {"letter": (612, 792), "a4": (595, 842)}  # points
-MARGIN = 48
-SIZES = (10, 9, 8, 7)  # of the text in a table, in points
 
 PRINT = """
 @page{{size:{paper};margin:48pt 48pt 54pt;
@@ -87,12 +82,12 @@ def _page(report, tops: dict[str, set[int]]) -> str:
                 "save all the rows as Excel."
             )
         name = f"rows{number}" if part.groups else ""
-        made += _fitted(part, report.title, style.paper, name, tops.get(name, ()))
+        made += _fitted(part, report.title, style, name, tops.get(name, ()))
     made += [f'<p class="sf-notes">{escape(note)}</p>' for note in report.all_footnotes]
     if charts:  # for people who can't see them, and for people who want to know exactly
         made.append('<h2 class="sf-heading sf-appendix">Numbers in the charts</h2>')
         for table, title in charts:
-            made += _fitted(replace(table, title=title.partition(": ")[2]), title, style.paper)
+            made += _fitted(replace(table, title=title.partition(": ")[2]), title, style)
     return (
         f'<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>{escape(report.title)}</title>\n'
         f'<style>{looks}</style>\n</head>\n<body style="margin:0">\n<div class="sf-report">\n{"\n".join(made)}\n'
@@ -100,14 +95,7 @@ def _page(report, tops: dict[str, set[int]]) -> str:
     )
 
 
-def _fitted(table: Table, title: str, paper: str, name: str = "", tops=()) -> list[str]:
-    """The table with text that's small enough for the page, which is turned sideways if that helps."""
-    short, long = PAPER[paper.lower()]
-    for sideways, side, sizes in (("", short, SIZES[:2]), (" sf-sideways", long, SIZES)):
-        if found := fit(table, (side - 2 * MARGIN) * 12700, sizes):
-            start = f'<div class="sf-fitted{sideways}" style="font-size:{found[0]}pt">'
-            return [start, *_table(table, None, title, name, tops), "</div>"]
-    raise DataError(
-        f"The table {table.title or 'without a title'!r} has {len(table.columns)} columns, which is too wide for a "
-        "page. Show fewer columns, or save it as Excel."
-    )
+def _fitted(table: Table, title: str, style, name: str = "", tops=()) -> list[str]:
+    size, _, sideways = fit_page(table, style)
+    start = f'<div class="sf-fitted{" sf-sideways" if sideways else ""}" style="font-size:{size}pt">'
+    return [start, *_table(table, None, title, name, tops), "</div>"]

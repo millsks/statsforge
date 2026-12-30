@@ -1,4 +1,4 @@
-"""Finished reports: describe one once, then save it as Excel, HTML, PDF or PowerPoint.
+"""Finished reports: describe one once, then save it as Excel, HTML, PDF, PowerPoint or Word.
 
 >>> from statsforge_sas.report import Report
 >>> report = Report("Customer activity, 2026", footnotes=["Made-up data"])
@@ -55,7 +55,7 @@ class Style:
     template: str = ""  # a PowerPoint file to make slides from, with its own colors and fonts
     title_layout: str = ""  # the names of its layouts, if the ones that are picked aren't right
     content_layout: str = ""
-    paper: str = "Letter"  # for PDF: Letter or A4
+    paper: str = "Letter"  # for PDF and Word: Letter or A4
 
     def __post_init__(self):
         for color in (self.color, *self.chart_colors):
@@ -374,11 +374,12 @@ class Report:
         return self
 
     def save(self, file: str | Path) -> Path:
-        """Save the report. The end of the name decides what it is: .xlsx, .html, .pdf or .pptx."""
+        """Save the report. The end of the name decides what it is: .xlsx, .html, .pdf, .pptx or .docx."""
         file = Path(file)
         if not self.parts:
             raise ValueError("The report is empty. Add a table first.")
-        writers: dict[str, Callable] = {".xlsx": _to_excel, ".html": _to_html, ".pdf": _to_pdf, ".pptx": _to_powerpoint}
+        writers: dict[str, Callable] = {".xlsx": _to_excel, ".html": _to_html, ".pdf": _to_pdf}
+        writers |= {".pptx": _to_powerpoint, ".docx": _to_word}
         if file.suffix.lower() not in writers:
             raise ValueError(f"The name has to end in one of {', '.join(writers)}.")
         with _finished(file) as new:
@@ -407,6 +408,12 @@ def _storable(thing):
 
 def _to_excel(report, file):
     from .report_excel import write
+
+    write(report, file)
+
+
+def _to_word(report, file):
+    from .report_word import write
 
     write(report, file)
 

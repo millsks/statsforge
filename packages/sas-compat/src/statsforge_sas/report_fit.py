@@ -1,7 +1,14 @@
 """How much room text and tables need, worked out without a font."""
 
+from datetime import UTC, datetime
+
+from .database import DataError
 from .report import Table
 
+MOST_CELLS = 20_000  # in a PDF or Word file, about 60 pages. More takes minutes and gigabytes.
+MARGIN = 48  # points
+PAPER = {"letter": (612, 792), "a4": (595, 842)}
+SIZES = (10, 9, 8, 7)  # of the text in a table on paper, in points
 _NARROW, _WIDE = set("ijltfrI.,:;'|!()[]- "), set("mwMWGOQ%@")
 
 
@@ -53,3 +60,28 @@ def fit(table: Table, width: int, sizes) -> tuple[int, list[int]] | None:
             share = (room - sum(needs)) / (sum(wants) - sum(needs))
             return size, [int((need + (want - need) * share) * 12700) for need, want in zip(needs, wants, strict=True)]
     return None
+
+
+def paper_size(style) -> tuple[int, int]:
+    """The short and the long side, in points."""
+    return PAPER[style.paper.lower()]
+
+
+def fit_page(table: Table, style) -> tuple[int, list[int], bool]:
+    """How large the text can be on a page, how wide the columns are, and whether the page is turned sideways."""
+    short, long = paper_size(style)
+    for sideways, side, sizes in ((False, short, SIZES[:2]), (True, long, SIZES)):
+        if found := fit(table, (side - 2 * MARGIN) * 12700, sizes):
+            return *found, sideways
+    raise DataError(
+        f"The table {table.title or 'without a title'!r} has {len(table.columns)} columns, which is too wide for a "
+        "page. Show fewer columns, or save it as Excel."
+    )
+
+
+def say_who_made_it(properties, report):
+    """Fill in what the file says about itself. The libraries leave their own author and a date in 2013."""
+    now = datetime.now(UTC).replace(microsecond=0, tzinfo=None)
+    properties.title, properties.subject = report.title[:255], report.subtitle[:255]
+    properties.author = properties.last_modified_by = properties.comments = ""
+    properties.created = properties.modified = now

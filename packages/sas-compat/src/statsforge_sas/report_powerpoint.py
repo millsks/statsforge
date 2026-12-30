@@ -33,7 +33,7 @@ from .database import DataError
 from .report import Column, Style, Table, Text, readable_on
 from .report_chart import INK, Chart
 from .report_excel import _long, number_format
-from .report_fit import fit, lines
+from .report_fit import fit, lines, say_who_made_it
 from .report_html import _empty_after, _runs
 
 MOST_SLIDES = 10  # for one table
@@ -61,9 +61,7 @@ def write(report, file):
     for slide in deck.slides.slides:  # so that a screen reader says the footer and the slide's number last
         for holder in [one for one in slide.placeholders if one.placeholder_format.type in SMALL]:
             slide.shapes._spTree.append(holder._element)
-    deck.slides.core_properties.title = report.title[:255]
-    deck.slides.core_properties.subject = report.subtitle[:255]
-    deck.slides.core_properties.author = ""
+    say_who_made_it(deck.slides.core_properties, report)
     deck.slides.save(file)
 
 
@@ -400,6 +398,9 @@ def _usual(style: Style):
     deck = Presentation()
     old, deck.slide_width, deck.slide_height = deck.slide_width, Pt(960), Pt(540)
     deck.part._element.find(qn("p:sldSz")).attrib.pop("type", None)  # it said that slides are 4 by 3
+    package = deck.part.package  # it has a picture of the empty deck
+    for key in [key for key, one in package._rels.items() if one.reltype.endswith("/thumbnail")]:
+        package.drop_rel(key)
     across, down = deck.slide_width / old, Pt(540) / 6858000
     master = deck.slide_master
     for shape in [*master.shapes, *(shape for layout in master.slide_layouts for shape in layout.shapes)]:
