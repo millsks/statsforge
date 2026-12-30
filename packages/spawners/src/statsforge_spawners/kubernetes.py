@@ -12,7 +12,8 @@ from kubespawner.objects import make_pvc
 from statsforge_hub import certificates
 from statsforge_hub.settings import SESSION_PORT
 
-from . import SESSION_ENVIRONMENT, HasCertificate, RemembersAccess, session_arguments, time_limits
+from . import SESSION_ENVIRONMENT, RemembersAccess, session_arguments, time_limits
+from .certificate import HasCertificate
 
 LABEL = "statsforge.dev"
 ENVIRONMENTS = "/app/.pixi/envs"  # where deploy/images/Containerfile puts them

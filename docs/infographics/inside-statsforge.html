@@ -616,6 +616,7 @@ const FILES=[
 ['gateway',GW+'packages.py','The package gateway. Fetches conda and Python packages, and adds passwords the session never sees.','Packages, Index, authorization, follow, check_path',G+'test_packages.py',1],
 ['gateway',GW+'team_packages.py','Keeps the packages that teams publish. A version can be published once and never changes.','TeamPackages, describe, repodata',G+'test_team_packages.py',1],
 ['spawners',SP+'__init__.py','What both spawners share: JupyterLab’s arguments, environment, time limits, and remembering who could write.','session_arguments, time_limits, RemembersAccess','packages/spawners/tests/test_kubernetes.py'],
+['spawners',SP+'certificate.py','Gives each session a new certificate, beside its token.','HasCertificate, create_certs','packages/spawners/tests/test_kubernetes.py'],
 ['spawners',SP+'local.py','Starts sessions as processes on your computer. It doesn’t isolate teams.','LocalTeamSpawner','tests/test_end_to_end.py'],
 ['spawners',SP+'kubernetes.py','Describes a session’s pod: volumes, limits, labels and security settings.','pod_settings, team_volume, TeamKubeSpawner','packages/spawners/tests/test_kubernetes.py',1],
 ['sas-compat',SA+'library.py','<code>lib()</code>, libraries and datasets, as people see them.','lib, libraries, Library, Dataset',S+'test_library.py'],

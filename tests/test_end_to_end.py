@@ -491,8 +491,9 @@ def test_a_notebook_runs_through_the_encrypted_proxy(site):
     from tornado.websocket import websocket_connect
 
     url, _ = site
+    stop_all(url, "ana")
     browser, _ = sign_in(url, "ana")
-    base = start(browser, url, "ana", FRAUD, name="sockets")
+    base = start(browser, url, "ana", FRAUD)
     headers = {"X-XSRFToken": xsrf(browser, base.removeprefix(url)), "Referer": base + "lab"}
     kernel = browser.post(base + "api/kernels", json={"name": "python3"}, headers=headers, timeout=60).json()
     about = {"msg_id": "1", "session": "check", "username": "", "msg_type": "execute_request", "version": "5.3"}

@@ -9,7 +9,8 @@ from jupyterhub.spawner import SimpleLocalProcessSpawner
 from tornado import web
 from traitlets import Unicode
 
-from . import SESSION_ENVIRONMENT, HasCertificate, RemembersAccess, session_arguments, time_limits
+from . import SESSION_ENVIRONMENT, RemembersAccess, session_arguments, time_limits
+from .certificate import HasCertificate
 
 PROXY_VARIABLES = [
     *("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"),
