@@ -362,6 +362,55 @@ def test_claims_decide_which_rows_and_columns(site):
         file.write_text(before)
 
 
+def test_the_data_viewer_follows_the_same_rules(site):
+    url, folder = site
+    file, member = folder / ".dev" / "users.json", "statsforge:retail-banking:fraud-analytics:member"
+    before = file.read_text()
+    file.write_text(json.dumps({**json.loads(before), "hal": [member, "app:east"]}))
+    try:
+        browser, _ = sign_in(url, "hal")
+        base = start(browser, url, "hal", FRAUD)
+        assert isinstance(base, str), base.text
+        found = browser.get(base + "statsforge/libraries", timeout=30).json()["libraries"]
+        assert {"name": "warehouse", "kind": "Database"} in found
+        tables = browser.get(base + "statsforge/tables?library=warehouse", timeout=30).json()["tables"]
+        assert "customers" in tables
+
+        def rows(table, *where):
+            token = next(one.value for one in browser.cookies if one.name == "_xsrf" and "/user/hal/" in one.path)
+            asked = {"library": "warehouse", "table": table, "where": where}
+            return browser.post(base + "statsforge/rows", json=asked, headers={"X-XSRFToken": token}, timeout=60)
+
+        seen = rows("customers").json()
+        account = [one["name"] for one in seen["columns"]].index("account")
+        assert seen["rows"] and all(row[account] is None or "*" in row[account] for row in seen["rows"])
+        assert any("only part of 'customers'" in note for note in seen["notes"])
+        # Looking for what is hidden finds nothing.
+        assert rows("customers", ["account", "=", "1111222233334444"]).json()["rows"] == []
+        assert rows("customers", ["account", "contains", "11112222"]).json()["rows"] == []
+        assert rows("customers", ["region", "=", "WEST"]).json()["rows"] == []
+
+        def ids(*where):
+            return [row[0] for row in rows("alerts", *where).json()["rows"]]
+
+        assert ids(["opened", ">=", "2026-01-31"]) == ids(["seen", ">", "2026-01-06"]) == ["3"]
+        assert ids(["amount", "=", "980"]) == ids(["region", "missing", ""]) == ["2"]
+        assert ids(["region", "contains", "AS"], ["amount", "<", "$1,000"]) == ["1", "3"]
+        shown = [(one["name"], one["label"], one["kind"]) for one in rows("alerts").json()["columns"]]
+        assert ("amount", "Amount in dollars", "number") in shown and ("opened", "", "date") in shown
+        assert rows("nothing").status_code == 400
+        refused = browser.get(base + "statsforge/tables?library=credit", timeout=30)
+        assert refused.status_code == 400 and "No library 'credit'" in refused.json()["message"]
+
+        # Someone else can't use it.
+        other, _ = sign_in(url, "ben")
+        assert other.get(base + "statsforge/libraries", timeout=30).status_code in (403, 404)
+        assert requests.get(base + "statsforge/tables?library=warehouse", timeout=30).status_code in (403, 404)
+    finally:
+        stop_all(url, "hal")
+        file.write_text(before)
+
+
 def test_no_process_has_a_secret_in_its_environment(site):
     """The proxy's own token is the one exception, because the proxy can't read a file."""
     _, folder = site

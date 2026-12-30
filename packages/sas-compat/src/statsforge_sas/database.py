@@ -126,6 +126,11 @@ class DatabaseTable:
             return self.library._call("PUT", self.name, params={"mode": mode}, data=body).json()["rows"]
 
     @property
+    def columns(self) -> list[dict]:
+        """The name, type and label of each column."""
+        return self.library._call("GET", self.name).json()["columns"]
+
+    @property
     def labels(self) -> dict[str, str | None]:
         """Column names and their database comments."""
-        return {column["name"]: column["label"] for column in self.library._call("GET", self.name).json()["columns"]}
+        return {column["name"]: column["label"] for column in self.columns}

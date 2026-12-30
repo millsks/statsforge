@@ -150,6 +150,7 @@ playwright-python = "*"
 verapdf = "1.*"
 
 [feature.browser.tasks]
+check-viewer = { cmd = "pytest -v tests/test_data_viewer.py", description = "Check the data viewer, in a browser" }
 check-pdf = { cmd = "pytest -v tests/test_pdf_accessible.py", description = "Check that PDF reports are accessible, with veraPDF" }
 check-warning = { cmd = "pytest -v tests/test_idle_warning.py", description = "Check the warning before an idle session stops, in a browser" }
 check-charts = { cmd = "pytest -v tests/test_charts.py", description = "Check that charts appear without internet access, in a browser" }

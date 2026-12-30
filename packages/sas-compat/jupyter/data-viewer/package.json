@@ -1,0 +1,10 @@
+{
+  "name": "statsforge-data",
+  "version": "0.1.0",
+  "description": "Lists the team's libraries, and shows a table without writing code",
+  "license": "Apache-2.0",
+  "jupyterlab": {
+    "extension": true,
+    "_build": { "load": "static/remoteEntry.js", "extension": "./extension" }
+  }
+}

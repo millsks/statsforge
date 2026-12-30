@@ -29,7 +29,8 @@ Issues = "https://github.com/millsks/statsforge/issues"
 [tool.hatch.build.targets.wheel]
 packages = ["src/statsforge_sas"]
 
-# Turns on the server extension, and adds the part that runs in the browser.
+# Turns on the server extension, and adds the parts that run in the browser.
 [tool.hatch.build.targets.wheel.shared-data]
 "jupyter/statsforge.json" = "etc/jupyter/jupyter_server_config.d/statsforge.json"
 "jupyter/labextension" = "share/jupyter/labextensions/statsforge"
+"jupyter/data-viewer" = "share/jupyter/labextensions/statsforge-data"
