@@ -36,7 +36,7 @@ def _run_and_say(log):
         log.warning("The hub stopped this job")
     except Exception:
         log.exception("The job runner failed")
-        _ask("PUT", {"state": "failed", "reason": "Statsforge couldn't run it. The session's own log says why."})
+        _ask("PUT", {"state": "failed", "log": "The runner failed. The session's own log says why."})
 
 
 def _ask(method: str, body: dict | None = None) -> dict:
@@ -101,16 +101,11 @@ def run(ask, home: Path, every: float = EVERY):
                 ask("PUT", {"log": tail})
     finally:
         _end(process)  # and whatever it left running
-    ask("PUT", _outcome(code, late, job["seconds"], _tail(log), result if notebook else None))
+    ask("PUT", _outcome(code, late, _tail(log), result if notebook else None))
 
 
-def _outcome(code: int, late: bool, seconds: float, log: str, result: Path | None) -> dict:
-    outcome = {"state": "succeeded", "reason": "", "log": log}
-    if late:
-        outcome |= {"state": "stopped", "reason": f"It ran for the longest time allowed, {seconds / 3600:g} hours."}
-    elif code:
-        ended = f"was ended by {signal.Signals(-code).name}" if code < 0 else f"ended with code {code}"
-        outcome |= {"state": "failed", "reason": f"The program {ended}. The log says more."}
+def _outcome(code: int, late: bool, log: str, result: Path | None) -> dict:
+    outcome = {"state": "stopped" if late else "failed" if code else "succeeded", "code": code, "log": log}
     if result and result.exists():
         if result.stat().st_size > MOST_OUTPUT:
             outcome["log"] += f"\n[The notebook's results are over {MOST_OUTPUT >> 20} MB, so they weren't kept.]\n"

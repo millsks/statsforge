@@ -16,6 +16,9 @@ WEB_PORT, PROXY_API_PORT, HUB_PORT, GATEWAY_PORT, PACKAGES_PORT, SESSION_PORT = 
 TOKEN_AUTH_METHODS = ("client_secret_post", "client_secret_basic")
 
 
+_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@([A-Za-z0-9.-]+)")
+
+
 class SettingsError(ValueError):
     pass
 
@@ -28,6 +31,27 @@ class JobAccount:
     max_running: int = 2  # others wait
     max_hours: float = 12
     keep_runs: int = 50  # of each job
+    notify: tuple[str, ...] = ()  # who hears about every job of the team
+
+
+@dataclass(frozen=True)
+class Email:
+    """The mail server that alerts about jobs go through."""
+
+    server: str
+    port: int
+    sender: str
+    domains: tuple[str, ...]  # nobody elsewhere gets email, so a job can't be used to send anything out
+    security: str = "starttls"  # or tls, or none
+    username: str = ""
+    ca_file: str = ""
+
+    def allows(self, address: str) -> bool:
+        found = _ADDRESS.fullmatch(address)
+        return bool(found and len(address) <= 254 and found[1].lower() in self.domains)
+
+    def where(self) -> str:
+        return "an address at " + " or ".join(self.domains)
 
 
 @dataclass(frozen=True)
@@ -131,6 +155,7 @@ class Settings:
     rules: tuple[DataRule, ...] = ()
     object_storage: dict = field(default_factory=dict)
     team_packages: dict = field(default_factory=dict)  # folder, and share: what teams let others use
+    email: Email | None = None
 
     def libraries(self, kind: str) -> list[dict]:
         return _libraries(self.organizations, kind)
@@ -235,17 +260,26 @@ def _size(where: str, name: str, value) -> str:
     return value
 
 
-def _jobs(where: str, options) -> JobAccount | None:
+def _jobs(where: str, options, email: Email | None) -> JobAccount | None:
     if options is None:
         return None
-    if not isinstance(options, dict) or set(options) - {"client_id", "max_running", "max_hours", "keep_runs"}:
-        raise SettingsError(f"{where}: use only client_id, max_running, max_hours and keep_runs")
+    if not isinstance(options, dict) or set(options) - {
+        *("client_id", "max_running", "max_hours", "keep_runs", "notify")
+    }:
+        raise SettingsError(f"{where}: use only client_id, max_running, max_hours, keep_runs and notify")
     client = options.get("client_id")
     if not isinstance(client, str) or not client.strip():
         raise SettingsError(f"{where}: set client_id, the name of the team's own client at the identity provider")
     whole = {name: _positive(where, options, name, usual) for name, usual in (("max_running", 2), ("keep_runs", 50))}
     if any(not isinstance(value, int) for value in whole.values()):
         raise SettingsError(f"{where}: max_running and keep_runs are whole numbers")
+    notify = options.get("notify", [])
+    if not isinstance(notify, list) or (notify and not email):
+        raise SettingsError(f"{where}: notify is a list of email addresses, and needs [email]")
+    for one in notify:
+        if not isinstance(one, str) or not email.allows(one):
+            raise SettingsError(f"{where}: {one!r} in notify has to be {email.where()}")
+    whole["notify"] = tuple(sorted({one.lower() for one in notify}))
     return JobAccount(client, max_hours=_positive(where, options, "max_hours", 12), **whole)
 
 
@@ -313,6 +347,33 @@ def _web_address(where: str, value, secret: bool = False) -> str:
     if secret and parts.scheme != "https" and parts.hostname not in ("127.0.0.1", "localhost"):
         raise SettingsError(f"{where}: use https, because a secret is sent there")
     return value.rstrip("/")
+
+
+def _email(options: dict, folder: Path) -> Email | None:
+    if not options:
+        return None
+    known = {"server", "port", "sender", "domains", "security", "username", "ca_file"}
+    if unknown := set(options) - known:
+        raise SettingsError(f"email: unknown setting {', '.join(sorted(unknown))}")
+    security, server = options.get("security", "starttls"), options.get("server")
+    if security not in ("starttls", "tls", "none"):
+        raise SettingsError("email.security: use starttls, tls or none")
+    if not isinstance(server, str) or not re.fullmatch(r"[A-Za-z0-9.-]+", server):
+        raise SettingsError("email.server: use the name of your mail server, such as smtp.example.com")
+    port = options.get("port", {"starttls": 587, "tls": 465, "none": 25}[security])
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+        raise SettingsError("email.port: use a port number")
+    if security == "none" and options.get("username"):
+        raise SettingsError("email: the password would be sent without encryption. Use starttls or tls.")
+    domains = options.get("domains")
+    if not isinstance(domains, list) or not domains or not all(isinstance(one, str) and one for one in domains):
+        raise SettingsError("email.domains: list the domains that may get email, such as example.com")
+    ca_file = str((folder / options["ca_file"]).resolve()) if options.get("ca_file") else ""
+    domains = tuple(sorted(one.lower().lstrip("@") for one in domains))
+    email = Email(server, port, options.get("sender", ""), domains, security, options.get("username", ""), ca_file)
+    if not isinstance(email.sender, str) or not _ADDRESS.fullmatch(email.sender):
+        raise SettingsError("email.sender: use the address that alerts come from, such as statsforge@example.com")
+    return email
 
 
 def _sign_in(oidc: dict) -> dict:
@@ -513,6 +574,7 @@ def load_settings(path: str | Path) -> Settings:
         if name not in catalog:
             raise SettingsError(f"platform.packs: no pack called {name!r}")
 
+    email = _email(data.get("email", {}), path.parent)
     kubernetes = data.get("kubernetes", {})
     team_size = _size("kubernetes", "team_size", kubernetes.get("team_size", "50Gi"))
     _size("kubernetes", "home_size", kubernetes.get("home_size", "10Gi"))
@@ -539,7 +601,7 @@ def load_settings(path: str | Path) -> Settings:
                 idle_hours=_hours(here, "idle_hours", team, org, hub),
                 max_hours=_hours(here, "max_hours", team, org, hub),
                 storage_size=_size(here, "storage_size", team.get("storage_size", team_size)),
-                jobs=_jobs(f"{here}.jobs", team.get("jobs")),
+                jobs=_jobs(f"{here}.jobs", team.get("jobs"), email),
                 libraries={
                     name: _library(f"{here}.libraries.{name}", library, app_schema)
                     for name, library in team.get("libraries", {}).items()
@@ -594,4 +656,5 @@ def load_settings(path: str | Path) -> Settings:
         rules=_data_rules(rules, organizations),
         object_storage=_object_storage(data.get("object_storage", {}), organizations, path.parent),
         team_packages=team_packages,
+        email=email,
     )

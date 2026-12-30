@@ -14,7 +14,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import devidp
+from . import devidp, devmail
 from .localdb import HUB, PASSWORD_FILES, READER, WRITER, LocalDatabase, secret
 from .project import ProjectError
 
@@ -70,6 +70,11 @@ class Project:
             "the package gateway": self.packages_port,
             "the test sign-in": urlsplit(self.idp_url).port,
         }
+        # Only for the mail server on this computer. Someone can use a real one instead.
+        email = self.settings.email
+        self.mail_port = email.port if email and email.server == "127.0.0.1" else None
+        if self.mail_port:
+            self.ports["the test mail server"] = self.mail_port
         if not self.own_database:
             self.ports["PostgreSQL"] = self.database.port
 
@@ -313,6 +318,7 @@ async def _serve(project: Project, reload: bool) -> int:
         asyncio.get_running_loop().add_signal_handler(name, stopping.set)
 
     idp = devidp.serve(project.idp_url, f"{project.public_url}/hub/oauth_callback", project.root / ".dev/users.json")
+    mail = devmail.serve(project.mail_port, project.root / ".dev" / "mail") if project.mail_port else None
     running = {name: await start(name) for name in commands}
     changed = {name: _modified(RELOADED[name]) for name in commands}
     try:
@@ -339,6 +345,8 @@ async def _serve(project: Project, reload: bool) -> int:
         for process in reversed(running.values()):
             await end(process)
         idp.stop()
+        if mail:
+            mail.stop()
 
 
 def dev(root: Path, reload: bool = False) -> int:

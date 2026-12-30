@@ -47,6 +47,36 @@ Give parameters when you create the job: `jobs.create(..., parameters={"region":
 
 A program succeeds if it ends normally. A notebook succeeds if every cell does. Don't print secrets or personal data, because the log is kept.
 
+## Hear about problems
+
+```python
+jobs.create(
+    "daily-report",
+    "team/report.ipynb",
+    "0 17 * * 1-5",
+    "America/Chicago",
+    retries=2,
+    retry_minutes=10,  # try again twice, ten minutes apart
+    late_after=60,  # it should be done an hour after it was due
+    notify=["fraud-ops@example.com"],
+)
+```
+
+| Email says | When |
+| --- | --- |
+| The job **failed** | A scheduled run failed, with every retry used up |
+| The job **is late** | A run isn't done `late_after` minutes after it was due, for any reason. The run goes on. |
+| The job **works again** | The first run that succeeds after a failure that people heard about |
+
+- **One email a day at most** while a job keeps failing or keeps being late.
+- **No email for runs that someone asked for,** or that someone stopped. They know already.
+- **The email never holds the log,** or anything else that the job wrote. A [data rule](data-rules.md) may hide that from the person who reads it. It says how to open the log in Statsforge.
+- **An administrator can set addresses for a whole team.** They hear about all of its jobs, along with the job's own `notify`.
+
+**Before you use `retries`,** make sure that running the program twice does no harm. A retry runs all of it again, with the same scheduled time. Saving a whole table is safe. Adding rows to one can add them twice. A job isn't tried again if it needs approval, has lost its access or was changed, paused or stopped.
+
+If Statsforge itself is down, no email comes until it's back. Let your company's own monitoring watch the web address.
+
 ## When something is late
 
 | What happens | What the job does |
@@ -109,7 +139,7 @@ sequenceDiagram
 - **An entitlement for that one team,** as `member` if its jobs save anything. Entitlements for other teams are ignored.
 - **A client ID that nothing else uses.** People's sign-in needs a different one.
 
-The entitlements can come from the groups of a service account in Active Directory. Then the usual group process gives and removes access. With PingFederate, ask whether a client credentials token can include groups that it looks up for a service account. **This hasn't been tried with a real PingFederate yet.**
+The entitlements can come from the groups of a service account in Active Directory. Then the usual group process gives and removes access. With PingFederate, a client credentials token can include groups that it looks up for a service account. Ask for them to be looked up fresh for each token, or removing a group takes effect only once a saved copy expires. **Statsforge hasn't been tried with a real PingFederate yet.**
 
 **2. Add it to the team:**
 
@@ -119,9 +149,10 @@ client_id = "statsforge-fraud-jobs"
 max_running = 2  # at the same time; others wait
 max_hours = 12   # then a run is stopped
 keep_runs = 50   # of each job, with their logs
+notify = ["fraud-ops@example.com"]  # hears about all of the team's jobs; needs [email]
 ```
 
-Those are the defaults for the last three. Jobs don't count toward `max_sessions`, so allow for them in the namespace's quota. Each uses the team's `cpu_limit` and `mem_limit`.
+The numbers are the defaults. Jobs don't count toward `max_sessions`, so allow for them in the namespace's quota. Each uses the team's `cpu_limit` and `mem_limit`.
 
 **3. Save the client secret** in the Secret `statsforge-jobs`, as a key called `<organization>--<team>`, such as `retail-banking--fraud-analytics`. Only the hub can read it, so job code never sees it. A changed secret works right away.
 
@@ -149,16 +180,38 @@ Any of these stops the team's jobs:
 - **Take the entitlement away** at the identity provider, or disable the client. Running jobs stop within five minutes.
 - **Remove `jobs` from the team's settings,** and restart.
 
+## Set up email
+
+```toml
+[email]
+server = "smtp.example.com"
+sender = "statsforge@example.com"
+domains = ["example.com"]  # nobody anywhere else can get email
+```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `security` | `starttls` | `starttls` and `tls` encrypt the connection and check the server's certificate. `none` does neither, for an internal relay that offers nothing better. |
+| `port` | 587, 465 for `tls`, or 25 for `none` | |
+| `username` | None | If your server wants a sign-in. Its password goes in the file `email-password`, beside the hub's other [secrets](secrets.md). |
+| `ca_file` | The usual authorities | Your company's own certificate authority, if it signed the server's certificate |
+
+`python -m statsforge_hub.check hub --connect` connects and signs in, without sending anything. Emails wait in the database, so a restart loses none. If the server can't be reached, the hub tries for a day.
+
+On your own computer, `pixi run dev` has a small mail server. It keeps every email in `.dev/mail` and sends nothing.
+
+Teams, Slack and calls to other services come next, in [issue 52](https://github.com/millsks/statsforge/issues/52).
+
 ## What PostgreSQL has to do
 
 Only store things. The hub looks for due jobs every 10 seconds and does the starting, so the database needs no extension, such as `pg_cron`, and no scheduler of its own. Any PostgreSQL 17 service works.
 
-The hub makes two tables beside its own, in the same schema: `statsforge_jobs` and `statsforge_job_runs`. It needs no new rights for that. The tables hold each job's code, parameters and logs, so [back them up](backup.md).
+The hub makes three tables beside its own, in the same schema: `statsforge_jobs`, `statsforge_job_runs` and `statsforge_job_alerts`. It needs no new rights for that. The tables hold each job's code, parameters and logs, so [back them up](backup.md).
 
 ## In the hub's log
 
-Every change and every run is written as a line that starts with `audit`: `job-save`, `job-approve`, `job-pause`, `job-resume`, `job-delete`, `job-ask`, `job-start` and `job-end`. Each names the team, the job and who asked. The data gateway logs what a job reads and saves under the account's name, such as `job:retail-banking:fraud-analytics`.
+Every change and every run is written as a line that starts with `audit`: `job-save`, `job-approve`, `job-pause`, `job-resume`, `job-delete`, `job-ask`, `job-start`, `job-end` and `job-alert`. Each names the team, the job and who asked. The data gateway logs what a job reads and saves under the account's name, such as `job:retail-banking:fraud-analytics`.
 
 ## Not built yet
 
-Jobs that follow each other, retries, alerts, and starting a job from a company scheduler such as Autosys are in [issue 52](https://github.com/millsks/statsforge/issues/52). There is no page for jobs in the browser yet, only these functions.
+Jobs that follow each other or wait for a file, alerts through Teams or Slack, and starting a job from a company scheduler such as Autosys are in [issue 52](https://github.com/millsks/statsforge/issues/52). There is no page for jobs in the browser yet, only these functions.
