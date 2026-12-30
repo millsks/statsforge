@@ -58,6 +58,7 @@ pandas = "*"
 pyarrow = "*"
 pyreadstat = "*"
 requests = "*"
+xlsxwriter = "3.*"
 # For people's own projects. Keep Pixi on the version this workspace requires.
 pixi = "0.87.*"
 pixi-kernel = "*"
@@ -92,6 +93,7 @@ plotly = "*"
 # --- Development -----------------------------------------------------------
 
 [feature.dev.dependencies]
+openpyxl = "*"  # tests read the workbooks with another program than the one that writes them
 psutil = "*"
 pytest = "*"
 ruff = "*"

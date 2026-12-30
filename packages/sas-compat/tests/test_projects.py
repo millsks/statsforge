@@ -123,3 +123,12 @@ def test_personal_tokens(home, monkeypatch):
         save_token("internal")
     remove_token("licensed")
     assert pixi() == ("session-token", {})
+
+
+def test_projects_get_everything_that_this_package_needs_from_conda():
+    """Anything left out would be installed from PyPI instead, which a company may not allow."""
+    import tomllib
+    from pathlib import Path
+
+    about = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    assert set(about["project"]["dependencies"]) - {"numpy"} <= set(projects.BASICS)  # pandas brings NumPy
