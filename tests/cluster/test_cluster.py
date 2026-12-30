@@ -385,7 +385,7 @@ def test_the_application_works_with_the_optional_limits(sessions, hub, url):
     """deploy/k8s/optional/app-egress.yaml, with this cluster's addresses in place of the examples."""
     yaml = pytest.importorskip("yaml")
     limits = yaml.safe_load((cluster.ROOT / "deploy/k8s/optional/app-egress.yaml").read_text(encoding="utf-8"))
-    dns, session_pods, api, database, _ = limits["spec"]["egress"]
+    dns, session_pods, api, database, *_ = limits["spec"]["egress"]
     slices = json.loads(cluster.kubectl("get", "endpointslices", "-n", "default", "-o", "json"))["items"]
     addresses = [end["addresses"][0] for one in slices for end in one["endpoints"]]
     api["to"] = [{"ipBlock": {"cidr": f"{address}/32"}} for address in addresses]
