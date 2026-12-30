@@ -4,6 +4,7 @@ import os
 from base64 import b64encode
 from pathlib import Path
 
+from statsforge_hub import certificates
 from statsforge_hub.auth import StatsforgeAuthenticator
 from statsforge_hub.database import before_start, hub_address
 from statsforge_hub.dburl import HubDatabaseError, check_schema
@@ -33,11 +34,20 @@ except ValueError:
     raise SystemExit("The 'cookie-secret' secret isn't hexadecimal. Make one with `openssl rand -hex 32`.") from None
 c.StatsforgeAuthenticator.read_client_secret = lambda: secrets.get("oidc-client-secret")
 
+# Connections between the hub, the proxy, sessions and the gateways. See docs/guides/encryption.md.
+config_dir = Path(os.environ.get("STATSFORGE_RUN_DIR", "."))
+try:
+    if folder := certificates.in_use(settings):
+        certificates.give_to_jupyterhub(c, folder, config_dir / "certificates")
+except certificates.CertificateError as error:
+    raise SystemExit(str(error)) from None
+http = "https" if folder else "http"
+
 # Hub
 c.JupyterHub.bind_url = hub.get("bind_url", f"http://:{WEB_PORT}")
 internal_port = hub.get("internal_port", HUB_PORT)  # sessions talk to the hub here
 c.JupyterHub.hub_port = internal_port
-c.ConfigurableHTTPProxy.api_url = f"http://127.0.0.1:{hub.get('proxy_api_port', PROXY_API_PORT)}"
+c.ConfigurableHTTPProxy.api_url = f"{http}://127.0.0.1:{hub.get('proxy_api_port', PROXY_API_PORT)}"
 try:
     check_schema(c.JupyterHub.db_url, hub["db_schema"])
     before_start(c.JupyterHub.db_url)  # JupyterHub upgrades its tables next, if they need it
@@ -108,17 +118,17 @@ elif target == "kubernetes":
     from statsforge_spawners.kubernetes import TeamKubeSpawner
 
     c.JupyterHub.spawner_class = TeamKubeSpawner
-    c.JupyterHub.hub_bind_url = f"http://:{internal_port}"
+    c.JupyterHub.hub_bind_url = f"{http}://:{internal_port}"
     # The proxy is in the hub's own pod. Going out through the Service and back can fail, because the network rules
     # may not recognize the pod's own traffic. Sessions are elsewhere, so they do use the Service.
-    c.JupyterHub.hub_connect_url = f"http://127.0.0.1:{internal_port}"
-    c.TeamKubeSpawner.hub_connect_url = settings.kubernetes.get("hub_url", f"http://statsforge:{HUB_PORT}")
+    c.JupyterHub.hub_connect_url = f"{http}://127.0.0.1:{internal_port}"
+    c.TeamKubeSpawner.http_timeout = 60  # a new session's name can take a few seconds to work
+    c.TeamKubeSpawner.hub_connect_url = settings.kubernetes.get("hub_url", f"{http}://statsforge:{HUB_PORT}")
     c.ConfigurableHTTPProxy.should_start = False
-    c.ConfigurableHTTPProxy.api_url = settings.kubernetes.get("proxy_api_url", f"http://127.0.0.1:{PROXY_API_PORT}")
+    c.ConfigurableHTTPProxy.api_url = settings.kubernetes.get("proxy_api_url", f"{http}://127.0.0.1:{PROXY_API_PORT}")
 else:
     raise SystemExit(f"Unknown spawner {target!r}. Use 'local' or 'kubernetes'.")
 
-config_dir = Path(os.environ.get("STATSFORGE_RUN_DIR", "."))
 c.ConfigurableHTTPProxy.pid_file = str(config_dir / "proxy.pid")
 # For other applications that sign in through the hub. Nothing does, so a new key at each start is fine, but it
 # can't go in the current folder, which is read-only in a container.

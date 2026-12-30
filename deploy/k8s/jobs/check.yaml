@@ -21,6 +21,7 @@ spec:
           image: statsforge:dev
           command: [python, -m, statsforge_hub.check, hub, --connect]
           env:
+            - { name: STATSFORGE_AUTHORITIES, value: /etc/statsforge-certificates }
             - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
           resources: &small
             requests: { cpu: 100m, memory: 256Mi }
@@ -32,6 +33,7 @@ spec:
           volumeMounts:
             - { name: settings, mountPath: /etc/statsforge }
             - { name: hub-secrets, mountPath: /etc/statsforge-secrets, readOnly: true }
+            - { name: authorities, mountPath: /etc/statsforge-certificates, readOnly: true }
             - { name: hub-tmp, mountPath: /tmp }
         - name: gateway
           image: statsforge:dev
@@ -58,6 +60,8 @@ spec:
             - { name: source-secrets, mountPath: /etc/statsforge-sources, readOnly: true }
             - { name: packages-tmp, mountPath: /tmp }
       volumes:
+        - name: authorities
+          secret: { secretName: statsforge-certificates }
         - name: hub-secrets
           projected:
             sources:

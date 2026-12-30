@@ -12,6 +12,7 @@ spec:
       containers:
         - name: postgres
           image: docker.io/library/postgres:17
+          args: [-c, ssl=on, -c, ssl_cert_file=/tls/tls.crt, -c, ssl_key_file=/tls/tls.key]
           env:
             - { name: PGDATA, value: /var/lib/postgresql/data/files }
             - { name: POSTGRES_DB, value: statsforge }
@@ -27,11 +28,13 @@ spec:
             - { name: setup, mountPath: /docker-entrypoint-initdb.d }
             - { name: tables, mountPath: /tables }
             - { name: passwords, mountPath: /passwords }
+            - { name: tls, mountPath: /tls }
       volumes:
         - { name: data, emptyDir: {} }
         - { name: setup, configMap: { name: postgres-setup } }
         - { name: tables, configMap: { name: postgres-tables } }
         - { name: passwords, secret: { secretName: postgres } }
+        - { name: tls, secret: { secretName: postgres-tls, defaultMode: 0440 } }
 ---
 apiVersion: v1
 kind: Service

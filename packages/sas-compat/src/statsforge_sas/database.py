@@ -13,6 +13,8 @@ import pandas as pd
 import pyarrow as pa
 import requests
 
+from .sources import authority
+
 
 class DataError(Exception):
     """The gateway refused or couldn't do something. The message says why."""
@@ -42,7 +44,7 @@ class DatabaseLibrary:
             url += f"/{quote(table, safe='')}"
         headers = {"Authorization": f"token {os.environ.get('JUPYTERHUB_API_TOKEN', '')}"}
         try:
-            response = requests.request(method, url, headers=headers, timeout=(10, 900), **options)
+            response = requests.request(method, url, headers=headers, timeout=(10, 900), verify=authority(), **options)
         except requests.ConnectionError:
             raise DataError("The data gateway isn't answering.") from None
         if not response.ok:

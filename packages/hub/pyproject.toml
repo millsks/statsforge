@@ -11,6 +11,7 @@ license = "Apache-2.0"
 authors = [{ name = "Kevin Mills" }]
 # The gateways use only this package's settings, and they run on Windows. JupyterHub doesn't.
 dependencies = [
+    "cryptography",
     "jupyterhub>=6,<7; sys_platform != 'win32'",
     "oauthenticator>=17,<18; sys_platform != 'win32'",
     "psycopg2; sys_platform != 'win32'",

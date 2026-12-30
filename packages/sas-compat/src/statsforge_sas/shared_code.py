@@ -11,7 +11,7 @@ from pathlib import Path
 import requests
 
 from .projects import KERNEL, _pixi, platform_name
-from .sources import ProjectError, settings, write_credentials
+from .sources import ProjectError, authority, settings, write_credentials
 
 MODULE = '''"""{title}"""
 
@@ -208,7 +208,12 @@ def _versions(address: str) -> list[dict]:
 def _ask(method: str, address: str, **options) -> dict:
     try:
         answer = requests.request(
-            method, address, auth=(os.environ.get("JUPYTERHUB_API_TOKEN", ""), ""), timeout=(10, 300), **options
+            method,
+            address,
+            auth=(os.environ.get("JUPYTERHUB_API_TOKEN", ""), ""),
+            timeout=(10, 300),
+            verify=authority(),
+            **options,
         )
     except requests.ConnectionError:
         raise ProjectError("The package gateway isn't answering.") from None

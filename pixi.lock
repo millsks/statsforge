@@ -42952,6 +42952,7 @@ packages:
 - pypi: ./packages/hub
   name: statsforge-hub
   requires_dist:
+  - cryptography
   - jupyterhub>=6,<7 ; sys_platform != 'win32'
   - oauthenticator>=17,<18 ; sys_platform != 'win32'
   - psycopg2 ; sys_platform != 'win32'

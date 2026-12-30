@@ -47,6 +47,7 @@ class Project:
         )
 
         self.root, self.run = root, root / ".dev" / "run"
+        self.certificates = self.run / "certificates-in-use"
         try:
             self.settings = load_settings(root / "statsforge.toml")
         except SettingsError as error:
@@ -98,6 +99,21 @@ class Project:
         _private(hub / "oidc-client-secret", devidp.CLIENT_SECRET)
         for part in ("gateway", "packages"):
             _private(folder / "secrets" / part / "gateway-token", secret(hub / "gateway-token"))
+
+    def prepare_certificates(self):
+        """What a health check needs, if the settings ask for encryption. A deployment always has it."""
+        if self.settings.dev.get("encrypt") is not True:
+            return None
+        from statsforge_hub import certificates
+
+        authorities = self.root / ".dev" / "secrets" / "certificates"
+        try:
+            if not authorities.exists():
+                certificates.make(authorities)
+            certificates.issue(self.settings, authorities, self.certificates)
+        except certificates.CertificateError as error:
+            raise ProjectError(str(error)) from None
+        return certificates.client_context(self.certificates / "hub")
 
     def prepare_database(self):
         teams = [team for organization in self.settings.organizations.values() for team in organization.teams.values()]
@@ -202,10 +218,10 @@ def _modified(packages) -> float:
     return max(file.stat().st_mtime for folder in folders for file in folder.rglob("*.py"))
 
 
-async def _healthy(url: str, process) -> bool:
+async def _healthy(url: str, process, tls=None) -> bool:
     def ask():
         try:
-            with urllib.request.urlopen(url, timeout=2) as answer:  # noqa: S310
+            with urllib.request.urlopen(url, timeout=2, context=tls) as answer:  # noqa: S310
                 return answer.status == 200
         except (urllib.error.URLError, OSError):
             return False
@@ -241,9 +257,11 @@ async def _serve(project: Project, reload: bool) -> int:
         **os.environ,
         "STATSFORGE_SETTINGS": str(project.root / "statsforge.toml"),
         "STATSFORGE_RUN_DIR": str(run),
-        "STATSFORGE_HUB_API_URL": f"http://127.0.0.1:{project.hub_port}/hub/api",
     }
     project.prepare_secrets()
+    tls = project.prepare_certificates()
+    http = "https" if tls else "http"
+    env["STATSFORGE_HUB_API_URL"] = f"{http}://127.0.0.1:{project.hub_port}/hub/api"
     if not project.own_database:
         say("Starting PostgreSQL")
         project.prepare_database()
@@ -254,18 +272,21 @@ async def _serve(project: Project, reload: bool) -> int:
     gateway_env = env | {"STATSFORGE_SECRETS": str(secrets / "gateway")}
     packages_env = env | {"STATSFORGE_SECRETS": str(secrets / "packages")}
     packages_env["STATSFORGE_SOURCE_SECRETS"] = str(secrets / "sources")
+    if tls:
+        for name, environment in {"hub": hub_env, "gateway": gateway_env, "packages": packages_env}.items():
+            environment["STATSFORGE_CERTIFICATES"] = str(project.certificates / name)
     config = str(files("statsforge_hub") / "jupyterhub_config.py")
     commands = {
         "hub": ((sys.executable, "-m", "jupyterhub", "-f", config), hub_env, f"{project.public_url}/hub/health"),
         "gateway": (
             (sys.executable, "-m", "statsforge_gateway.server"),
             gateway_env,
-            f"http://127.0.0.1:{project.data_port}/health",
+            f"{http}://127.0.0.1:{project.data_port}/health",
         ),
         "packages": (
             (sys.executable, "-m", "statsforge_gateway.packages"),
             packages_env,
-            f"http://127.0.0.1:{project.packages_port}/health",
+            f"{http}://127.0.0.1:{project.packages_port}/health",
         ),
     }
 
@@ -290,7 +311,7 @@ async def _serve(project: Project, reload: bool) -> int:
     running = {name: await start(name) for name in commands}
     changed = {name: _modified(RELOADED[name]) for name in commands}
     try:
-        healthy = [await _healthy(commands[name][2], running[name]) for name in commands]
+        healthy = [await _healthy(commands[name][2], running[name], tls) for name in commands]
         if not stopping.is_set() and all(healthy):
             say(f"Ready at {project.public_url}. Press Ctrl+C to stop.")
         while not stopping.is_set():

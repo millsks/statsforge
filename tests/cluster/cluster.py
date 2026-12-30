@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import shutil
+import ssl
 import subprocess
 import sys
 import time
@@ -30,6 +31,8 @@ BUILD = ROOT / ".dev" / "cluster"
 CHANNEL = Path("/tmp/statsforge-test-channel")  # noqa: S108
 BASE = "registry.access.redhat.com/ubi9/ubi-minimal:latest"
 LOCAL = re.compile(r"colima(-.+)?|k3d-.+|default|k3s|rancher-desktop")
+SECRETS = ROOT / ".dev" / "cluster-secrets"
+AUTHORITY = SECRETS / "certificates" / "application-ca.crt"  # what signs the web page's certificate here
 NODES, K3S = "statsforge", "rancher/k3s:v1.37.4-k3s1"
 
 
@@ -137,7 +140,7 @@ def share_storage():
 
 
 def make_secrets():
-    folder = ROOT / ".dev" / "cluster-secrets"
+    folder = SECRETS
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o700)
 
@@ -164,8 +167,30 @@ def make_secrets():
         },
         "statsforge-internal": {name: value(name) for name in ("proxy-token", "gateway-token")},
     }
+    contents |= make_certificates(folder)
     for name, files in contents.items():
         apply(f"secret generic {name}", *(f"--from-file={key}={file}" for key, file in files.items()))
+
+
+def make_certificates(folder: Path) -> dict:
+    """What an administrator makes once. The database's stands in for one from the company's own authority."""
+    from statsforge_hub import certificates
+
+    ours, database = folder / "certificates", folder / "database-tls"
+    if not ours.exists():
+        certificates.make(ours)
+        certificates.make(database)
+        for name, content in zip(
+            ("tls.crt", "tls.key"),
+            certificates.Authority(database, certificates.APPLICATION).issue("postgres", ["postgres"]),
+            strict=True,
+        ):
+            (database / name).write_bytes(content)
+    shutil.copy(database / "application-ca.crt", HERE / "overlay" / "database-ca.crt")
+    return {
+        "statsforge-certificates": {file.name: file for file in ours.iterdir()},
+        "postgres-tls": {name: database / name for name in ("tls.crt", "tls.key")},
+    }
 
 
 def install():
@@ -215,7 +240,7 @@ def up():
 
 @contextlib.contextmanager
 def forwarded():
-    """Make it reachable at http://127.0.0.1:8000, and the made-up sign-in at 8090."""
+    """Make it reachable at https://127.0.0.1:8000, and the made-up sign-in at 8090."""
     command = ["kubectl", "--context", context(), "-n", NAMESPACE, "port-forward"]
     options = {"stdout": subprocess.DEVNULL, "stderr": subprocess.PIPE, "text": True}
     tunnels = [
@@ -223,9 +248,9 @@ def forwarded():
         subprocess.Popen([*command, "deployment/statsforge", "8090:8090"], **options),
     ]
     try:
-        answered = _answers("http://127.0.0.1:8000/hub/health")
+        answered = _answers("https://127.0.0.1:8000/hub/health")
         if answered:
-            yield "http://127.0.0.1:8000"
+            yield "https://127.0.0.1:8000"
     finally:
         for tunnel in tunnels:
             tunnel.terminate()
@@ -235,9 +260,10 @@ def forwarded():
 
 
 def _answers(url: str) -> bool:
+    tls = ssl.create_default_context(cafile=str(AUTHORITY))
     for _ in range(60):
         try:
-            with urllib.request.urlopen(url, timeout=2):  # noqa: S310
+            with urllib.request.urlopen(url, timeout=2, context=tls):  # noqa: S310
                 return True
         except urllib.error.URLError, OSError:
             time.sleep(1)
@@ -247,6 +273,7 @@ def _answers(url: str) -> bool:
 def open_it():
     with forwarded() as url:
         say(f"Ready at {url}. Press Ctrl+C to stop.")
+        say("Your browser will warn you, because it doesn't know this test's certificate authority. Continue anyway.")
         with contextlib.suppress(KeyboardInterrupt):
             while True:
                 time.sleep(1)

@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import certificates
 from .secretfiles import SecretError, SecretFiles
 from .settings import Settings, load_settings
 
@@ -57,6 +58,8 @@ def _deployable(settings: Settings):
             raise Problem("hub.public_url has to start with https://, because people send their sign-in there.")
         if settings.hub.get("allow_insecure_local_sessions"):
             raise Problem("Remove hub.allow_insecure_local_sessions. It's only for development.")
+        if wrong := certificates.wrong_addresses(settings):
+            raise Problem(f"Change {' and '.join(wrong)} to start with https://. Connections are encrypted.")
 
 
 def _hub(settings: Settings, secrets: SecretFiles, connect: bool):
@@ -77,12 +80,24 @@ def _hub(settings: Settings, secrets: SecretFiles, connect: bool):
 
     for name in ("hub-database-password", "oidc-client-secret", "proxy-token", "gateway-token"):
         yield f"the secret {name}", lambda name=name: secrets.get(name)
+    if folder := os.environ.get("STATSFORGE_AUTHORITIES"):
+        yield "the certificate authorities", lambda: _authorities(folder)
     yield "the secret cookie-secret", cookie
     yield "the secret crypt-keys", keys
     if connect:
         yield "the hub's database", lambda: _hub_database(settings, secrets)
         if address := settings.oidc.get("server_url"):
             yield "the sign-in service", lambda: _sign_in(address)
+
+
+def _authorities(folder: str):
+    try:
+        for name in (certificates.APPLICATION, certificates.SESSIONS):
+            left = certificates.days_left(certificates.Authority(folder, name).certificate)
+            if left < certificates.DAYS:
+                raise Problem(f"{name} expires in {left} days. Replace both. See docs/guides/encryption.md.")
+    except certificates.CertificateError as error:
+        raise Problem(str(error)) from None
 
 
 def _hub_database(settings: Settings, secrets: SecretFiles):

@@ -20,16 +20,19 @@ app)
     $run "$image" python -c 'import kubespawner, oauthenticator, psycopg2, statsforge_hub.hooks, statsforge_spawners.kubernetes'
     $run "$image" python -m statsforge_hub --version
     $run "$image" configurable-http-proxy --version
-    $run -v "$PWD/deploy/k8s/statsforge.toml:/etc/statsforge/statsforge.toml:ro" \
-        -e STATSFORGE_SETTINGS=/etc/statsforge/statsforge.toml -e STATSFORGE_HUB_API_URL=http://hub/hub/api \
-        -v "$secrets:/etc/statsforge-secrets:ro" "$image" sh -c '
-        python -m statsforge_gateway.server & sleep 8
-        python -c "import urllib.request as u; print(u.urlopen(\"http://127.0.0.1:8082/health\").read())"'
-    $run -v "$PWD/deploy/k8s/statsforge.toml:/etc/statsforge/statsforge.toml:ro" \
-        -e STATSFORGE_SETTINGS=/etc/statsforge/statsforge.toml -e STATSFORGE_HUB_API_URL=http://hub/hub/api \
-        -v "$secrets:/etc/statsforge-secrets:ro" "$image" sh -c '
-        python -m statsforge_gateway.packages & sleep 6
-        python -c "import urllib.request as u; print(u.urlopen(\"http://127.0.0.1:8083/health\").read())"'
+    # Each gateway starts with a certificate, made the way a deployment does it.
+    settings="-v $PWD/deploy/k8s/statsforge.toml:/etc/statsforge/statsforge.toml:ro -e STATSFORGE_SETTINGS=/etc/statsforge/statsforge.toml"
+    for part in "gateway server 8082" "packages packages 8083"; do
+        set -- $part
+        $run $settings -v "$secrets:/etc/statsforge-secrets:ro" -e STATSFORGE_HUB_API_URL=https://hub/hub/api \
+            -e STATSFORGE_CERTIFICATES="/tmp/parts/$1" -e MODULE="$2" -e PORT="$3" "$image" sh -c '
+            python -m statsforge_hub.certificates make /tmp/authorities &&
+            python -m statsforge_hub.certificates issue /tmp/authorities /tmp/parts &&
+            { python -m "statsforge_gateway.$MODULE" & sleep 8; } && python -c "
+import os, ssl, urllib.request
+trusted = ssl.create_default_context(cafile=os.environ[\"STATSFORGE_CERTIFICATES\"] + \"/application-ca.crt\")
+print(urllib.request.urlopen(\"https://127.0.0.1:\" + os.environ[\"PORT\"] + \"/health\", context=trusted).read())"'
+    done
     # Sessions use the pack's environment in this image, the way the hub starts them.
     run="$run -e PATH=/app/.pixi/envs/data-science/bin:/usr/bin:/bin"
     ;;

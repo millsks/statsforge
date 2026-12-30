@@ -15,6 +15,6 @@ patches:
 configMapGenerator:
   - name: statsforge-settings
     behavior: replace
-    files: [statsforge.toml]
+    files: [statsforge.toml, database-ca.crt] # cluster.py makes the second
   - name: postgres-setup
     files: [postgres-setup.sh]

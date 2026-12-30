@@ -40,6 +40,11 @@ def _write_private(file: Path, content: dict):
     os.replace(name, file)
 
 
+def authority() -> str | bool:
+    """What requests should check a gateway's certificate against."""
+    return os.environ.get("STATSFORGE_CA") or True
+
+
 def write_credentials():
     """Give Pixi what it needs to sign in to the package gateway. JupyterLab runs this when it starts."""
     options = json.loads(os.environ.get("STATSFORGE_PROJECTS", "null")) or {}

@@ -1,8 +1,8 @@
 # Settings for a throwaway cluster. The people, teams and data are made up.
 [hub]
-public_url = "http://127.0.0.1:8000"  # through `kubectl port-forward`
+public_url = "https://127.0.0.1:8000"  # through `kubectl port-forward`
 packs_dir = "/app/packs"
-database_url = "postgresql://statsforge_hub@postgres:5432/statsforge"
+database_url = "postgresql://statsforge_hub@postgres:5432/statsforge?sslmode=verify-full&sslrootcert=/etc/statsforge/database-ca.crt"
 spawner = "kubernetes"
 recheck_access_seconds = 5
 
@@ -20,9 +20,9 @@ home_size = "1Gi"
 team_size = "1Gi"
 
 [data]
-url = "http://statsforge:8082"
-database_read_url = "postgresql://statsforge_read@postgres:5432/statsforge"
-database_write_url = "postgresql://statsforge_write@postgres:5432/statsforge"
+url = "https://statsforge:8082"
+database_read_url = "postgresql://statsforge_read@postgres:5432/statsforge?sslmode=verify-full&sslrootcert=/etc/statsforge/database-ca.crt"
+database_write_url = "postgresql://statsforge_write@postgres:5432/statsforge?sslmode=verify-full&sslrootcert=/etc/statsforge/database-ca.crt"
 listen = "0.0.0.0"
 
 [platform]
@@ -60,7 +60,7 @@ channels = ["conda-forge"]
 pypi_index = "pypi"
 
 [package_gateway]
-url = "http://statsforge:8083"
+url = "https://statsforge:8083"
 listen = "0.0.0.0"
 
 [team_packages]

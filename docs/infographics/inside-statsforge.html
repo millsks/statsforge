@@ -111,7 +111,7 @@ svg.dia{display:block;width:100%;height:auto;min-width:800px;color:var(--ink)}sv
 <header class="band head"><div class="in"><span class="lvl l0" style="color:#fff">Novice</span><h1>The big picture</h1><p>Four long-running programs, one session for each person and team, and a database.</p></div></header>
 <div class="band"><div class="in">
 <h2>Every process and connection</h2>
-<p>A process is a running program. Statsforge is several small ones, so that each holds only the secrets it needs. They talk over HTTP, and each listens on its own port.</p>
+<p>A process is a running program. Statsforge is several small ones, so that each holds only the secrets it needs. They talk over HTTP, and each listens on its own port. On Kubernetes, every connection is also encrypted.</p>
 <figure><div class="scroll" tabindex="0"><svg class="dia" viewBox="0 0 1000 528" role="img" aria-label="The browser reaches the proxy, which passes requests to the hub or a session. Sessions reach the two gateways, and only the gateways reach team data and package repositories.">
 <defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="currentColor"/></marker></defs>
 <rect x="190" y="14" width="600" height="500" fill="var(--tint)"/><text x="206" y="38">Inside Statsforge (one namespace on Kubernetes)</text>
@@ -383,7 +383,7 @@ unless = ["APP_SF_ACCOUNTS"]
 mask = { account_number = "last4" }
 hide = ["ssn"]</code></pre>
 <p style="margin-top:14px">A rule applies unless a claim lifts it. So a missing claim shows less, never more.</p></div>
-<div><h2>What isn’t protected</h2><ul><li><b>SAS files.</b> A session reads them straight from the drive, so rules can’t filter them. Load files that need limits into PostgreSQL.</li><li><b>Object storage.</b> Data rules cover database tables only.</li><li><b>DNS and downloads.</b> A session can’t connect to outside addresses on Kubernetes. But someone could hide small amounts of data in name lookups, or download a file through the browser.</li><li><b>Traffic inside the cluster.</b> It’s plain HTTP, tokens included. <a href="https://github.com/millsks/statsforge/issues/35">Issue 35</a>.</li><li><b>One shared database role.</b> If the gateway’s checks had a bug, the database wouldn’t stop it. That’s why this code is small and heavily tested.</li></ul></div>
+<div><h2>What isn’t protected</h2><ul><li><b>SAS files.</b> A session reads them straight from the drive, so rules can’t filter them. Load files that need limits into PostgreSQL.</li><li><b>Object storage.</b> Data rules cover database tables only.</li><li><b>DNS and downloads.</b> A session can’t connect to outside addresses on Kubernetes. But someone could hide small amounts of data in name lookups, or download a file through the browser.</li><li><b>One shared database role.</b> If the gateway’s checks had a bug, the database wouldn’t stop it. That’s why this code is small and heavily tested.</li></ul></div>
 </div></div>
 <div class="band tint"><div class="in">
 <h2>Which program holds which secret</h2><p>Secrets are files, one for each secret, in a folder that only one program can see. A missing file stops that program at once, with a message that names it.</p>
@@ -598,6 +598,7 @@ const T='packages/hub/tests/',G='packages/gateway/tests/',S='packages/sas-compat
 const FILES=[
 ['hub',HU+'jupyterhub_config.py','The entry point for the hub. Reads settings and secrets, then sets every JupyterHub option.','','tests/test_end_to_end.py'],
 ['hub',HU+'settings.py','Reads and checks <code>statsforge.toml</code> and the packs. Both gateways use it too.','load_settings, Settings, Team, DataRule, Source',T+'test_launch.py'],
+['hub',HU+'certificates.py','Makes a certificate for each part and each session, so that connections are encrypted.','make, issue, for_session, Authority',T+'test_certificates.py',1],
 ['hub',HU+'claims.py','Turns the IdP’s claims into teams and roles.','EntitlementRules, parse_membership, Membership',T+'test_claims.py',1],
 ['hub',HU+'auth.py','Signs people in, refreshes their claims, and stops sessions they may no longer have.','StatsforgeAuthenticator, find_addresses, refresh_user, _stop_revoked_sessions',T+'test_recheck.py',1],
 ['hub',HU+'launch.py','Decides whether a session may start, and with what access.','resolve_launch, available_teams, has_write_role, safe_name',T+'test_launch.py',1],
@@ -641,6 +642,7 @@ const FILES=[
 ['sas-compat',SA+'projects.py','Makes Pixi projects for packages that aren’t in the pack.','new_project',S+'test_projects.py'],
 ['sas-compat',SA+'sources.py','Lists package sources, and keeps personal tokens.','package_sources, save_token, write_credentials',S+'test_projects.py'],
 ['sas-compat',SA+'idle.py','Works out whether anyone is using the session, and stops it when nobody is.','TimeLeft, look, watch',S+'test_idle.py'],
+['sas-compat','packages/sas-compat/src/statsforge_session/__init__.py','Starts a session. It puts the session’s certificate in files, then runs JupyterLab.','prepare, main',S+'test_session_start.py'],
 ['sas-compat',SA+'server.py','Runs when JupyterLab starts. Signs Pixi in, starts the idle timer, and turns on the data viewer and the logo.','_load_jupyter_server_extension',S+'test_idle.py'],
 ['sas-compat','packages/sas-compat/jupyter/labextension/static/remoteEntry.js','Shows the warning in JupyterLab before a session stops, and saves open files.','','tests/test_idle_warning.py'],
 ['cli',CL+'main.py','The <code>statsforge</code> command and its options.','main',C+'test_scan.py'],
@@ -669,6 +671,7 @@ const ATT=[
 ['Guess hidden rows','A filter is built to fail on a hidden value','The rule’s filter always runs first',GW+'rules.py'],
 ['Copy a token out of a session','The token is used from somewhere else','It gives that person’s own access only, and ends with the session',GW+'access.py'],
 ['Connect to another session, on Kubernetes','Code in one pod calls another pod','A network policy accepts only the application','deploy/k8s/network-policies.yaml'],
+['Listen to traffic, or pose as the hub, on Kubernetes','A program in the cluster reads or answers someone else’s requests','Every connection is encrypted. The hub, the proxy and sessions check each other’s certificates',HU+'certificates.py'],
 ['Send data to an outside site, on Kubernetes','Code in a notebook posts a table to a web address','A network policy lets sessions reach only the application and DNS','deploy/k8s/network-policies.yaml'],
 ['Find a password in the session','Code reads the environment and files','There’s none to find. Only the gateways have them.',SP+'kubernetes.py'],
 ['Send the package password elsewhere','A repository redirects to another server','The password isn’t sent along',GW+'packages.py']];

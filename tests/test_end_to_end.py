@@ -1,5 +1,6 @@
 """Run the real hub, proxy, test IdP and sessions, and try to cross team boundaries."""
 
+import asyncio
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -43,6 +45,12 @@ def site(tmp_path_factory, postgres, maybe_s3_server):
     settings = settings.replace(":8082", ":18082").replace("port = 8082", "port = 18082")
     fast = "recheck_access_seconds = 1\ninternal_port = 18081\nproxy_api_port = 18001"
     settings = settings.replace("recheck_access_seconds = 300", fast)
+    # As in a deployment, where everything except the browser's side of the proxy is encrypted.
+    settings = settings.replace("http://127.0.0.1:18082", "https://127.0.0.1:18082")
+    settings = settings.replace("http://127.0.0.1:8083", "https://127.0.0.1:18083").replace(
+        "port = 8083", "port = 18083"
+    )
+    settings = settings.replace("start_database = true", "start_database = true\nencrypt = true")
     # Use the test server the way someone with their own database would.
     settings = settings.replace("start_database = true", "start_database = false")
     passwords = {
@@ -438,6 +446,74 @@ def test_the_data_viewer_follows_the_same_rules(site):
         file.write_text(before)
 
 
+def ask(address, certificate=None):
+    """The status that an address answers with, or None if it hangs up."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return requests.get(address, timeout=10, verify=False, cert=certificate).status_code  # noqa: S501
+    except requests.ConnectionError:
+        return None
+
+
+def test_connections_are_encrypted(site):
+    url, folder = site
+    for user, team in (("ana", FRAUD), ("ben", CREDIT)):
+        stop_all(url, user)
+        assert isinstance(start(sign_in(url, user)[0], url, user, team), str)
+    ana, ben = session_environment(folder, "ana", FRAUD), session_environment(folder, "ben", CREDIT)
+    assert "STATSFORGE_SESSION_CERTIFICATE" not in ana  # notebooks get the files, not the text
+
+    def files(environment):
+        return environment["JUPYTERHUB_SSL_CERTFILE"], environment["JUPYTERHUB_SSL_KEYFILE"]
+
+    hub = folder / ".dev/run/certificates-in-use/hub"
+    hubs_own = (str(hub / "tls.crt"), str(hub / "tls.key"))
+    host = ana["JUPYTERHUB_SERVICE_URL"].split("/user/")[0]
+    session, hub_health = f"{host}/user/ana/api", "https://127.0.0.1:18081/hub/health"
+    routes = "https://127.0.0.1:18001/api/routes"
+    gateways = [f"https://127.0.0.1:{port}/health" for port in (18082, 18083)]
+    for address in (session, hub_health, routes, *gateways):
+        assert ask(address.replace("https://", "http://")) is None, address
+    for address in (session, hub_health, routes):
+        assert ask(address) is None, address  # a caller without a certificate
+    assert ask(hub_health, files(ana)) == 200
+    assert ask(session, hubs_own) == 200
+    # One session can't open another, even where nothing else is in the way.
+    assert ask(session, files(ben)) is None
+    # The gateways' own certificates are signed by the authority that sessions trust.
+    assert [requests.get(one, timeout=10, verify=ana["STATSFORGE_CA"]).status_code for one in gateways] == [200, 200]
+
+
+def test_a_notebook_runs_through_the_encrypted_proxy(site):
+    """A kernel talks to the browser over a WebSocket, which takes a different path through the proxy."""
+    from tornado.httpclient import HTTPRequest
+    from tornado.websocket import websocket_connect
+
+    url, _ = site
+    browser, _ = sign_in(url, "ana")
+    base = start(browser, url, "ana", FRAUD, name="sockets")
+    headers = {"X-XSRFToken": xsrf(browser, base.removeprefix(url)), "Referer": base + "lab"}
+    kernel = browser.post(base + "api/kernels", json={"name": "python3"}, headers=headers, timeout=60).json()
+    about = {"msg_id": "1", "session": "check", "username": "", "msg_type": "execute_request", "version": "5.3"}
+    content = {"code": "print(6 * 7)", "silent": False, "store_history": False, "allow_stdin": False}
+    message = {"header": about, "parent_header": {}, "metadata": {}, "content": content, "channel": "shell"}
+    address = base + f"api/kernels/{kernel['id']}/channels"
+
+    async def run():
+        cookies = browser.prepare_request(requests.Request("GET", address)).headers["Cookie"]
+        headers = {"Cookie": cookies, "Origin": url}
+        socket = await websocket_connect(HTTPRequest(address.replace("http://", "ws://"), headers=headers))
+        await socket.write_message(json.dumps(message))
+        while True:
+            answer = json.loads(await asyncio.wait_for(socket.read_message(), 60))
+            if answer["msg_type"] == "stream":
+                return answer["content"]["text"]
+
+    assert asyncio.run(run()) == "42\n"
+    stop_all(url, "ana")
+
+
 def test_no_process_has_a_secret_in_its_environment(site):
     """The proxy's own token is the one exception, because the proxy can't read a file."""
     _, folder = site
@@ -649,7 +725,9 @@ def test_removing_a_role_stops_the_session(site):
     given = session_environment(folder, "cam", CREDIT)
     gateway = f"{given['STATSFORGE_DATA_URL']}/v1/libraries/warehouse/tables"
     headers = {"Authorization": f"token {given['JUPYTERHUB_API_TOKEN']}"}
-    assert requests.get(gateway, headers=headers, timeout=30).json() == {"tables": ["accounts"]}
+    assert requests.get(gateway, headers=headers, timeout=30, verify=given["STATSFORGE_CA"]).json() == {
+        "tables": ["accounts"]
+    }
 
     file = folder / ".dev" / "users.json"
     users = json.loads(file.read_text())
@@ -658,8 +736,8 @@ def test_removing_a_role_stops_the_session(site):
 
     # The session is idle and nobody visits the hub. Using data is enough to trigger the recheck.
     time.sleep(12)
-    requests.get(gateway, headers=headers, timeout=30)
-    assert requests.get(gateway, headers=headers, timeout=30).status_code in (401, 403)
+    requests.get(gateway, headers=headers, timeout=30, verify=given["STATSFORGE_CA"])
+    assert requests.get(gateway, headers=headers, timeout=30, verify=given["STATSFORGE_CA"]).status_code in (401, 403)
 
     for _ in range(40):
         time.sleep(1.1)
