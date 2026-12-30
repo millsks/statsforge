@@ -60,7 +60,7 @@ Copies are in the hidden folder `.sas-copies` in the team folder, and count towa
 | Text in UTF-8, Windows, ISO, Mac and most Asian encodings | Yes |
 | Text in Mac Hebrew, Mac Thai, `pc942` or `pc1381` | Only plain English letters |
 | Format catalogs (`formats.sas7bcat`) that list single values | Yes |
-| Format catalogs with ranges, such as `600 - 720` | Not yet. Stored values are shown, with a warning. |
+| Format catalogs with ranges, such as `600 - 720` | Not directly. [Bring them in from PROC FORMAT](formats.md#bring-formats-from-sas). |
 | Encrypted datasets | No. Save a copy without encryption. |
 | Views, `PROC CPORT` files and version 6 datasets | No. The message says how to convert them. |
 
@@ -81,6 +81,8 @@ If a column's numbers can't be dates, they stay as numbers and you see a warning
 ## Labels
 
 If the folder has a `formats.sas7bcat` file, coded values are replaced with their labels, such as `1` with `Male`. This happens only when every value in the column has a label. Otherwise the column keeps its stored values, so labels and numbers are never mixed.
+
+[Formats that your team saved](formats.md#share-formats-with-your-team) fill in for columns that the catalog doesn't cover.
 
 ## Missing values
 

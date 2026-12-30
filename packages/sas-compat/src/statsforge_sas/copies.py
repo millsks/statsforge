@@ -114,7 +114,7 @@ class Copy:
     def labels(self) -> dict:
         return self.about["labels"]
 
-    def read(self, columns=None, rows=0, catalog=None):
+    def read(self, columns=None, rows=0, catalog=None, words=None):
         """The same as reading the original."""
         names = find_names(self.about["labels"], columns, self.source.name) if columns is not None else None
         coded = [name for name in self.about["coded"] if names is None or name in names]
@@ -133,7 +133,7 @@ class Copy:
             frame = frame[names]
         codes = {name: found for name, found in codes.items() if (found != "").any()}
         result = SasFile(frame, self.about["labels"], self.about["formats"], codes)
-        return finish(self.source, result, catalog, self.about["file_encoding"])
+        return finish(self.source, result, catalog, self.about["file_encoding"], words)
 
     def _schema(self, file, names):
         schema = file.schema_arrow

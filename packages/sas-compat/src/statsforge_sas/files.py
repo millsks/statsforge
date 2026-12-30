@@ -73,11 +73,11 @@ class SasFile:
     codes: dict = field(default_factory=dict)  # column -> special missing values, such as "A" for .A
 
 
-def read_sas_file(path, columns=None, rows=0, encoding=None, catalog=None, names_only=False) -> SasFile:
-    """Read a .sas7bdat or .xpt file. ``rows=0`` means all of them."""
+def read_sas_file(path, columns=None, rows=0, encoding=None, catalog=None, names_only=False, words=None) -> SasFile:
+    """Read a .sas7bdat or .xpt file. ``rows=0`` means all of them. ``words`` are the team's formats."""
     path = Path(path)
     result, file_encoding = read_stored(path, columns, rows, 0, encoding, names_only)
-    return result if names_only else finish(path, result, catalog, file_encoding)
+    return result if names_only else finish(path, result, catalog, file_encoding, words)
 
 
 def read_stored(path: Path, columns=None, rows=0, skip=0, encoding=None, names_only=False) -> tuple[SasFile, str]:
@@ -110,7 +110,7 @@ def read_stored(path: Path, columns=None, rows=0, skip=0, encoding=None, names_o
     return result, about.file_encoding
 
 
-def finish(path: Path, result: SasFile, catalog, file_encoding) -> SasFile:
+def finish(path: Path, result: SasFile, catalog, file_encoding, words=None) -> SasFile:
     """Turn stored values into dates and labels."""
     left = [name for name in result.frame.columns if not _convert_dates(result, name)]
     if left:
@@ -119,8 +119,18 @@ def finish(path: Path, result: SasFile, catalog, file_encoding) -> SasFile:
             f"kept as numbers: {', '.join(f'{name} ({result.formats[name]})' for name in left)}",
             stacklevel=4,
         )
-    if catalog:
-        _apply_catalog(path, result, Path(catalog), file_encoding)
+    partial = _apply_catalog(path, result, Path(catalog), file_encoding) if catalog else []
+    partial = [name for name in partial if not _apply_words(result, name, words)]
+    for name in result.frame.columns if words else ():
+        if name not in partial and not isinstance(result.frame[name].dtype, pd.CategoricalDtype):
+            _apply_words(result, name, words)
+    if partial:
+        warnings.warn(
+            f"These columns in {path.name} show stored values, because {Path(catalog).name} doesn't have a label for "
+            f"every value: {', '.join(f'{name} ({format_name(result.formats[name])}.)' for name in partial)}. Ranges "
+            "in a catalog can't be read. The guide to formats shows how to bring them in.",
+            stacklevel=4,
+        )
     return result
 
 
@@ -255,8 +265,19 @@ def _time(seconds: float) -> time:
     return time(whole // 3600, whole // 60 % 60, whole % 60, micro)
 
 
-def _apply_catalog(path: Path, result: SasFile, catalog: Path, encoding):
-    """Replace stored values with their labels, but only in columns where every value has one.
+def _apply_words(result: SasFile, name: str, words) -> bool:
+    """Use the team's format of the same name, if it has a label for every value."""
+    made = (words or {}).get(format_name(result.formats.get(name)).lower())
+    values = result.frame[name]
+    fits = made and (made.text or pd.api.types.is_numeric_dtype(values.dtype)) and values.notna().any()
+    if not fits or not made.covers(values):
+        return False
+    result.frame[name] = made(values, result.codes.get(name))
+    return True
+
+
+def _apply_catalog(path: Path, result: SasFile, catalog: Path, encoding) -> list[str]:
+    """Replace stored values with their labels, but only in columns where every value has one. Returns the others.
 
     The reader keeps only the first value of a range such as 600 - 720, so a partly labeled
     column would mix labels with numbers.
@@ -272,7 +293,7 @@ def _apply_catalog(path: Path, result: SasFile, catalog: Path, encoding):
             continue
     if formats is None:
         warnings.warn(f"{catalog.name} can't be read, so {path.name} shows stored values, not labels.", stacklevel=4)
-        return
+        return []
     partial = []
     for name, kind in wanted.items():
         labels = formats.get(kind)
@@ -285,10 +306,5 @@ def _apply_catalog(path: Path, result: SasFile, catalog: Path, encoding):
         if present <= set(labels):
             result.frame[name] = values.map({value: labels[value] for value in present}).astype("category")
         else:
-            partial.append(f"{name} ({kind}.)")
-    if partial:
-        warnings.warn(
-            f"These columns in {path.name} show stored values, because {catalog.name} doesn't have a label for "
-            f"every value: {', '.join(partial)}. Formats with ranges can't be read yet.",
-            stacklevel=4,
-        )
+            partial.append(name)
+    return partial
