@@ -17,6 +17,7 @@ BASICS = (
     "pandas",
     "pyarrow",
     "pyreadstat",
+    "python-docx",
     "python-pptx",
     "requests",
     "weasyprint",

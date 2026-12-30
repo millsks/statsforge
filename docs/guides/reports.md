@@ -1,6 +1,6 @@
 # Make reports
 
-Describe a report once, then save it as Excel, HTML, PDF or PowerPoint. Word is planned, in [issue 46](https://github.com/millsks/statsforge/issues/46).
+Describe a report once, then save it as Excel, HTML, PDF, PowerPoint or Word.
 
 ```python
 from statsforge_sas.report import Report
@@ -25,6 +25,7 @@ report.save("activity.xlsx")
 report.save("activity.html")
 report.save("activity.pdf")
 report.save("activity.pptx")
+report.save("activity.docx")
 ```
 
 [A complete example](../../examples/reports/customer_report.py) rebuilds one of the example SAS programs.
@@ -76,7 +77,7 @@ report.chart(
 - **`largest_first=True`** orders the groups by size.
 - **In Excel, a chart is one of Excel's own.** Its numbers are on the sheet **Chart data**. Change one, and the chart follows.
 - **In PowerPoint, a chart is one of PowerPoint's own.** Right-click it and choose **Edit Data** to see or change its numbers.
-- **In HTML and PDF, a chart is a picture.** Its numbers are in a table: below the chart in HTML, and at the end in PDF.
+- **In HTML, PDF and Word, a chart is a picture.** Its numbers are in a table: below the chart in HTML, and at the end in PDF and Word.
 
 Each chart gets a short description for people who can't see it, with the highest and lowest values. Write your own with `description="..."` if the point is something else.
 
@@ -113,9 +114,18 @@ Some things look different, or go in as text:
 - **Long tables repeat their headings** on each page, and say again which group they're in.
 - **Wide tables get smaller text, or their own page turned sideways.** One that still doesn't fit stops with a message.
 - **Up to 20,000 cells,** which is about 60 pages. Save more rows than that as Excel.
-- **US Letter paper.** Use `paper="A4"` in the [style](#use-your-teams-style) for A4.
+- **US Letter paper.** Use `paper="A4"` in the [style](#use-your-teams-style) for A4. This is for Word too.
 
 A PDF uses the style's font only if the computer that makes it has that font. A session often doesn't have fonts from Microsoft, such as Calibri, and uses a similar one.
+
+## What you get in Word
+
+- **Tables that people can change,** with headings that repeat on each page. The numbers in them are text.
+- **Real headings,** so the navigation pane and a table of contents work.
+- **Page numbers,** and wide tables on a page turned sideways, as in PDF. The limits on size are the same too.
+- **Groups of more than 25 rows say their name on every row,** because Word can't repeat it at the top of a page.
+
+Company templates work for PowerPoint only. Word uses the style's logo, color and font.
 
 ## What you get in PowerPoint
 
@@ -169,7 +179,7 @@ Text on the color is black or white, whichever is easier to read.
 
 ## Accessibility
 
-HTML reports have real headings for rows and columns, a title, and a description for the logo. Charts have a description and a table of their numbers. In PowerPoint, every slide has a title, and tables and charts have descriptions. An automatic check with axe found no problems in the HTML. PDF reports have tags for screen readers, and pass [veraPDF](https://verapdf.org)'s check of the PDF/UA-1 standard. Nobody has tried them with a screen reader yet.
+HTML reports have real headings for rows and columns, a title, and a description for the logo. Charts have a description and a table of their numbers. Word documents have real headings, every slide has a title, and tables and charts have descriptions. An automatic check with axe found no problems in the HTML. PDF reports have tags for screen readers, and pass [veraPDF](https://verapdf.org)'s check of the PDF/UA-1 standard. Nobody has tried them with a screen reader yet.
 
 ## Before you replace a SAS report
 

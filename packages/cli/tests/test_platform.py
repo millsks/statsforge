@@ -81,6 +81,7 @@ def test_the_platform_matches_what_this_repository_runs():
         "requests",
         "xlsxwriter",
         "matplotlib-base",
+        "python-docx",
         "python-pptx",
         "weasyprint",
     }  # statsforge-sas asks for these itself
