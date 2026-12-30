@@ -479,6 +479,22 @@ def test_launches_at_the_same_moment_fill_the_limit_exactly(site):
     stop_all(url, refused[0])
 
 
+def test_a_wrong_client_secret_is_refused(site):
+    """The hub reads its secret for each sign-in, so correcting the file is enough."""
+    url, folder = site
+    file = folder / ".dev" / "secrets" / "hub" / "oidc-client-secret"
+    before = file.read_text()
+    try:
+        file.write_text("wrong")
+        _, refused = sign_in(url, "ana")
+        assert refused.status_code == 503
+        assert "accept this copy of Statsforge" in refused.text
+        assert "Check client_id and token_auth_method" in (folder / "log.txt").read_text()
+    finally:
+        file.write_text(before)
+    assert sign_in(url, "ana")[1].ok
+
+
 def test_an_idle_session_stops_but_an_outage_stops_nothing(site):
     """Nothing here visits the hub or uses data while the sessions are being watched."""
     url, folder = site

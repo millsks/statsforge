@@ -16,7 +16,7 @@ What Statsforge runs, what each part listens on, and who connects to it. Use it 
 | 8082 | Data gateway | Sessions | Yes | Yes | `[data] port` and `url` |
 | 8083 | Package gateway | Sessions | Yes | Yes | `[package_gateway] port` and `url` |
 | 8888 | Session | The proxy and the hub | No, a random port | Yes, one pod per session | Fixed |
-| 8090 | Test IdP | Browsers and the hub | Yes | No | The three `[oidc]` addresses |
+| 8090 | Test IdP | Browsers and the hub | Yes | No | `[oidc] server_url` |
 | 5433 | Local PostgreSQL | The hub and the gateway | Yes | No | The three database addresses |
 
 All of them use TCP and HTTP, except PostgreSQL, which uses its own protocol. Notebooks also use WebSockets on the web, hub and session ports, so anything in front of the web port must allow them.

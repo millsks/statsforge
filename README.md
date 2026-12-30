@@ -70,6 +70,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Architecture](docs/architecture/README.md): how it works and why
 - [Decision log](docs/decisions/README.md): what is settled and what is open
 - [Development](docs/guides/development.md): local commands, problems and Windows
+- [Sign-in](docs/guides/sign-in.md): connect PingFederate or another IdP
 - [Entitlements](docs/guides/entitlements.md): match your IdP's names
 - [Object storage](docs/guides/object-storage.md): Parquet in StorageGRID or another S3-compatible system
 - [Limit rows and columns](docs/guides/data-rules.md): hide part of a table from some of a team

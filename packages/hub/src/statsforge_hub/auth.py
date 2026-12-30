@@ -1,19 +1,29 @@
 """OIDC sign-in where team membership comes only from IdP claims."""
 
 import asyncio
+import contextlib
+import json
 from contextvars import ContextVar
 from weakref import WeakValueDictionary
 
 from jupyterhub.utils import maybe_future
 from oauthenticator.generic import GenericOAuthenticator
+from oauthenticator.oauth2 import OAuthLoginHandler
 from tornado import web
 from tornado.httpclient import HTTPClientError
 from tornado.ioloop import PeriodicCallback
-from traitlets import Callable, Float, Instance, Set, Unicode
+from traitlets import Callable, Enum, Float, Instance, Set, Unicode
 
 from .claims import CLAIM_GROUP, EntitlementRules, as_list
 from .launch import has_write_role
 from .recheck import AccessRecheck, stop_long_sessions
+from .settings import TOKEN_AUTH_METHODS
+
+ADDRESSES = {
+    "authorize_url": "authorization_endpoint",
+    "token_url": "token_endpoint",
+    "userdata_url": "userinfo_endpoint",
+}
 
 # Set while a sign-in is being refreshed. It collects failures that say nothing about the person.
 _outages: ContextVar[list | None] = ContextVar("outages", default=None)
@@ -29,6 +39,22 @@ class SignInUnavailable(web.HTTPError):
         )
 
 
+class ClientRefused(SignInUnavailable):
+    """The sign-in service doesn't accept the hub itself, which says nothing about the person."""
+
+    def __init__(self):
+        super().__init__()
+        self.jupyterhub_message = "The sign-in service doesn't accept this copy of Statsforge. Tell an administrator."
+
+
+def _refuses_the_client(error: HTTPClientError) -> bool:
+    try:
+        reason = json.loads(error.response.body)["error"]
+    except AttributeError, KeyError, TypeError, ValueError:
+        return error.code == 401
+    return reason == "invalid_client"
+
+
 def _is_refusal(error: Exception) -> bool:
     """Whether the sign-in service answered and turned the request down."""
     if isinstance(error, HTTPClientError):
@@ -36,7 +62,24 @@ def _is_refusal(error: Exception) -> bool:
     return isinstance(error, web.HTTPError) and error.status_code == 403
 
 
+class LoginHandler(OAuthLoginHandler):
+    async def get(self):
+        await self.authenticator.find_addresses()
+        super().get()
+
+
 class StatsforgeAuthenticator(GenericOAuthenticator):
+    login_handler = LoginHandler
+
+    server_url = Unicode(
+        config=True, help="Where the sign-in service describes itself. Its other addresses come from there."
+    )
+    token_auth_method = Enum(
+        ["", *TOKEN_AUTH_METHODS],
+        "",
+        config=True,
+        help="How the hub sends its secret. If empty, the sign-in service's own description decides.",
+    )
     entitlements_claim = Unicode("entitlements", config=True, help="Claim that lists entitlements.")
     entitlements = Instance(EntitlementRules, args=(), config=True, help="How entitlements name team roles.")
     data_claims = Set(config=True, help="Entries in the entitlements claim that data rules mention.")
@@ -51,6 +94,8 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         super().__init__(**kwargs)
         self._stopping = set()
         self._refreshing = WeakValueDictionary()
+        self._finding, self._found = asyncio.Lock(), False
+        self.basic_auth = self.token_auth_method == "client_secret_basic"
 
     def get_handlers(self, app):
         # JupyterHub has no startup hook for an authenticator. This runs once, inside its event loop.
@@ -61,7 +106,50 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
             self._timer.start()
         self._clock = PeriodicCallback(lambda: stop_long_sessions(self, app.users, self.longest_session), 60_000)
         self._clock.start()
+        self._first_look = asyncio.ensure_future(self._look_early())
         return super().get_handlers(app)
+
+    async def _look_early(self):
+        """So that a wrong address is in the log at the start, before anyone needs it."""
+        with contextlib.suppress(SignInUnavailable):
+            await self.find_addresses()
+
+    async def find_addresses(self):
+        """Ask the sign-in service for its addresses, once. Until that works, nobody can sign in, but the hub runs.
+
+        Addresses from the settings file are kept.
+        """
+        async with self._finding:
+            if self._found or not self.server_url:
+                return
+            address = self.server_url
+            if "/.well-known/" not in address:
+                address = address.rstrip("/") + "/.well-known/openid-configuration"
+            try:
+                about = await self.httpfetch(address, "Finding the sign-in addresses")
+                found = {
+                    name: self._checked(about, field) for name, field in ADDRESSES.items() if not getattr(self, name)
+                }
+                methods = about.get("token_endpoint_auth_methods_supported") or []
+            except Exception as error:
+                self.log.error("The sign-in service's description at %s can't be used: %s", address, error)
+                raise SignInUnavailable from error
+            for name, value in found.items():
+                setattr(self, name, value)
+            if not self.token_auth_method:
+                # The request body is the safer guess, because an ID or secret with special characters works there.
+                self.basic_auth = "client_secret_post" not in methods and "client_secret_basic" in methods
+            self._found = True
+            how = "a header" if self.basic_auth else "the request body"
+            self.log.info("Found the sign-in service at %s. The hub sends its secret in %s.", address, how)
+
+    def _checked(self, about: dict, field: str) -> str:
+        value = about.get(field)
+        if not isinstance(value, str) or not value.startswith(("https://", "http://")):
+            raise ValueError(f"it has no {field}")
+        if self.server_url.startswith("https://") and not value.startswith("https://"):
+            raise ValueError(f"its {field} doesn't use https")
+        return value
 
     async def get_user_groups(self, auth_state):
         claims = auth_state.get(self.user_auth_state_key) or {}
@@ -79,6 +167,7 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         return bool(auth_model.get("groups"))
 
     async def authenticate(self, handler, data=None, **kwargs):
+        await self.find_addresses()
         self.client_secret = self.read_client_secret()
         return await super().authenticate(handler, data, **kwargs)
 
@@ -105,6 +194,7 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         await maybe_future(super().pre_spawn_start(user, spawner))
 
     async def _refresh(self, user, handler, **kwargs):
+        await self.find_addresses()
         self.client_secret = self.read_client_secret()
         # One at a time for each person, because many IdPs accept a refresh token only once.
         lock = self._refreshing.setdefault(user.name, asyncio.Lock())
@@ -131,7 +221,19 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         return refreshed
 
     async def get_token_info(self, handler, params):
-        return await self._noting_outages(super().get_token_info(handler, params))
+        async def ask():
+            try:
+                return await super(StatsforgeAuthenticator, self).get_token_info(handler, params)
+            except HTTPClientError as error:
+                if not _refuses_the_client(error):
+                    raise
+                self.log.error(
+                    "The sign-in service refused the hub's client ID or secret. Check client_id and token_auth_method "
+                    "under [oidc] in the settings file, and the secret called oidc-client-secret."
+                )
+                raise ClientRefused from error
+
+        return await self._noting_outages(ask())
 
     async def token_to_user(self, token_info):
         return await self._noting_outages(super().token_to_user(token_info))

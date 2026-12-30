@@ -13,6 +13,8 @@ c = get_config()  # noqa: F821
 
 settings = load_settings(os.environ["STATSFORGE_SETTINGS"])
 hub, oidc = settings.hub, settings.oidc
+if not oidc.get("client_id") or not (oidc.get("server_url") or oidc.get("token_url")):
+    raise SystemExit("Set client_id and server_url under [oidc] in the settings file.")
 
 try:
     secrets = SecretFiles.from_environment()
@@ -46,9 +48,11 @@ c.JupyterHub.cleanup_servers = hub.get("stop_sessions_on_exit", False)
 c.JupyterHub.authenticator_class = StatsforgeAuthenticator
 c.StatsforgeAuthenticator.client_id = oidc["client_id"]
 c.StatsforgeAuthenticator.oauth_callback_url = hub["public_url"].rstrip("/") + "/hub/oauth_callback"
-c.StatsforgeAuthenticator.authorize_url = oidc["authorize_url"]
-c.StatsforgeAuthenticator.token_url = oidc["token_url"]
-c.StatsforgeAuthenticator.userdata_url = oidc["userinfo_url"]
+c.StatsforgeAuthenticator.server_url = oidc.get("server_url", "")
+c.StatsforgeAuthenticator.authorize_url = oidc.get("authorize_url", "")
+c.StatsforgeAuthenticator.token_url = oidc.get("token_url", "")
+c.StatsforgeAuthenticator.userdata_url = oidc.get("userinfo_url", "")
+c.StatsforgeAuthenticator.token_auth_method = oidc.get("token_auth_method", "")
 c.StatsforgeAuthenticator.username_claim = oidc.get("username_claim", "sub")
 c.StatsforgeAuthenticator.scope = oidc.get("scopes", ["openid", "profile"])
 c.StatsforgeAuthenticator.entitlements_claim = oidc.get("entitlements_claim", "entitlements")

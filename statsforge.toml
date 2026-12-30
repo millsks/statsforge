@@ -16,9 +16,7 @@ expired_sign_in_hours = 24  # how long sessions keep running once the IdP refuse
 [oidc]
 title = "development sign-in"
 client_id = "statsforge-dev"
-authorize_url = "http://127.0.0.1:8090/authorize"
-token_url = "http://127.0.0.1:8090/token"
-userinfo_url = "http://127.0.0.1:8090/userinfo"
+server_url = "http://127.0.0.1:8090"
 username_claim = "sub"
 entitlements_claim = "entitlements"
 entitlements_pattern = "statsforge:{organization}:{team}:{role}"

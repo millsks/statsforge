@@ -59,7 +59,24 @@ def make_app(callback_url: str, users_file: Path) -> web.Application:
         def check_xsrf_cookie(self):
             pass
 
+        def _knows_the_client(self) -> bool:
+            """A real sign-in service checks this, so a mistake with the secret shows up here first."""
+            client, secret = self.get_argument("client_id", ""), self.get_argument("client_secret", "", strip=False)
+            kind, _, value = self.request.headers.get("Authorization", "").partition(" ")
+            if kind == "Basic":
+                try:
+                    client, _, secret = base64.b64decode(value).decode().partition(":")
+                except ValueError:
+                    return False
+            return client == CLIENT_ID and secrets.compare_digest(secret.encode(), CLIENT_SECRET.encode())
+
         def post(self):
+            if not self._knows_the_client():
+                self.set_status(401)
+                self.finish({"error": "invalid_client"})
+                return
+            if self.get_argument("redirect_uri", None) != callback_url:
+                raise web.HTTPError(400, "Unknown redirect address")
             user, challenge = codes.pop(self.get_argument("code"), (None, None))
             verifier = self.get_argument("code_verifier", "")
             digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -76,7 +93,21 @@ def make_app(callback_url: str, users_file: Path) -> web.Application:
                 raise web.HTTPError(401)
             self.finish({"sub": user, "entitlements": load_users().get(user, [])})
 
-    return web.Application([("/authorize", Authorize), ("/token", Token), ("/userinfo", UserInfo)])
+    class Description(web.RequestHandler):
+        def get(self):
+            here = f"{self.request.protocol}://{self.request.host}"
+            self.finish(
+                {
+                    "issuer": here,
+                    "authorization_endpoint": f"{here}/authorize",
+                    "token_endpoint": f"{here}/token",
+                    "userinfo_endpoint": f"{here}/userinfo",
+                    "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
+                }
+            )
+
+    description = ("/.well-known/openid-configuration", Description)
+    return web.Application([description, ("/authorize", Authorize), ("/token", Token), ("/userinfo", UserInfo)])
 
 
 def serve(url: str, callback_url: str, users_file: Path):

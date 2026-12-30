@@ -33,6 +33,7 @@ class IdP:
         self.started.append(self)
         self.teams, self.role = {"ana": [FRAUD]}, "member"
         self.userinfo_status = self.token_status = 200
+        self.secret, self.refusal = "secret", (401, {"error": "invalid_client"})
         self.valid, self.refresh, self.calls = "access-0", "refresh-0", 0
         idp = self
 
@@ -52,6 +53,9 @@ class IdP:
                 await asyncio.sleep(0.01)
                 if idp.token_status != 200:
                     raise web.HTTPError(idp.token_status)
+                if self.get_argument("client_secret", None) != idp.secret:
+                    self.set_status(idp.refusal[0])
+                    return self.finish(idp.refusal[1])
                 if self.get_argument("refresh_token") != idp.refresh:
                     raise web.HTTPError(400)
                 number = int(idp.refresh.split("-")[1]) + 1
@@ -281,3 +285,28 @@ def test_only_claims_in_data_rules_are_passed_on():
     assert groups(member) == teams | {f"claim:{member}"}
     # Without a team, a claim for a data rule doesn't let anyone in.
     assert groups([extra]) == groups(extra) == groups(None) == groups({}) == set()
+
+
+@pytest.mark.parametrize("refusal", [(401, {"error": "invalid_client"}), (400, {"error": "invalid_client"}), (401, "")])
+def test_a_wrong_client_secret_is_not_held_against_anyone(refusal, caplog):
+    async def run():
+        site = Site()
+        site.idp.valid, site.idp.secret, site.idp.refusal = "expired", "changed", refusal
+        for _ in range(3):
+            assert await site.later(24 * HOUR) == []
+        with pytest.raises(SignInUnavailable):
+            await site.authenticator.refresh_user(site.user)
+        site.authenticator.read_client_secret = lambda: "changed"
+        assert await site.later() == []
+        assert site.user.groups == [FRAUD, f"{FRAUD}:member"]
+
+    asyncio.run(run())
+    assert "oidc-client-secret" in caplog.text
+
+
+@scenario
+async def test_a_refused_refresh_token_is_still_a_refusal(site):
+    # Some sign-in services answer 401 here too, but they say that it's about the person's token.
+    site.idp.valid, site.idp.secret, site.idp.refusal = "expired", "changed", (401, {"error": "invalid_grant"})
+    assert await site.later() == []
+    assert await site.later(24 * HOUR) == [FRAUD]
