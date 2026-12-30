@@ -15,6 +15,7 @@ dependencies = [
     "pyarrow",
     "pyreadstat",
     "requests",
+    "xlsxwriter",
 ]
 
 [project.urls]
