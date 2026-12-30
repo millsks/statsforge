@@ -30,7 +30,9 @@ class _Handler(APIHandler):
         """The person or account behind the request, the name of their session, and its team."""
         user = self.current_user
         scopes = [scope.removeprefix(SCOPE) for scope in self.expanded_scopes if scope.startswith(SCOPE)]
-        if user is None or getattr(user, "kind", "user") != "user" or len(scopes) != 1:
+        if user is None:  # including someone whose saved sign-in the identity provider no longer accepts
+            raise web.HTTPError(403, "Your sign-in has ended. Sign in to Statsforge again in the browser, then retry.")
+        if getattr(user, "kind", "user") != "user" or len(scopes) != 1:
             raise web.HTTPError(403, "Only a Statsforge session can use jobs.")
         owner, _, name = scopes[0].partition("/")
         spawner = user.spawners[name] if owner == user.name and name in user.orm_spawners else None

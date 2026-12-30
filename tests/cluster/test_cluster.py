@@ -568,10 +568,10 @@ def test_sessions_outlive_the_hub(sessions, tunnel, url):
     tunnel[0] = contextlib.ExitStack()
     tunnel[0].enter_context(cluster.forwarded())
 
+    # The made-up sign-in restarted too and forgot everyone, so Ana signs in again.
+    browser, _ = steps.sign_in(url, "ana")
     # The job didn't notice, or waited to tell the new hub.
     assert "[succeeded]" in ended(sessions["ana"], run)
-
-    browser, _ = steps.sign_in(url, "ana")
     base = f"{url}/user/ana/"
     for _ in range(30):
         browser.get(base + "lab", timeout=30)

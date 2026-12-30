@@ -142,6 +142,7 @@ def test_connections(place, hub_database_url, sign_in_service, capsys):
 )
 def test_the_account_that_a_teams_jobs_use(place, monkeypatch, capsys, grants, secret, message):
     """The check signs in as the scheduler would."""
+    pytest.importorskip("psycopg2", reason="the hub doesn't run on Windows")
     port, loop, ready = [], asyncio.new_event_loop(), threading.Event()
     (place / "users.json").write_text(json.dumps({"client:fraud-jobs": grants}))
 
