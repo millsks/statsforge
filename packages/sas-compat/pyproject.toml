@@ -10,6 +10,7 @@ requires-python = ">=3.14"
 license = "Apache-2.0"
 authors = [{ name = "Kevin Mills" }]
 dependencies = [
+    "matplotlib",
     "numpy",
     "pandas",
     "pyarrow",

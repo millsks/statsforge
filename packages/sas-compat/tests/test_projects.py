@@ -131,4 +131,5 @@ def test_projects_get_everything_that_this_package_needs_from_conda():
     from pathlib import Path
 
     about = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
-    assert set(about["project"]["dependencies"]) - {"numpy"} <= set(projects.BASICS)  # pandas brings NumPy
+    supplied = {projects.OTHER_NAMES.get(name, name) for name in projects.BASICS}
+    assert set(about["project"]["dependencies"]) - {"numpy"} <= supplied  # pandas brings NumPy

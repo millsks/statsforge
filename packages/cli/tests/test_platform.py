@@ -74,7 +74,14 @@ def test_the_platform_matches_what_this_repository_runs():
     for pack in ("data-science", "data-engineering", "visualization", "py314", "postgres17"):
         assert ours["feature"][pack] == theirs["feature"][pack]
     session = theirs["feature"]["session"]["dependencies"]
-    supplied = {"pandas", "pyarrow", "pyreadstat", "requests", "xlsxwriter"}  # statsforge-sas asks for these itself
+    supplied = {
+        "pandas",
+        "pyarrow",
+        "pyreadstat",
+        "requests",
+        "xlsxwriter",
+        "matplotlib-base",
+    }  # statsforge-sas asks for these itself
     assert {name: version for name, version in session.items() if name != "statsforge-sas"} == {
         name: version for name, version in ours["feature"]["session"]["dependencies"].items() if name not in supplied
     }

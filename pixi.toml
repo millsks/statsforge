@@ -59,6 +59,7 @@ pyarrow = "*"
 pyreadstat = "*"
 requests = "*"
 xlsxwriter = "3.*"
+matplotlib-base = "3.*"
 # For people's own projects. Keep Pixi on the version this workspace requires.
 pixi = "0.87.*"
 pixi-kernel = "*"

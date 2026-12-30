@@ -52,6 +52,7 @@ BAND = fm.value_format(
 
 def make_report(table: pd.DataFrame) -> Report:
     table["flagged"] = ds.holds(table["amount"], ">", 850).astype(int)
+    table["posted_month"] = ds.intnx("month", pd.to_datetime(table["posted"]), 0)
     table["band"] = BAND(table["score"], table["score_missing"])
 
     report = Report("Customer activity, 2026", "Made-up data", ["Amounts include deposits and payments."])
@@ -79,6 +80,16 @@ def make_report(table: pd.DataFrame) -> Report:
         title="By credit score",
         formats={"region": REGION, "amount": "dollar14."},
         labels={"band": "Credit score", ("amount", "sum"): "Total"},
+    )
+    report.chart(
+        table,
+        "line",
+        x="posted_month",
+        y="amount",
+        by="region",
+        title="By month",
+        formats={"region": REGION, "amount": "dollar14."},
+        labels={"posted_month": "Month", "amount": "Amount"},
     )
     return report
 

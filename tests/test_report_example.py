@@ -20,7 +20,7 @@ def test_the_example_report(tmp_path):
     data = example["make_data"]()
     report = example["make_report"](data)
     book = openpyxl.load_workbook(report.save(tmp_path / "report.xlsx"))
-    assert book.sheetnames == ["By region", "By credit score"]
+    assert book.sheetnames == ["By region", "By credit score", "By month", "Chart data"]
     last = [[cell.value for cell in row] for row in book["By region"].iter_rows() if row[0].value == "Total"][0]
     assert last[2:] == pytest.approx([data["amount"].sum(), data["amount"].mean(), (data["amount"] > 850).sum()])
     bands = [cell.value for cell in book["By credit score"]["A"]]
@@ -38,7 +38,7 @@ def test_the_guides_code_runs(tmp_path, monkeypatch):
     monkeypatch.setenv("STATSFORGE_TEAM_FOLDER", str(tmp_path / "team"))
     names = {"table": data}
     code = re.findall(r"```python\n(.*?)```", (ROOT / "docs/guides/reports.md").read_text(encoding="utf-8"), re.S)
-    assert len(code) == 4
+    assert len(code) == 5
     for block in code:
         exec(block, names)  # noqa: S102
     assert {"activity.xlsx", "activity.html"} <= {file.name for file in tmp_path.iterdir()}
