@@ -153,8 +153,15 @@ def test_the_application_comes_back_by_itself():
     (pod,) = get("pods", "-l", "statsforge.dev/component=app", "--field-selector=status.phase=Running")["items"]
     before = {one["metadata"]["uid"] for one in get("pods", "-l", "statsforge.dev/component=session")["items"]}
     started = time.monotonic()
-    cluster.kubectl("delete", "pod", pod["metadata"]["name"], "--grace-period=0", "--force")
-    cluster.kubectl("rollout", "status", "deployment/statsforge", "--timeout=300s")
+    gone = pod["metadata"]["name"]
+    cluster.kubectl("delete", "pod", gone, "--grace-period=0", "--force")
+    # `rollout status` can answer before Kubernetes has noticed, and then says that all is well.
+    for _ in range(300):
+        found = get("pods", "-l", "statsforge.dev/component=app")["items"]
+        states = [one["status"].get("containerStatuses", []) for one in found if one["metadata"]["name"] != gone]
+        if any(state and all(container["ready"] for container in state) for state in states):
+            break
+        time.sleep(1)
     print(f"Back in {time.monotonic() - started:.0f} seconds")
     assert before == {one["metadata"]["uid"] for one in get("pods", "-l", "statsforge.dev/component=session")["items"]}
     with cluster.forwarded():
