@@ -1,6 +1,6 @@
 # Make reports
 
-Describe a report once, then save it as Excel or HTML. PDF, Word and PowerPoint are planned, in [issue 46](https://github.com/millsks/statsforge/issues/46).
+Describe a report once, then save it as Excel or HTML. PDF, Word, PowerPoint and charts are planned, in [issue 46](https://github.com/millsks/statsforge/issues/46).
 
 ```python
 from statsforge_sas.report import Report
