@@ -90,6 +90,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Convert SAS programs](docs/guides/convert-sas-programs.md): common SAS code beside Python that does the same, and the differences that change results
 - [Convert DATA steps](docs/guides/data-step.md): merges, retained values, lags and dates that follow SAS's rules
 - [Use SAS formats](docs/guides/formats.md): how numbers and dates look, words in place of codes, and formats from PROC FORMAT
+- [Use SAS-style procedures](docs/guides/procedures.md): means, frequencies, distributions and regressions, with SAS's rules and layout
 - [Make reports](docs/guides/reports.md): grouped tables with totals, saved as Excel, HTML, PDF, PowerPoint or Word
 - [Look at data](docs/guides/data-viewer.md): browse libraries and filter tables in JupyterLab, without code
 - [Read SAS files](docs/guides/read-sas-files.md): what can be read, and how dates, labels and encodings work

@@ -1,5 +1,6 @@
 """Reports as Excel workbooks, with real numbers and dates that people can keep working with."""
 
+import io
 import math
 import re
 from datetime import date, datetime, time, timedelta
@@ -9,7 +10,7 @@ import xlsxwriter
 from .database import DataError
 from .formats import ValueFormat, _parse
 from .report import Column, Table, _text
-from .report_chart import INK, Chart
+from .report_chart import INK, Chart, picture
 
 MOST_ROWS, MOST_COLUMNS, LONGEST = 1_048_576, 16_384, 32_767
 EXACT = 10**15  # Excel keeps 15 digits, so longer whole numbers such as account numbers go in as text
@@ -36,6 +37,9 @@ def number_format(name) -> str | None:
         return f"0{after}%"
     if kind == "Z" and not decimals:
         return "0" * (width or 1)
+    if kind == "PVALUE":
+        least = f"0.{'0' * ((decimals or 4) - 1)}1"
+        return f'[<{least}]"<{least[1:]}";0.{"0" * (decimals or 4)}'
     if kind == "BEST":
         return "General"
     known = {
@@ -108,7 +112,7 @@ def write(report, file):
     for name, part in report.parts:
         sheets.setdefault(name, []).append(part)
     try:
-        charts = any(isinstance(part, Chart) for _, part in report.parts)
+        charts = any(isinstance(part, Chart) and part.table() for _, part in report.parts)
         numbers = book.name("Chart data") if charts else ""
         for name, parts in sheets.items():
             _sheet(book, book.name(name or report.title), parts, numbers)
@@ -176,6 +180,8 @@ def _place_chart(book, sheet, chart: Chart, row: int, numbers: str) -> int:
         sheet.set_row(row, 18)
         _text_cell(sheet, row, 0, chart.title, book.look(bold=True, font_size=12))
         row += 1
+    if getattr(chart, "draw", None):
+        return _place_picture(book, sheet, chart, row)
     start = book.charts[-1][1] + _size(book.charts[-1][0]) if book.charts else 2
     book.charts.append((chart, start))
     high = min(900, 26 * len(chart.groups) * (1 if chart.stacked else len(chart.series)) + 110)
@@ -190,6 +196,32 @@ def _place_chart(book, sheet, chart: Chart, row: int, numbers: str) -> int:
     return row + 1
 
 
+def _code(kind, shown: str) -> str | None:
+    """Excel's code for one cell. It has none for a narrow BEST, so that shows as many decimals as SAS would."""
+    code = number_format(kind)
+    if code == "General" and (_parse(kind)[1] or 12) < 12 and re.fullmatch(r"-?\d*\.\d+", shown):
+        return "0." + "0" * len(shown.partition(".")[2])
+    return code
+
+
+def _place_picture(book, sheet, chart: Chart, row: int) -> int:
+    """A chart that Excel doesn't have. Its numbers still go on the sheet for them."""
+    if chart.table():
+        start = book.charts[-1][1] + _size(book.charts[-1][0]) if book.charts else 2
+        book.charts.append((chart, start))
+    wide, tall = chart.size
+    data = io.BytesIO(picture(chart, book.style, "png"))
+    width = min(720, 90 * wide)
+    scale = width / (wide * 96)
+    options = {"image_data": data, "description": chart.description, "x_scale": scale, "y_scale": scale}
+    sheet.insert_image(row, 0, "chart.png", options | {"object_position": 2})
+    row += int(width * tall / wide) // 20 + 2
+    if chart.note:
+        _text_cell(sheet, row, 0, chart.note, book.look(font_size=9, font_color="#48545b"))
+        row += 1
+    return row + 1
+
+
 def _size(chart: Chart) -> int:
     """How many rows the chart's numbers take on their sheet: a title, a heading, the rows and a gap."""
     return len(chart.table().kinds) + 3
@@ -198,7 +230,13 @@ def _size(chart: Chart) -> int:
 def _numbers_sheet(book, name: str):
     sheet, widths = book.book.add_worksheet(name), {}
     sheet.hide_gridlines(2)
-    _text_cell(sheet, 0, 0, "The charts are drawn from these numbers. Change one, and its chart changes.", book.look())
+    _text_cell(
+        sheet,
+        0,
+        0,
+        "The charts are drawn from these numbers. Change one, and its chart changes, unless the chart is a picture.",
+        book.look(),
+    )
     for number, (chart, start) in enumerate(book.charts, start=1):
         _text_cell(sheet, start, 0, chart.title or f"Chart {number}", book.look(bold=True, font_size=12))
         _table(book, sheet, chart.table(), start + 1, widths)
@@ -295,7 +333,9 @@ def _table(book, sheet, table: Table, row: int, widths: dict) -> int:
                 widths[place] = max(widths.get(place, 6), longest, min(len(text), 18))
     row += table.depth
     for place, column in enumerate(table.columns):
-        code, shown = number_format(column.format), column.shown
+        shown = column.shown
+        kinds = column.row_formats or [column.format] * len(column.values)
+        codes = [_code(kind, text) for kind, text in zip(kinds, shown, strict=True)]
         before = None
         for line, (value, kind) in enumerate(zip(column.values, table.kinds, strict=True)):
             options = {"align": "right"} if numbers[place] else {"align": "left", "indent": 1}
@@ -308,7 +348,7 @@ def _table(book, sheet, table: Table, row: int, widths: dict) -> int:
             elif place < table.groups and before == [other.values[line] for other in table.columns[: place + 1]]:
                 options["font_color"] = "#6b757b"  # repeated, so that people can sort and filter
             before = [other.values[line] for other in table.columns[: place + 1]] if kind == "data" else None
-            _cell(book, sheet, row + line, place, value, shown[line], code, options)
+            _cell(book, sheet, row + line, place, value, shown[line], codes[line], options)
         # Long text doesn't make a column wider than the screen, and very long tables aren't all measured.
         longest = max((len(text) for text in (*shown[:2000], *shown[-5:])), default=0)
         widths[place] = max(widths.get(place, 6), min(longest, 60))

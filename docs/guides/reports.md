@@ -49,6 +49,8 @@ report.save("activity.docx")
 - **Formats decide the groups, as in SAS.** With `formats={"opened": "yyq6."}`, dates are grouped by quarter. [Value formats](formats.md#put-words-in-place-of-values) work too, and groups keep the order of the values.
 - **Missing groups are shown.** SAS leaves those rows out unless you ask for them, which is easy to overlook. Use `missing=None` for the same totals as SAS.
 
+For statistics, tests and models, add a [SAS-style procedure](procedures.md) with `report.add(result)`.
+
 ## Add a chart
 
 ```python
@@ -71,11 +73,14 @@ report.chart(
 | `line` | Change over time. Dates are spaced by the calendar. |
 | `pie` | Shares of a whole, with up to eight parts |
 | `scatter` | How two numbers relate. It shows every row. |
+| `histogram` | How the values of one column are spread. Give only `x`. |
+| `box` | Comparing the spread of `y` between groups in `x` |
 
 - **Charts add up the data themselves.** Use `statistic="mean"` or any other from `summary`, or leave out `y` to count rows.
 - **`by` splits a chart into colors,** and `stacked=True` puts them on top of each other. A chart can have up to eight.
 - **`largest_first=True`** orders the groups by size.
 - **In Excel, a chart is one of Excel's own.** Its numbers are on the sheet **Chart data**. Change one, and the chart follows.
+- **A histogram or box plot is a picture in every format,** because Excel and PowerPoint can't draw them everywhere.
 - **In PowerPoint, a chart is one of PowerPoint's own.** Right-click it and choose **Edit Data** to see or change its numbers.
 - **In HTML, PDF and Word, a chart is a picture.** Its numbers are in a table: below the chart in HTML, and at the end in PDF and Word.
 

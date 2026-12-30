@@ -158,6 +158,7 @@ class Column:
     values: list
     format: str | ValueFormat | None = None
     names_row: bool = False  # its cells are headings for their rows
+    row_formats: list | None = None  # one for each row, where a column holds different kinds of numbers
 
     @property
     def shown(self) -> list[str]:
@@ -167,6 +168,12 @@ class Column:
     def _formatted(self):
         if not self.values:
             return []
+        if self.row_formats:
+            return [
+                Column([], [value], kind).shown[0] for value, kind in zip(self.values, self.row_formats, strict=True)
+            ]
+        if all(value is None for value in self.values):
+            return self.values
         plain = pd.Series(self.values, dtype=object).infer_objects()
         if self.format:
             return put(plain, self.format).tolist()
@@ -269,9 +276,10 @@ class Report:
     ):
         """Add a chart. In Excel it's one of Excel's own, so people can change it.
 
-        kind: column, bar, line, pie or scatter. A bar chart lies on its side, which suits long names.
+        kind: column, bar, line, pie, scatter, histogram or box. A bar chart lies on its side, which suits long names.
         x, y: the column to group by, and the one to work out. Without ``y``, it counts rows. A scatter chart shows
-            every row, and both have to hold numbers.
+            every row, and both have to hold numbers. A histogram needs only ``x``. A box plot shows ``y`` for each
+            group in ``x``. Those two are pictures, in Excel too.
         by: a column that splits the chart into several colors.
         statistic: what to work out for ``y``, as in ``summary``.
         largest_first: order the groups by size, and not by their own values.
@@ -284,6 +292,14 @@ class Report:
         options |= {"title": title, "description": description, "missing": missing}
         chart = make_chart(data, kind, x, y, formats=_lower(formats), labels=_lower(labels), **options)
         self.parts.append((sheet or title or self._sheet, chart))
+        return self
+
+    def add(self, result, sheet: str = ""):
+        """Add everything from a procedure, such as ``procedures.means``. Its tables and charts go on one sheet."""
+        first, *rest = result.parts
+        if isinstance(first, Table) and not first.title:
+            first = replace(first, title=result.title)
+        self.parts += [(sheet or result.title, part) for part in (first, *rest)]
         return self
 
     def text(self, text: str, sheet: str = ""):

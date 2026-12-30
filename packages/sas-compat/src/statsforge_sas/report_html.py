@@ -94,6 +94,8 @@ def figure(chart: Chart, style, level: int) -> list[str]:
 def numbers(chart: Chart) -> tuple[Table, str] | None:
     """The numbers in a chart as a table, and a name for it. None if there are too many to read."""
     table = chart.table()
+    if table is None:
+        return None
     if chart.kind == "scatter" and len(table.kinds) > MOST_LISTED:
         return None
     return replace(table, title=""), f"Numbers in the chart{f': {chart.title}' if chart.title else ''}"

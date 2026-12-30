@@ -80,6 +80,7 @@ def test_the_platform_matches_what_this_repository_runs():
         "pyarrow",
         "pyreadstat",
         "requests",
+        "scipy",
         "xlsxwriter",
         "matplotlib-base",
         "python-docx",

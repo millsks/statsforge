@@ -13,6 +13,7 @@ from .formats import ValueFormat, _parse, put
 from .report import STATISTICS, Column, Table, _Group, _numbers, _plain, summarize
 
 KINDS = ("column", "bar", "line", "pie", "scatter")
+DRAWN = ("histogram", "box")  # pictures in every format
 # Neighbors in this order look different to people with any common kind of color blindness. For scatter charts, where
 # any two can meet, that holds for the first three.
 COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
@@ -77,8 +78,12 @@ class Chart:
 def make_chart(
     data, kind, x, y, *, by, statistic, stacked, largest_first, title, description, formats, labels, missing
 ):
+    if kind in DRAWN:
+        return _drawn(
+            data, kind, x, y, by, statistic, stacked, largest_first, title, description, formats, labels, missing
+        )
     if kind not in KINDS:
-        raise ValueError(f"The kind of chart is {', '.join(KINDS[:-1])} or {KINDS[-1]}.")
+        raise ValueError(f"The kind of chart is {', '.join([*KINDS, *DRAWN[:-1]])} or {DRAWN[-1]}.")
     if stacked and kind not in ("column", "bar"):
         raise ValueError("Only column and bar charts can be stacked.")
     x = find_columns(data, x)[0]
@@ -107,6 +112,23 @@ def make_chart(
     _check(chart)
     chart.description = description or _describe(chart, named(by) if by else "")
     return chart
+
+
+def _drawn(data, kind, x, y, by, statistic, stacked, largest_first, title, description, formats, labels, missing):
+    from .report_plots import box, histogram
+
+    if by or stacked or largest_first or statistic != "sum":
+        raise ValueError(
+            f"A {kind} chart shows every value, so it doesn't take by, statistic, stacked or largest_first."
+        )
+    options = {"title": title, "description": description, "formats": formats, "labels": labels}
+    if kind == "histogram":
+        if y:
+            raise ValueError("A histogram needs only a column for x.")
+        return histogram(data, x, normal=False, **options)
+    if not y:
+        raise ValueError("A box plot needs a column of groups for x, and one of numbers for y.")
+    return box(data, y, x, missing=missing, **options)
 
 
 def _groups(data, kind, x, y, by, statistic, formats, labels, missing, named) -> Chart:
@@ -228,7 +250,7 @@ def picture(chart: Chart, style, kind: str = "svg") -> bytes:
 
     logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)  # the team's font may not be installed here
     tall = max(2.2, 0.32 * len(chart.groups) * (1 if chart.stacked else max(1, len(chart.series) * 0.6)) + 1)
-    size = (8, min(16, tall)) if chart.kind == "bar" else (8, 4.2)
+    size = getattr(chart, "size", None) or ((8, min(16, tall)) if chart.kind == "bar" else (8, 4.2))
     settings = {
         "font.family": [style.font, "Arial", "Liberation Sans", "DejaVu Sans"],
         "font.size": 10,
@@ -246,13 +268,20 @@ def picture(chart: Chart, style, kind: str = "svg") -> bytes:
     with matplotlib.rc_context(settings):
         figure = Figure(figsize=size, layout="constrained")
         (FigureCanvasSVG if kind == "svg" else FigureCanvasAgg)(figure)
+        if draw := getattr(chart, "draw", None):
+            draw(figure, style.color)
+            return _saved(figure, kind)
         axes = figure.add_subplot()
         {"pie": _pie, "scatter": _points, "line": _lines}.get(chart.kind, _bars)(chart, axes, chart.colors(style))
         if chart.kind != "pie":
             _finish(chart, figure, axes)
-        file = io.BytesIO()
-        options = {"metadata": {"Date": None}} if kind == "svg" else {"dpi": 200}
-        figure.savefig(file, format=kind, **options)
+        return _saved(figure, kind)
+
+
+def _saved(figure, kind: str) -> bytes:
+    file = io.BytesIO()
+    options = {"metadata": {"Date": None}} if kind == "svg" else {"dpi": 200}
+    figure.savefig(file, format=kind, **options)
     return file.getvalue()
 
 
