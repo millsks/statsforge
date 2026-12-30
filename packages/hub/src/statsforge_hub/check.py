@@ -63,6 +63,8 @@ def _deployable(settings: Settings):
 
 
 def _hub(settings: Settings, secrets: SecretFiles, connect: bool):
+    from .job_access import JOB_SECRETS, job_secret  # its packages are only installed where the hub runs
+
     def cookie():
         try:
             bytes.fromhex(secrets.get("cookie-secret"))
@@ -84,10 +86,16 @@ def _hub(settings: Settings, secrets: SecretFiles, connect: bool):
         yield "the certificate authorities", lambda: _authorities(folder)
     yield "the secret cookie-secret", cookie
     yield "the secret crypt-keys", keys
+    ours = SecretFiles(os.environ.get(JOB_SECRETS, "/etc/statsforge-jobs"))
+    teams = [team for org in settings.organizations.values() for team in org.teams.values() if team.jobs]
+    for team in teams:
+        yield f"the secret for the jobs of {team.key}", lambda team=team: ours.get(job_secret(team))
     if connect:
         yield "the hub's database", lambda: _hub_database(settings, secrets)
         if address := settings.oidc.get("server_url"):
             yield "the sign-in service", lambda: _sign_in(address)
+        for team in teams:
+            yield f"the job account of {team.key}", lambda team=team: _job_account(settings, team, ours)
 
 
 def _authorities(folder: str):
@@ -130,6 +138,28 @@ def _sign_in(address: str):
         raise Problem(f"Its description at {address} can't be read: {error}") from None
     if not isinstance(about, dict) or not about.get("token_endpoint"):
         raise Problem(f"{address} doesn't describe a sign-in service.")
+
+
+def _job_account(settings: Settings, team, secrets: SecretFiles):
+    """Sign in as the scheduler would, because only the identity provider knows what the account is entitled to."""
+    import asyncio
+
+    from .auth import SignInUnavailable, StatsforgeAuthenticator, sign_in_options
+    from .job_access import JobAccessRefused, job_secret
+
+    async def ask():
+        authenticator = StatsforgeAuthenticator(**sign_in_options(settings))
+        authenticator.read_job_secret = lambda team: secrets.get(job_secret(team))
+        return await authenticator.job_groups(team)
+
+    try:
+        groups = asyncio.run(ask())
+    except SignInUnavailable:
+        raise Problem("The sign-in service isn't answering, or its answer can't be used.") from None
+    except JobAccessRefused as error:
+        raise Problem(str(error)) from None
+    if not groups:
+        raise Problem("Its token has no entitlement for the team.")
 
 
 def _gateway(settings: Settings, secrets: SecretFiles, connect: bool):

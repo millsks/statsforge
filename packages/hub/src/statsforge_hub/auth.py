@@ -12,11 +12,13 @@ from oauthenticator.oauth2 import OAuthLoginHandler
 from tornado import web
 from tornado.httpclient import HTTPClientError
 from tornado.ioloop import PeriodicCallback
-from traitlets import Callable, Enum, Float, Instance, Set, Unicode
+from traitlets import Any, Callable, Enum, Float, Instance, List, Set, Unicode
 
 from .claims import CLAIM_GROUP, EntitlementRules, as_list
+from .job_access import JobAccessRefused, JobSignIn, account_team, groups_for, is_account, refused
 from .launch import has_write_role
 from .recheck import AccessRecheck, stop_long_sessions
+from .secretfiles import SecretError
 from .settings import TOKEN_AUTH_METHODS
 
 ADDRESSES = {
@@ -62,6 +64,25 @@ def _is_refusal(error: Exception) -> bool:
     return isinstance(error, web.HTTPError) and error.status_code == 403
 
 
+def sign_in_options(settings) -> dict:
+    """What the settings file says about the sign-in service. The check before a deployment uses the same."""
+    oidc = settings.oidc
+    return {
+        "server_url": oidc.get("server_url", ""),
+        "authorize_url": oidc.get("authorize_url", ""),
+        "token_url": oidc.get("token_url", ""),
+        "userdata_url": oidc.get("userinfo_url", ""),
+        "jwks_url": oidc.get("jwks_url", ""),
+        "issuer": oidc.get("issuer", ""),
+        "token_auth_method": oidc.get("token_auth_method", ""),
+        "entitlements_claim": oidc.get("entitlements_claim", "entitlements"),
+        "entitlements": settings.entitlements,
+        "data_claims": {claim for rule in settings.rules for claim in rule.claims},
+        "job_scopes": oidc.get("job_scopes", []),
+        "job_audience": oidc.get("job_audience", ""),
+    }
+
+
 class LoginHandler(OAuthLoginHandler):
     async def get(self):
         await self.authenticator.find_addresses()
@@ -88,6 +109,16 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
     )
 
     longest_session = Callable(lambda team: 0, config=True, help="Hours a team's sessions may run. 0 is no limit.")
+    when_ready = Callable(
+        lambda app: [], config=True, help="Called once in the hub's event loop. Returns web handlers."
+    )
+    jwks_url = Unicode(config=True, help="Where the sign-in service lists its signing keys.")
+    issuer = Unicode(config=True, help="What the sign-in service calls itself in a token.")
+    settings = Any(config=True, help="Statsforge's own settings, for the accounts that jobs run as.")
+    job_scopes = List(config=True, help="Scopes to ask for when the hub signs in for a job.")
+    job_audience = Unicode(config=True, help="Who a job's token has to be for. If empty, that isn't checked.")
+    read_job_secret = Callable(config=True, help="Returns the client secret of a team's job account.")
+    job_access_seen = Callable(lambda team, groups: None, config=True, help="Told what a job account may reach now.")
     read_client_secret = Callable(config=True, help="Returns the client secret, read again for each sign-in.")
 
     def __init__(self, **kwargs):
@@ -96,6 +127,9 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         self._refreshing = WeakValueDictionary()
         self._finding, self._found = asyncio.Lock(), False
         self.basic_auth = self.token_auth_method == "client_secret_basic"
+        self._job_sign_in = JobSignIn(
+            self.httpfetch, lambda team: self.read_job_secret(team), self.job_scopes, self.job_audience
+        )
 
     def get_handlers(self, app):
         # JupyterHub has no startup hook for an authenticator. This runs once, inside its event loop.
@@ -107,7 +141,7 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         self._clock = PeriodicCallback(lambda: stop_long_sessions(self, app.users, self.longest_session), 60_000)
         self._clock.start()
         self._first_look = asyncio.ensure_future(self._look_early())
-        return super().get_handlers(app)
+        return [*super().get_handlers(app), *self.when_ready(app)]
 
     async def _look_early(self):
         """So that a wrong address is in the log at the start, before anyone needs it."""
@@ -136,6 +170,10 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
                 raise SignInUnavailable from error
             for name, value in found.items():
                 setattr(self, name, value)
+            self.issuer = self.issuer or str(about.get("issuer") or "")
+            if not self.jwks_url and about.get("jwks_uri"):
+                with contextlib.suppress(ValueError):  # only jobs need it, so people can still sign in
+                    self.jwks_url = self._checked(about, "jwks_uri")
             if not self.token_auth_method:
                 # The request body is the safer guess, because an ID or secret with special characters works there.
                 self.basic_auth = "client_secret_post" not in methods and "client_secret_basic" in methods
@@ -162,6 +200,9 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         return teams | {CLAIM_GROUP + entry for entry in as_list(entries) if entry in self.data_claims}
 
     async def check_allowed(self, username, auth_model):
+        if is_account(username):
+            self.log.warning("Refused a sign-in: %r is a name that only jobs can have", username)
+            return False
         if auth_model is None:
             return True
         return bool(auth_model.get("groups"))
@@ -193,7 +234,50 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
             raise SignInUnavailable
         await maybe_future(super().pre_spawn_start(user, spawner))
 
+    async def _refresh_job(self, user, handler):
+        """The same as for a person, for the account of a team's jobs."""
+        team, problem, groups = account_team(self.settings, user.name), "", set()
+        if team is None:
+            problem = "The team has no job account any more."
+        else:
+            try:
+                groups = await self.job_groups(team)
+                problem = "" if groups else "The team's job account has no entitlement for the team."
+            except JobAccessRefused as error:
+                problem = str(error)
+        self._stop_revoked_sessions(user, groups)
+        if problem:
+            self.log.warning("%s can't be used: %s", user.name, problem)
+            if handler is not None:  # a launch, which can say why
+                error = web.HTTPError(403, problem)
+                error.jupyterhub_message = problem
+                raise error
+        return {"name": user.name, "groups": groups, "auth_state": None}
+
+    async def job_groups(self, team) -> set[str]:
+        """What the team's job account may reach now. Raises SignInUnavailable if the service can't say."""
+        await self.find_addresses()
+        try:
+            entries = await self._job_sign_in.entitlements(
+                team, self.entitlements_claim, self.token_url, self.jwks_url, self.issuer, bool(self.basic_auth)
+            )
+        except HTTPClientError as error:
+            if refused(error):
+                raise JobAccessRefused("The sign-in service refused the team's job account.") from error
+            raise SignInUnavailable from error
+        except SecretError as error:
+            self.log.error("Can't sign in for the jobs of %s: %s", team.key, error)
+            raise JobAccessRefused("The hub has no client secret for the team's job account.") from error
+        except (OSError, ValueError) as error:
+            self.log.error("Can't sign in for the jobs of %s: %s", team.key, error)
+            raise SignInUnavailable from error
+        groups = groups_for(team, entries, self.entitlements, self.data_claims)
+        self.job_access_seen(team, groups)
+        return groups
+
     async def _refresh(self, user, handler, **kwargs):
+        if is_account(user.name):
+            return await self._refresh_job(user, handler)
         await self.find_addresses()
         self.client_secret = self.read_client_secret()
         # One at a time for each person, because many IdPs accept a refresh token only once.

@@ -329,6 +329,143 @@ def test_claims_decide_object_storage_access(site, s3_server):
     assert not any(key in given for key in (keys[1], "object-storage"))
 
 
+def in_session(folder, user, team, code):
+    """Every line that the code printed, or its error."""
+    environment = session_environment(folder, user, team)
+    python = Path(environment["PATH"].split(":")[0]) / "python"
+    done = subprocess.run([python, "-c", code], env=environment, capture_output=True, text=True, timeout=300)
+    return done.stdout + done.stderr
+
+
+JOB = """
+import os
+from statsforge_sas import DataError, jobs, lib
+print("tables", "Alerts" in list(lib("warehouse")), jobs.parameters())
+print("home", os.listdir(os.path.expanduser("~")))
+print("writes", lib("warehouse")["by_job"].save(__import__("pandas").DataFrame({"n": [1]})))
+try:
+    print(lib("credit"))
+except Exception as error:
+    print("other team:", type(error).__name__)
+try:
+    jobs.create("again", __file__)
+except jobs.JobError as error:
+    print("jobs:", error)
+"""
+
+
+def test_a_job_runs_as_the_team(site):
+    url, folder = site
+    for user, team in (("ana", FRAUD), ("fay", FRAUD), ("ben", CREDIT)):
+        assert isinstance(start(stop_all(url, user), url, user, team), str)
+    program = folder / "job.py"
+    program.write_text(JOB)
+    ask = "from statsforge_sas import jobs\n"
+    create = f"{ask}jobs.create('nightly', {str(program)!r}, '0 17 * * *', 'America/Chicago', {{'day': 1}})\n"
+    made = in_session(folder, "ana", FRAUD, create + "print(jobs.all_jobs().iloc[0].to_dict())")
+    assert "'next run': '" in made and "17:00" in made, made
+    # Whoever changes the file afterwards doesn't change the job.
+    program.write_text("raise SystemExit('changed')")
+    ran = in_session(folder, "ana", FRAUD, ask + "jobs.log(jobs.run('nightly', wait=True))")
+    assert "tables True {'day': 1}" in ran and "writes 1" in ran and "[succeeded]" in ran, ran
+    assert "other team: " in ran and "jobs: A job can't manage jobs." in ran
+    assert not any(name in ran for name in ("work", "starter", "getting-started"))  # nobody's own files
+
+    # Readers can look and stop, and another team sees nothing.
+    looked = in_session(folder, "fay", FRAUD, ask + "print(jobs.runs()['state'].tolist()); jobs.run('nightly')")
+    assert "['succeeded']" in looked and "Readers can look at jobs" in looked
+    other = in_session(
+        folder, "ben", CREDIT, ask + "print(len(jobs.all_jobs()), len(jobs.runs())); jobs.look('nightly')"
+    )
+    assert "0 0" in other and "No job called" in other
+    run_id = in_session(folder, "ana", FRAUD, ask + "print(jobs.runs()['run'][0])").strip()
+    stolen = in_session(folder, "ben", CREDIT, ask + f"jobs.log({run_id!r})")
+    assert "No such run" in stolen
+    assert "already a job" in in_session(folder, "ana", FRAUD, create)
+
+
+def test_a_notebook_job_keeps_what_it_showed(site):
+    url, folder = site
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    cell = {"cell_type": "code", "id": "a", "source": "6 * 7", "metadata": {}, "outputs": [], "execution_count": None}
+    file = folder / "report.ipynb"
+    file.write_text(json.dumps({"cells": [cell], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}))
+    code = f"""
+from statsforge_sas import jobs
+jobs.create("report", {str(file)!r})
+print(jobs.output(jobs.run("report", wait=True), {str(folder / "result.ipynb")!r}))
+"""
+    done = in_session(folder, "ana", FRAUD, code)
+    assert (folder / "result.ipynb").exists(), done
+    assert json.loads((folder / "result.ipynb").read_text())["cells"][0]["outputs"][0]["data"]["text/plain"] == ["42"]
+
+
+def test_a_job_stops_when_the_accounts_access_goes(site):
+    url, folder = site
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    (folder / "slow.py").write_text("import time\nprint('begun', flush=True)\ntime.sleep(300)\n")
+    ask = "from statsforge_sas import jobs\n"
+    run_id = in_session(
+        folder, "ana", FRAUD, ask + f"jobs.create('slow', {str(folder / 'slow.py')!r})\nprint(jobs.run('slow'))"
+    ).split()[-1]
+
+    def state():
+        return in_session(
+            folder, "ana", FRAUD, ask + "print(jobs.runs('slow')[['state', 'reason']].values.tolist()[0])"
+        )
+
+    for _ in range(40):
+        if "running" in (seen := state()):
+            break
+        time.sleep(2)
+    assert "running" in seen, seen
+    file = folder / ".dev" / "users.json"
+    before = file.read_text()
+    try:
+        file.write_text(json.dumps({**json.loads(before), "client:statsforge-dev-fraud-jobs": []}))
+        for _ in range(40):
+            if "failed" in (seen := state()):
+                break
+            time.sleep(2)
+        assert "its access was removed" in seen, seen
+        refused = in_session(folder, "ana", FRAUD, ask + "jobs.run('slow')")
+        assert "job account has no entitlement" in refused
+    finally:
+        file.write_text(before)
+    # What it wrote before is still there.
+    assert run_id in (folder / "log.txt").read_text()
+
+
+def test_a_job_that_can_see_more_needs_approval_from_someone_who_can_too(site):
+    url, folder = site
+    file, member = folder / ".dev" / "users.json", "statsforge:retail-banking:fraud-analytics:member"
+    before = file.read_text()
+    changed = {"client:statsforge-dev-fraud-jobs": [member, "app:all-customers"], "gil": [member]}
+    file.write_text(json.dumps({**json.loads(before), **changed, "ivy": [member, "app:all-customers"]}))
+    (folder / "see.py").write_text(CUSTOMERS)
+    ask = "from statsforge_sas import jobs\n"
+    try:
+        for user in ("gil", "ivy"):
+            assert isinstance(start(sign_in(url, user)[0], url, user, FRAUD), str)
+        made = in_session(folder, "gil", FRAUD, ask + f"print(jobs.create('see', {str(folder / 'see.py')!r}))")
+        assert "Needs approval, because it can see: app:all-customers" in made, made
+        assert "needs approval first" in in_session(folder, "gil", FRAUD, ask + "jobs.run('see')")
+        approve = ask + "jobs.approve(jobs.look('see'))"
+        assert "other than the author" in in_session(folder, "gil", FRAUD, approve)
+        assert in_session(folder, "ivy", FRAUD, approve) == ""
+        ran = in_session(folder, "gil", FRAUD, ask + "run = jobs.run('see', wait=True)\njobs.log(run)")
+        assert "hidden from you" in ran
+        ran = in_session(folder, "ivy", FRAUD, ask + "jobs.log(jobs.runs('see')['run'][0])")
+        assert "[1, 2, 3] 1111222233334444 []" in ran
+        # A change starts over.
+        again = f"jobs.create('see', {str(folder / 'see.py')!r}, replace=True)\njobs.run('see')"
+        assert "needs approval first" in in_session(folder, "gil", FRAUD, ask + again)
+    finally:
+        for name in ("gil", "ivy"):
+            stop_all(url, name)
+        file.write_text(before)
+
+
 CUSTOMERS = """
 import warnings
 from statsforge_sas import LimitedData, lib

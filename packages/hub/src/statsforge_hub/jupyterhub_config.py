@@ -1,14 +1,19 @@
 """JupyterHub configuration, driven by the file in STATSFORGE_SETTINGS."""
 
 import os
+import secrets as random_secrets
 from base64 import b64encode
 from pathlib import Path
 
 from statsforge_hub import certificates
-from statsforge_hub.auth import StatsforgeAuthenticator
+from statsforge_hub.auth import StatsforgeAuthenticator, sign_in_options
 from statsforge_hub.database import before_start, hub_address
 from statsforge_hub.dburl import HubDatabaseError, check_schema
 from statsforge_hub.hooks import make_apply_user_options, make_options_form, options_from_form
+from statsforge_hub.job_access import JOB_SECRETS, job_secret
+from statsforge_hub.job_store import JobStore
+from statsforge_hub.jobs import Scheduler
+from statsforge_hub.jobs_api import handlers as job_handlers
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import HUB_PORT, PROXY_API_PORT, WEB_PORT, load_settings
 
@@ -54,7 +59,9 @@ try:
 except HubDatabaseError as error:
     raise SystemExit(str(error)) from None
 c.JupyterHub.allow_named_servers = True
-c.JupyterHub.named_server_limit_per_user = hub.get("sessions_per_user", 4)
+# The scheduler has limits of its own for jobs, and is the only service that starts anything.
+people_may = hub.get("sessions_per_user", 4)
+c.JupyterHub.named_server_limit_per_user = lambda handler: 0 if handler.current_user.kind == "service" else people_may
 c.JupyterHub.cleanup_servers = hub.get("stop_sessions_on_exit", False)
 
 # The logo and colors
@@ -70,16 +77,9 @@ c.JupyterHub.template_vars = {
 c.JupyterHub.authenticator_class = StatsforgeAuthenticator
 c.StatsforgeAuthenticator.client_id = oidc["client_id"]
 c.StatsforgeAuthenticator.oauth_callback_url = hub["public_url"].rstrip("/") + "/hub/oauth_callback"
-c.StatsforgeAuthenticator.server_url = oidc.get("server_url", "")
-c.StatsforgeAuthenticator.authorize_url = oidc.get("authorize_url", "")
-c.StatsforgeAuthenticator.token_url = oidc.get("token_url", "")
-c.StatsforgeAuthenticator.userdata_url = oidc.get("userinfo_url", "")
-c.StatsforgeAuthenticator.token_auth_method = oidc.get("token_auth_method", "")
+c.StatsforgeAuthenticator.update(sign_in_options(settings))
 c.StatsforgeAuthenticator.username_claim = oidc.get("username_claim", "sub")
 c.StatsforgeAuthenticator.scope = oidc.get("scopes", ["openid", "profile"])
-c.StatsforgeAuthenticator.entitlements_claim = oidc.get("entitlements_claim", "entitlements")
-c.StatsforgeAuthenticator.entitlements = settings.entitlements
-c.StatsforgeAuthenticator.data_claims = {claim for rule in settings.rules for claim in rule.claims}
 c.StatsforgeAuthenticator.login_service = oidc.get("title", "single sign-on")
 
 # Access is rechecked on a timer and before each launch, and stale access is refused.
@@ -92,15 +92,49 @@ c.Authenticator.refresh_pre_spawn = True
 c.Authenticator.auth_refresh_strict = True
 
 # The data gateway asks the hub who is calling and which team their session belongs to.
-c.JupyterHub.services = [{"name": "data-gateway", "api_token": gateway_token}]
+jobs_token = random_secrets.token_hex(32)  # only this process uses it, so each start can have a new one
+c.JupyterHub.services = [
+    {"name": "data-gateway", "api_token": gateway_token},
+    {"name": "job-scheduler", "api_token": jobs_token},
+]
 c.JupyterHub.load_roles = [
-    {"name": "data-gateway", "scopes": ["read:users:groups", "read:servers"], "services": ["data-gateway"]}
+    {"name": "data-gateway", "scopes": ["read:users:groups", "read:servers"], "services": ["data-gateway"]},
+    {"name": "job-scheduler", "scopes": ["admin:users", "admin:servers"], "services": ["job-scheduler"]},
 ]
 
 # Sessions
 c.Spawner.options_form = make_options_form(settings)
 c.Spawner.options_from_form = options_from_form
-c.Spawner.apply_user_options = make_apply_user_options(settings)
+
+# Scheduled jobs. See docs/guides/jobs.md.
+schedulers = []
+
+
+def start_scheduler(app):
+    """Runs once JupyterHub is up. Jobs are looked at every few seconds from then on."""
+    tls = certificates.client_context(folder) if folder else None
+    address = f"{http}://127.0.0.1:{internal_port}/hub/api"
+    store = JobStore(c.JupyterHub.db_url)
+    schedulers.append(Scheduler(settings, store, app.users, app.authenticator, address, jobs_token, tls))
+    schedulers[0].start()
+    return job_handlers(schedulers[0])
+
+
+def expected_run(username, server):
+    return schedulers[0].expected(username, server) if schedulers else None
+
+
+def job_access_seen(team, groups):
+    if schedulers:
+        schedulers[0].access_seen(team, groups)
+
+
+job_secrets = SecretFiles(os.environ.get(JOB_SECRETS, "/etc/statsforge-jobs"))
+c.StatsforgeAuthenticator.settings = settings
+c.StatsforgeAuthenticator.read_job_secret = lambda team: job_secrets.get(job_secret(team))
+c.StatsforgeAuthenticator.job_access_seen = job_access_seen
+c.StatsforgeAuthenticator.when_ready = start_scheduler
+c.Spawner.apply_user_options = make_apply_user_options(settings, expected_run)
 c.Spawner.default_url = "/lab"
 
 target = hub.get("spawner", "local")

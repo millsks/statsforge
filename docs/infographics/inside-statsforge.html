@@ -514,11 +514,12 @@ const CAN=[
 ['Scan SAS programs','List what programs use and how hard each is to move. This works without the platform.','scan.py'],
 ['Choose a pack','Data science, data engineering or visualization, each with its own packages.','packs/, pixi.toml'],
 ['Add packages','Anyone can make a project with its own packages, from approved sources.','projects.py, packages.py'],
+['Run jobs on a schedule','A program or notebook runs at set times, as the team. It goes on when its author leaves, and stops when the team’s job account loses access.','jobs.py, <a href="'+GH+'docs/guides/jobs.md">Guide</a>'],
 ['Free up memory','Unused sessions stop after a warning. The default is four hours.','idle.py, recheck.py'],
 ['Upgrade and go back','Commands update a platform folder, check settings and secrets, and put the hub’s database back. Your pipeline does the installing.','platform.py, check.py, database.py'],
 ['Recover from a loss','A guide lists what your backups have to include. CI restores everything into an empty namespace.','<a href="'+GH+'docs/guides/backup.md">Guide</a>, test_restore.py'],
 ['Run on Kubernetes','One namespace, one image, four containers, and a pod for each session.','deploy/k8s, kubernetes.py']];
-const PLAN=[[24,'PROC-style procedures'],[47,'Menus and forms that write the Python'],[48,'A first draft of Python from SAS code'],[26,'Scheduled jobs'],[50,'Other databases and warehouses'],[54,'Shared results for people who don’t write code'],[56,'Model registration and monitoring'],[59,'An admin page'],[20,'Running on a server without Kubernetes']];
+const PLAN=[[47,'Menus and forms that write the Python'],[48,'A first draft of Python from SAS code'],[52,'Jobs that follow each other, retries and alerts'],[50,'Other databases and warehouses'],[54,'Shared results for people who don’t write code'],[56,'Model registration and monitoring'],[59,'An admin page'],[20,'Running on a server without Kubernetes']];
 const STOPS=['proxy','hub','data','pack','session','pg','idp'];
 const LANE={b:'Browser',p:'Proxy',h:'Hub',i:'IdP',s:'Session',g:'Data gateway',k:'Package gateway',d:'PostgreSQL',f:'SAS drive',r:'Package source',c:'Kubernetes'};
 // title, lanes, steps [from,to,title,text,code file,function]
@@ -569,6 +570,14 @@ const F=[
 ['k','h','May this person publish?','The hub says which team the session is for. Members and admins of that team can publish. Readers can’t.',GW+'access.py','HubClient.caller'],
 ['k','k','Check it, then keep it','The gateway reads the package’s description and refuses compiled code. A version that already exists is refused too, so nothing published ever changes.',GW+'team_packages.py','TeamPackages.publish'],
 ['k','s','Projects can use it','<code>new_project("churn", packages=["fraud-tools==0.1.0"], sources=["team"])</code> stays on that version until someone changes it.',SA+'projects.py','new_project']]],
+['Run a scheduled job','hidsg',[
+['h','d','What is due?','Every 10 seconds, the hub asks its own tables which jobs are due. PostgreSQL only stores the times. If the hub was down at 17:00, it finds the job when it comes back.',HU+'jobs.py','Scheduler.look'],
+['h','i','Sign in as the team','Nobody is there to sign in, so the hub uses the team’s own client ID and secret. The answer is a signed token with the account’s entitlements.',HU+'job_access.py','JobSignIn.entitlements'],
+['h','h','Keep only this team’s','The hub checks the signature, and ignores entitlements for other teams. If the account can see more than the author, someone else must have approved the job.',HU+'jobs.py','waits_for_approval'],
+['h','s','A session starts for this run','It has an empty home folder and the team’s libraries. Only the scheduler can start one for this account.',HU+'launch.py','resolve_job'],
+['s','h','It fetches the code and runs it','The hub has kept a copy, so edits made since then change nothing. The log goes back to the hub while it runs.',SA+'job_runner.py','run'],
+['s','g','Data comes the usual way','The gateway asks the hub what the account may reach now, as it does for a person.',GW+'access.py','decide'],
+['h','s','The end','The hub saves how it went and removes the session. If the entitlement goes away while the job runs, the session stops within five minutes.',HU+'jobs_api.py','OwnRun']]],
 ['Lose access','ihsg',[
 ['i','i','Someone removes Ana from the team','Nothing tells Statsforge. It has to ask.','',''],
 ['h','i','The hub checks again','It does so every five minutes for each person with a running session, even an idle one, and up to ten people at once.',HU+'recheck.py','AccessRecheck.run'],
@@ -603,6 +612,10 @@ const FILES=[
 ['hub',HU+'auth.py','Signs people in, refreshes their claims, and stops sessions they may no longer have.','StatsforgeAuthenticator, find_addresses, refresh_user, _stop_revoked_sessions',T+'test_recheck.py',1],
 ['hub',HU+'launch.py','Decides whether a session may start, and with what access.','resolve_launch, available_teams, has_write_role, safe_name',T+'test_launch.py',1],
 ['hub',HU+'hooks.py','Connects the launch rules to JupyterHub: the form, the choice, and the count of running sessions.','make_options_form, make_apply_user_options, _has_a_place',T+'test_hooks.py',1],
+['hub',HU+'jobs.py','Starts scheduled jobs when they are due, and follows them until they end.','Scheduler, next_time, latest_and_next, waits_for_approval',T+'test_jobs.py',1],
+['hub',HU+'job_access.py','Signs in as a team’s job account, and checks the token it gets.','JobSignIn, groups_for, account_team',T+'test_jobs.py',1],
+['hub',HU+'job_store.py','The two tables that hold jobs and their runs.','JobStore',T+'test_jobs.py'],
+['hub',HU+'jobs_api.py','What sessions ask the hub about jobs, and who may do what.','Job, JobAction, Run, OwnRun, handlers','tests/test_end_to_end.py',1],
 ['hub',HU+'recheck.py','Checks everyone with a running session on a timer, and ends sessions that have run too long.','AccessRecheck, stop_long_sessions',T+'test_recheck.py',1],
 ['hub',HU+'secretfiles.py','Reads each secret from its own file.','SecretFiles, SecretError',T+'test_secretfiles.py',1],
 ['hub',HU+'dburl.py','Keeps the hub’s tables in their own schema, and adds the latest password to its address.','in_schema, with_password, check_schema',T+'test_dburl.py'],
@@ -637,6 +650,8 @@ const FILES=[
 ['sas-compat',SA+'viewer.py','Reads the first rows of a table for the data viewer, with filters. Runs in a process of its own.','rows, tables, python',S+'test_viewer.py'],
 ['sas-compat',SA+'viewer_server.py','Answers the data viewer in the browser.','DataHandler, RowsHandler, add_viewer',S+'test_viewer.py'],
 ['sas-compat','packages/sas-compat/jupyter/data-viewer/static/remoteEntry.js','The part of the data viewer that people see.','','tests/test_data_viewer.py'],
+['sas-compat',SA+'jobs.py','What people use to make, run and look at jobs.','create, look, run, runs, log, approve','tests/test_end_to_end.py'],
+['sas-compat',SA+'job_runner.py','Runs a job inside its own session, and tells the hub how it went.','run, run_notebook',S+'test_job_runner.py'],
 ['sas-compat',SA+'procedures.py','Statistics that follow PROC MEANS, FREQ and UNIVARIATE.','means, freq, univariate, Result',S+'test_procedures.py'],
 ['sas-compat',SA+'procedures_models.py','Models that follow PROC REG and LOGISTIC.','reg, logistic',S+'test_procedures.py'],
 ['sas-compat',SA+'report_plots.py','Histograms, box plots and the diagnostics of a model, as pictures.','histogram, box, fit_diagnostics, roc',S+'test_procedures.py'],
@@ -673,6 +688,7 @@ const ATT=[
 ['Slip SQL into a request','A column name or a filter contains SQL','Names must match a real column, and values are parameters',GW+'database.py'],
 ['Swap a team package for another','Someone publishes the same version again, with different code','A version can be published only once',GW+'team_packages.py'],
 ['Guess hidden rows','A filter is built to fail on a hidden value','The rule’s filter always runs first',GW+'rules.py'],
+['Read hidden rows through a job','Someone schedules a program, because the job’s account sees more than they do','Someone else who sees as much has to approve it, and its log is hidden from the rest',HU+'jobs.py'],
 ['Copy a token out of a session','The token is used from somewhere else','It gives that person’s own access only, and ends with the session',GW+'access.py'],
 ['Connect to another session, on Kubernetes','Code in one pod calls another pod','A network policy accepts only the application','deploy/k8s/network-policies.yaml'],
 ['Listen to traffic, or pose as the hub, on Kubernetes','A program in the cluster reads or answers someone else’s requests','Every connection is encrypted. The hub, the proxy and sessions check each other’s certificates',HU+'certificates.py'],
@@ -680,7 +696,7 @@ const ATT=[
 ['Find a password in the session','Code reads the environment and files','There’s none to find. Only the gateways have them.',SP+'kubernetes.py'],
 ['Send the package password elsewhere','A repository redirects to another server','The password isn’t sent along',GW+'packages.py']];
 const SEC=[
-['Hub','Its database password, the OIDC client secret, encryption and cookie keys, the proxy and gateway tokens, and a Kubernetes token','.dev/secrets/hub'],
+['Hub','Its database password, the OIDC client secret, encryption and cookie keys, the proxy and gateway tokens, the secrets of teams’ job accounts, and a Kubernetes token','.dev/secrets/hub and jobs'],
 ['Data gateway','Both team database passwords, the object storage keys, and the gateway token','.dev/secrets/gateway'],
 ['Package gateway','Shared passwords for package sources, and the gateway token','.dev/secrets/packages, and sources if you add any'],
 ['Proxy','The proxy token','Given by the hub'],
@@ -787,7 +803,7 @@ const CONF=[
 ['[hub]',[['public_url, bind_url','The address people open, and where the proxy listens',''],['database_url, db_schema','The hub’s own records. No password goes here.','statsforge'],['spawner','<code>local</code> or <code>kubernetes</code>','local'],['allow_insecure_local_sessions','Has to be true for the local spawner. Never use it on a server.','false'],['stop_sessions_on_exit','Stops sessions when the hub stops','false'],['sessions_per_user','Extra named sessions each person may have','4'],['idle_hours, max_hours','When sessions stop. An organization or team can set its own.','4, no limit'],['recheck_access_seconds','How often claims are checked again','300'],['expired_sign_in_hours','How long sessions last once the IdP refuses a saved sign-in','24']]],
 ['[oidc]',[['client_id, title','Statsforge’s name at the IdP, and the text on the sign-in button',''],['server_url','Where the IdP is. The hub finds its other addresses from there.',''],['authorize_url, token_url, userinfo_url','The three addresses, one by one, if the IdP doesn’t describe itself','Found from server_url'],['token_auth_method','How the client secret is sent: <code>client_secret_post</code> (request body) or <code>client_secret_basic</code> (header)','The IdP’s own description decides'],['username_claim, entitlements_claim','Which claims hold the name and the teams','sub, entitlements'],['entitlements_pattern','What a claim looks like','statsforge:{organization}:{team}:{role}'],['[oidc.entitlement_names]','Names that don’t fit the pattern, one by one','']]],
 ['[data]',[['url, port, listen','Where sessions find the data gateway, and where it listens','8082, 127.0.0.1'],['database_read_url, database_write_url','The two database roles, without passwords',''],['max_connections','Connections for each role','10'],['statement_seconds','The longest a query may run','300'],['max_transfer_mb','The largest result or save','2048'],['[data.rules.<name>]','Hides rows and columns: schema, tables, unless, hide, mask, rows_by, rows','']]],
-['[organizations.<name>] and its teams',[['title, max_sessions','The name people see, and the most sessions at once','20, or 5 for a team'],['packs, projects','Allowed packs, and whether people may add packages','none, true'],['cpu_limit, mem_limit','The most a team’s session can use',''],['cpu_request, mem_request','What each session reserves, even when idle','0.25, 1G'],['storage_size','The team’s shared folder, on Kubernetes','50Gi'],['libraries.<name>','kind is <code>sas</code> (path or claim), <code>postgres</code> (schema) or <code>s3</code> (bucket and prefix)','']]],
+['[organizations.<name>] and its teams',[['title, max_sessions','The name people see, and the most sessions at once','20, or 5 for a team'],['packs, projects','Allowed packs, and whether people may add packages','none, true'],['cpu_limit, mem_limit','The most a team’s session can use',''],['cpu_request, mem_request','What each session reserves, even when idle','0.25, 1G'],['storage_size','The team’s shared folder, on Kubernetes','50Gi'],['jobs.client_id, jobs.max_running, jobs.max_hours','What the team’s <a href="'+GH+'docs/guides/jobs.md">scheduled jobs</a> sign in as, how many run at once, and for how long','none, 2, 12'],['libraries.<name>','kind is <code>sas</code> (path or claim), <code>postgres</code> (schema) or <code>s3</code> (bucket and prefix)','']]],
 ['[kubernetes]',[['home_storage_class, team_storage_class','The storage for folders. It has to support ReadWriteMany.','The cluster’s default'],['home_size, team_size','The size of new folders','10Gi, 50Gi'],['image','Another image for sessions','The hub’s own']]],
 ['Packages and storage',[['[platform] packs','The packs that are turned on',''],['[projects] channels, pypi_index','Where new projects get packages',''],['[package_gateway] url, port, listen','Where sessions find the package gateway','8083'],['[package_sources.<name>]','kind, url, sign_in (none, shared or personal), username, teams',''],['[team_packages] folder','Where teams’ own packages are kept. Without it, teams can’t publish.',''],['[team_packages.share.<name>]','Lets others use a team’s packages: team, packages, with',''],['[object_storage] endpoint, region, ca_file','The S3-compatible system','us-east-1 for region']]]];
 const WORD=[

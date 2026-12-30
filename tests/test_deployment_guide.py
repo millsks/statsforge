@@ -149,7 +149,14 @@ def test_the_jobs_match_the_application():
     assert [container["name"] for container in check["containers"]] == ["hub", "gateway", "packages"]
     assert [one for one in check["volumes"] if "secret" in str(one)] == [
         volumes[name]
-        for name in ("authorities", "hub-secrets", "gateway-secrets", "packages-secrets", "source-secrets")
+        for name in (
+            "authorities",
+            "hub-secrets",
+            "job-secrets",
+            "gateway-secrets",
+            "packages-secrets",
+            "source-secrets",
+        )
     ]
     restore = manifests("jobs/restore-database.yaml")["Job"]["spec"]["template"]["spec"]
     guide = (ROOT / "docs" / "guides" / "upgrade.md").read_text(encoding="utf-8")

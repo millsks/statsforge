@@ -152,6 +152,9 @@ def make_secrets():
 
     client = folder / "oidc-client-secret"
     client.write_text("dev-only-not-a-secret")  # the made-up sign-in's own
+    jobs = folder / "jobs-client-secret"
+    jobs.write_text("dev-only-not-a-secret-for-jobs")
+    teams = ("retail-banking--fraud-analytics", "commercial-banking--credit-risk")
     passwords = {name: value(f"database-{name}") for name in ("admin", "hub", "read", "write")}
     contents = {
         "postgres": passwords,
@@ -161,6 +164,7 @@ def make_secrets():
             "crypt-keys": value("crypt-keys"),
             "cookie-secret": value("cookie-secret"),
         },
+        "statsforge-jobs": dict.fromkeys(teams, jobs),
         "statsforge-data": {
             "database-read-password": passwords["read"],
             "database-write-password": passwords["write"],

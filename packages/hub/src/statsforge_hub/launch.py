@@ -24,6 +24,7 @@ class Launch:
     team: Team
     pack: Pack
     can_write: bool = False
+    job: str = ""  # the run of a scheduled job, or empty for a person's session
 
     @property
     def user_slug(self) -> str:
@@ -50,6 +51,16 @@ def available_teams(settings: Settings, groups: Iterable[str]) -> list[Team]:
 
 def has_write_role(team_key: str, groups: Iterable[str]) -> bool:
     return any(f"{team_key}:{role}" in groups for role in WRITER_ROLES)
+
+
+def resolve_job(settings: Settings, username: str, groups: Iterable[str], team_key: str, pack: str, run: str) -> Launch:
+    """The same rules for a scheduled job. How many run at once is up to the scheduler, which makes the others wait."""
+    groups, team = set(groups), settings.team(team_key)
+    if not team or not team.jobs or team_key not in groups:
+        raise LaunchDenied("The team's job account has no access to the team.")
+    if pack not in settings.organizations[team.organization].packs:
+        raise LaunchDenied("That pack isn't available to this organization.")
+    return Launch(username, team, settings.packs[pack], has_write_role(team.key, groups), run)
 
 
 def resolve_launch(

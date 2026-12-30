@@ -4,6 +4,8 @@ import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 
+from .job_access import is_account
+
 AT_ONCE = 10
 
 
@@ -81,7 +83,7 @@ def stop_long_sessions(authenticator, users, longest, now=None):
     for user in list(users.values()):
         for name in _sessions(user):
             spawner = user.spawners[name]
-            hours = longest((spawner.user_options or {}).get("team", ""))
+            hours = 0 if is_account(user.name) else longest((spawner.user_options or {}).get("team", ""))
             started = spawner.orm_spawner.started
             if hours and started and now - started.replace(tzinfo=UTC) >= timedelta(hours=hours):
                 authenticator.log.warning("Stopping a session: %s's has run for %s hours", user.name, hours)

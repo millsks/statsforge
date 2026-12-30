@@ -19,6 +19,8 @@ Put the client secret in the file `oidc-client-secret`. See [Secrets](secrets.md
 - **How the client may send its secret,** in the request body or in a header
 - **Refresh tokens,** and [team claims in the userinfo response](entitlements.md#what-to-ask-your-idp-team)
 
+Teams that [schedule jobs](jobs.md#set-up-a-teams-job-account) each need another client, of a different kind.
+
 ## How it finds the addresses
 
 The hub reads `<server_url>/.well-known/openid-configuration`, where most IdPs describe themselves. If yours doesn't, give the three addresses instead of `server_url`:

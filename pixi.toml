@@ -27,6 +27,8 @@ platforms = ["linux-64", "linux-aarch64", "mac"]
 jupyterhub = "6.*"
 oauthenticator = "17.*"
 jupyterhub-kubespawner = "7.*"
+cronsim = "2.*"
+pyjwt = "2.*"
 cryptography = "*"
 psycopg2 = "*"
 

@@ -31,8 +31,11 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         folder = f"{options.get('environments_dir', ENVIRONMENTS).rstrip('/')}/{pack.environment}/bin"
         command, python, search_path = f"{folder}/{command}", f"{folder}/python", {"PATH": f"{folder}:/usr/bin:/bin"}
 
+    home = {"persistentVolumeClaim": {"claimName": f"home-{launch.user_slug}"}}
+    if launch.job:  # always an empty one, so nothing is left over from another run
+        home = {"emptyDir": {"sizeLimit": options.get("home_size", "10Gi")}}
     volumes = [
-        {"name": "home", "persistentVolumeClaim": {"claimName": f"home-{launch.user_slug}"}},
+        {"name": "home", **home},
         {"name": "team", "persistentVolumeClaim": {"claimName": f"team-{launch.team_slug}"}},
     ]
     mounts = [
@@ -67,11 +70,12 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         "mem_guarantee": team.mem_request,
         "extra_labels": {
             f"{LABEL}/component": "session",
+            **({f"{LABEL}/job-run": launch.job} if launch.job else {}),
             f"{LABEL}/organization": team.organization,
             f"{LABEL}/team": team.name,
         },
         "pvc_name": f"home-{launch.user_slug}",
-        "storage_pvc_ensure": True,
+        "storage_pvc_ensure": not launch.job,
         "storage_class": options.get("home_storage_class"),  # None is the cluster's default
         "storage_capacity": options.get("home_size", "10Gi"),
         "storage_access_modes": ["ReadWriteMany"],
@@ -84,7 +88,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
             "STATSFORGE_TEAM": team.key,
             "STATSFORGE_TEAM_FOLDER": "/work/team",
             "STATSFORGE_PACK": launch.pack.name,
-            **time_limits(team),
+            **time_limits(launch),
             # KubeSpawner formats environment values as templates, so JSON braces are doubled.
             "STATSFORGE_LIBRARIES": json.dumps(libraries).replace("{", "{{").replace("}", "}}"),
             "STATSFORGE_DATA_URL": data_url,

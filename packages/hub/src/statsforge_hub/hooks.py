@@ -6,7 +6,8 @@ from html import escape
 from jupyterhub import orm
 from tornado import web
 
-from .launch import LaunchDenied, available_teams, resolve_launch
+from .job_access import is_account
+from .launch import LaunchDenied, available_teams, resolve_job, resolve_launch
 
 
 def _groups(spawner):
@@ -38,6 +39,7 @@ def _running_teams(spawner):
         team
         for other in others
         if other is not spawner.orm_spawner
+        and not is_account(other.user.name)  # jobs have a limit of their own
         and (team := (other.user_options or {}).get("team"))
         and _has_a_place(other, users)
     ]
@@ -73,31 +75,38 @@ def options_from_form(form):
     return {"team": team, "pack": form.get(f"pack:{team}", [""])[0]}
 
 
-def make_apply_user_options(settings):
+def make_apply_user_options(settings, expected_run=lambda username, server: None):
+    """``expected_run`` gives the team and pack of a job that the scheduler is starting now."""
+
+    def decide(spawner, user_options):
+        name = spawner.user.name
+        if is_account(name):
+            run = expected_run(name, spawner.name)
+            if not run or run[0] != (user_options or {}).get("team"):
+                raise LaunchDenied("Only the scheduler can start this account's sessions.")
+            return resolve_job(settings, name, _groups(spawner), *run)
+        return resolve_launch(settings, name, _groups(spawner), user_options or {}, _running_teams(spawner))
+
     # JupyterHub calls this for every start, including ones made through its API. It must never wait for anything:
     # counting the sessions and taking a place have to happen in one step, or two launches could take the same one.
     def apply_user_options(spawner, user_options):
         server = spawner.orm_spawner.server
         spawner.launch_decision = (server, False)
         try:
-            launch = resolve_launch(
-                settings,
-                spawner.user.name,
-                _groups(spawner),
-                user_options or {},
-                _running_teams(spawner),
-            )
+            launch = decide(spawner, user_options)
         except LaunchDenied as denied:
             spawner.log.warning("Launch denied for %s: %s", spawner.user.name, denied)
             error = web.HTTPError(403, str(denied))
             error.jupyterhub_message = str(denied)
             raise error from None
         audit = {
-            "event": "session-start",
+            "event": "job-start" if launch.job else "session-start",
             "user": launch.username,
             "team": launch.team.key,
             "pack": f"{launch.pack.name}@{launch.pack.version}",
         }
+        if launch.job:
+            audit["run"] = launch.job
         spawner.log.info("audit %s", json.dumps(audit))
         spawner.apply_launch(launch, settings)
         spawner.launch_decision = (server, True)

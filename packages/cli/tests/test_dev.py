@@ -71,8 +71,9 @@ def test_each_part_gets_only_its_own_secrets(copy):
         | {"hub-database-password"},
         "gateway": {"gateway-token", "database-read-password", "database-write-password"},
         "packages": {"gateway-token"},
+        "jobs": {"retail-banking--fraud-analytics", "commercial-banking--credit-risk"},
     }
-    assert len({(folder / part / "gateway-token").read_text() for part in found}) == 1
+    assert len({(folder / part / "gateway-token").read_text() for part in found if part != "jobs"}) == 1
     assert all(file.stat().st_mode & 0o077 == 0 for file in folder.rglob("*-*") if file.is_file())
 
 

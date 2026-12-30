@@ -21,6 +21,16 @@ class SettingsError(ValueError):
 
 
 @dataclass(frozen=True)
+class JobAccount:
+    """What a team's scheduled jobs run as: a client of its own at the identity provider."""
+
+    client_id: str
+    max_running: int = 2  # others wait
+    max_hours: float = 12
+    keep_runs: int = 50  # of each job
+
+
+@dataclass(frozen=True)
 class Team:
     organization: str
     name: str
@@ -36,6 +46,7 @@ class Team:
     idle_hours: float = 4
     max_hours: float = 0
     storage_size: str = "50Gi"  # the team's shared folder, on Kubernetes
+    jobs: JobAccount | None = None  # without one, the team can't schedule anything
 
     @property
     def key(self) -> str:
@@ -224,6 +235,20 @@ def _size(where: str, name: str, value) -> str:
     return value
 
 
+def _jobs(where: str, options) -> JobAccount | None:
+    if options is None:
+        return None
+    if not isinstance(options, dict) or set(options) - {"client_id", "max_running", "max_hours", "keep_runs"}:
+        raise SettingsError(f"{where}: use only client_id, max_running, max_hours and keep_runs")
+    client = options.get("client_id")
+    if not isinstance(client, str) or not client.strip():
+        raise SettingsError(f"{where}: set client_id, the name of the team's own client at the identity provider")
+    whole = {name: _positive(where, options, name, usual) for name, usual in (("max_running", 2), ("keep_runs", 50))}
+    if any(not isinstance(value, int) for value in whole.values()):
+        raise SettingsError(f"{where}: max_running and keep_runs are whole numbers")
+    return JobAccount(client, max_hours=_positive(where, options, "max_hours", 12), **whole)
+
+
 def _resources(where: str, team: dict) -> dict:
     limits = {"cpu_limit": _positive(where, team, "cpu_limit", 2), "mem_limit": team.get("mem_limit", "4G")}
     most = _memory(where, "mem_limit", limits["mem_limit"])
@@ -296,12 +321,14 @@ def _sign_in(oidc: dict) -> dict:
         for name in names:
             if not oidc.get(name):
                 raise SettingsError(f"oidc.{name}: set this too, or use server_url instead of the three addresses")
-    for name in ("server_url", *names):
+    for name in ("server_url", *names, "jwks_url"):
         if name in oidc:
             _web_address(f"oidc.{name}", oidc[name], secret=name != "authorize_url")
     method = oidc.get("token_auth_method", "")
     if method and method not in TOKEN_AUTH_METHODS:
         raise SettingsError(f"oidc.token_auth_method: use {' or '.join(TOKEN_AUTH_METHODS)}, or leave it out")
+    if not isinstance(oidc.get("job_scopes", []), list):
+        raise SettingsError("oidc.job_scopes is a list")
     return oidc
 
 
@@ -512,6 +539,7 @@ def load_settings(path: str | Path) -> Settings:
                 idle_hours=_hours(here, "idle_hours", team, org, hub),
                 max_hours=_hours(here, "max_hours", team, org, hub),
                 storage_size=_size(here, "storage_size", team.get("storage_size", team_size)),
+                jobs=_jobs(f"{here}.jobs", team.get("jobs")),
                 libraries={
                     name: _library(f"{here}.libraries.{name}", library, app_schema)
                     for name, library in team.get("libraries", {}).items()
@@ -526,7 +554,13 @@ def load_settings(path: str | Path) -> Settings:
             projects=org.get("projects", True) is True,
         )
 
+    clients = [team.jobs.client_id for org in organizations.values() for team in org.teams.values() if team.jobs]
+    if len(set(clients)) < len(clients):
+        raise SettingsError("jobs: each team needs a client_id of its own, or one team's jobs could act for another")
+
     oidc = _sign_in(data.get("oidc", {}))
+    if oidc.get("client_id") in clients:
+        raise SettingsError("jobs: use a client_id of its own, and not the one that people sign in with")
     try:
         entitlements = EntitlementRules(
             oidc.get("entitlements_pattern", DEFAULT_PATTERN), oidc.get("entitlement_names", {})

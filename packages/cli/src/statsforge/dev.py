@@ -97,6 +97,11 @@ class Project:
         for name in ("crypt-keys", "cookie-secret", "proxy-token", "gateway-token"):
             secret(hub / name)
         _private(hub / "oidc-client-secret", devidp.CLIENT_SECRET)
+        for team in (
+            team for organization in self.settings.organizations.values() for team in organization.teams.values()
+        ):
+            if team.jobs:
+                _private(folder / "secrets" / "jobs" / f"{team.organization}--{team.name}", devidp.JOBS_SECRET)
         for part in ("gateway", "packages"):
             _private(folder / "secrets" / part / "gateway-token", secret(hub / "gateway-token"))
 
@@ -268,7 +273,7 @@ async def _serve(project: Project, reload: bool) -> int:
 
     # Only folder names go in the environment. Each part gets its own.
     secrets = project.root / ".dev" / "secrets"
-    hub_env = env | {"STATSFORGE_SECRETS": str(secrets / "hub")}
+    hub_env = env | {"STATSFORGE_SECRETS": str(secrets / "hub"), "STATSFORGE_JOB_SECRETS": str(secrets / "jobs")}
     gateway_env = env | {"STATSFORGE_SECRETS": str(secrets / "gateway")}
     packages_env = env | {"STATSFORGE_SECRETS": str(secrets / "packages")}
     packages_env["STATSFORGE_SOURCE_SECRETS"] = str(secrets / "sources")

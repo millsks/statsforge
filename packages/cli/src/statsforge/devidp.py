@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import secrets
+import time
 from html import escape
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -11,6 +12,7 @@ from urllib.parse import urlencode, urlsplit
 from tornado import web
 
 CLIENT_ID, CLIENT_SECRET = "statsforge-dev", "dev-only-not-a-secret"
+JOBS_SECRET = "dev-only-not-a-secret-for-jobs"  # noqa: S105
 
 USERS = {
     "ana": ["statsforge:retail-banking:fraud-analytics:member"],
@@ -22,12 +24,37 @@ USERS = {
     "dee": [],
     "fay": ["statsforge:retail-banking:fraud-analytics:reader"],
     "eli": ["statsforge:retail-banking:not-set-up-yet:member"],
+    # What scheduled jobs sign in as. Nobody can choose one of these in a browser.
+    "client:statsforge-dev-fraud-jobs": ["statsforge:retail-banking:fraud-analytics:member"],
+    "client:statsforge-dev-credit-jobs": ["statsforge:commercial-banking:credit-risk:member"],
 }
+CLIENT = "client:"
+
+
+class Signer:
+    """Signs the tokens of scheduled jobs, with a key that lasts until this program ends."""
+
+    def __init__(self):
+        import jwt
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        self._jwt, self._key = jwt, rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self._name = secrets.token_hex(8)
+        public = jwt.algorithms.RSAAlgorithm.to_jwk(self._key.public_key(), as_dict=True)
+        self.public = public | {"kid": self._name, "use": "sig", "alg": "RS256"}
+
+    def sign(self, claims: dict) -> str:
+        claims = claims | {"exp": int(time.time()) + 300}
+        return self._jwt.encode(claims, self._key, algorithm="RS256", headers={"kid": self._name})
 
 
 def make_app(callback_url: str, users_file: Path) -> web.Application:
     codes, tokens = {}, {}
-    if not users_file.exists():
+    signer = Signer()
+    if users_file.exists():  # an earlier copy may be from before there were jobs
+        users = json.loads(users_file.read_text())
+        users_file.write_text(json.dumps({n: g for n, g in USERS.items() if n.startswith(CLIENT)} | users, indent=2))
+    else:
         users_file.write_text(json.dumps(USERS, indent=2))
 
     def load_users():
@@ -38,7 +65,7 @@ def make_app(callback_url: str, users_file: Path) -> web.Application:
         def get(self):
             if self.get_argument("redirect_uri") != callback_url or self.get_argument("client_id") != CLIENT_ID:
                 raise web.HTTPError(400, "Unknown client or redirect address")
-            users = load_users()
+            users = {name: grants for name, grants in load_users().items() if not name.startswith(CLIENT)}
             user = self.get_argument("user", None)
             if user not in users:
                 links = "".join(
@@ -59,7 +86,7 @@ def make_app(callback_url: str, users_file: Path) -> web.Application:
         def check_xsrf_cookie(self):
             pass
 
-        def _knows_the_client(self) -> bool:
+        def _client(self) -> str | None:
             """A real sign-in service checks this, so a mistake with the secret shows up here first."""
             client, secret = self.get_argument("client_id", ""), self.get_argument("client_secret", "", strip=False)
             kind, _, value = self.request.headers.get("Authorization", "").partition(" ")
@@ -67,13 +94,25 @@ def make_app(callback_url: str, users_file: Path) -> web.Application:
                 try:
                     client, _, secret = base64.b64decode(value).decode().partition(":")
                 except ValueError:
-                    return False
-            return client == CLIENT_ID and secrets.compare_digest(secret.encode(), CLIENT_SECRET.encode())
+                    return None
+            jobs = CLIENT + client in load_users()
+            expected = CLIENT_SECRET if client == CLIENT_ID else JOBS_SECRET if jobs else ""
+            return client if expected and secrets.compare_digest(secret.encode(), expected.encode()) else None
 
         def post(self):
-            if not self._knows_the_client():
+            client = self._client()
+            if not client:
                 self.set_status(401)
                 self.finish({"error": "invalid_client"})
+                return
+            if self.get_argument("grant_type", "") == "client_credentials":
+                if client == CLIENT_ID:
+                    self.set_status(400)
+                    self.finish({"error": "unauthorized_client"})
+                    return
+                here = f"{self.request.protocol}://{self.request.host}"
+                claims = {"iss": here, "client_id": client, "entitlements": load_users()[CLIENT + client]}
+                self.finish({"access_token": signer.sign(claims), "token_type": "Bearer", "expires_in": 300})
                 return
             if self.get_argument("redirect_uri", None) != callback_url:
                 raise web.HTTPError(400, "Unknown redirect address")
@@ -93,6 +132,10 @@ def make_app(callback_url: str, users_file: Path) -> web.Application:
                 raise web.HTTPError(401)
             self.finish({"sub": user, "entitlements": load_users().get(user, [])})
 
+    class Keys(web.RequestHandler):
+        def get(self):
+            self.finish({"keys": [signer.public]})
+
     class Description(web.RequestHandler):
         def get(self):
             here = f"{self.request.protocol}://{self.request.host}"
@@ -102,12 +145,15 @@ def make_app(callback_url: str, users_file: Path) -> web.Application:
                     "authorization_endpoint": f"{here}/authorize",
                     "token_endpoint": f"{here}/token",
                     "userinfo_endpoint": f"{here}/userinfo",
+                    "jwks_uri": f"{here}/keys",
                     "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
                 }
             )
 
     description = ("/.well-known/openid-configuration", Description)
-    return web.Application([description, ("/authorize", Authorize), ("/token", Token), ("/userinfo", UserInfo)])
+    return web.Application(
+        [description, ("/authorize", Authorize), ("/token", Token), ("/userinfo", UserInfo), ("/keys", Keys)]
+    )
 
 
 def serve(url: str, callback_url: str, users_file: Path):

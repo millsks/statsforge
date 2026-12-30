@@ -10,7 +10,8 @@ Statsforge doesn't make backups. Your company's own tools do that, for the datab
 | People's files | The claims called `home-<person>` | Gone |
 | Team files, formats and report styles | The claims called `team-<organization>--<team>` | Gone |
 | Team packages | The claim `statsforge-team-packages` | Gone. Projects that use them can't be installed again. |
-| The hub's records | The `statsforge` schema in PostgreSQL | People sign in again, and running sessions have to be stopped. Nothing else. |
+| [Scheduled jobs](jobs.md) | `statsforge_jobs` and `statsforge_job_runs`, in the `statsforge` schema in PostgreSQL | Gone, with their code, schedules, approvals and logs |
+| The hub's other records | The same schema | People sign in again, and running sessions have to be stopped. Nothing else. |
 | Settings, `pixi.toml`, `pixi.lock` and packs | Your platform folder, in Git | You'd have to write them again |
 | The image | Your registry | Build it again from the platform folder |
 | Secrets | Your vault | Make new ones. With new `crypt-keys` or a new `cookie-secret`, people sign in again. |
@@ -79,7 +80,7 @@ A test in a small cluster took under two minutes, with almost no data. In real u
 | --- | --- |
 | One person's or team's files | Restore them from a snapshot into the same claim. Nothing has to stop. |
 | A table | Restore it into the team's schema. Nothing has to stop. |
-| Only the hub's records | Stop the application and all sessions. Make the empty `statsforge` schema again, as in the [database guide](database.md), and start. |
+| Only the hub's records | Stop the application and all sessions. Make the empty `statsforge` schema again, as in the [database guide](database.md), restore the two [job tables](jobs.md#what-postgresql-has-to-do) if you have jobs, and start. |
 
 ## Outages
 
@@ -90,6 +91,7 @@ There is one hub, because JupyterHub supports only one. While its pod is down, n
 | You deploy or restart the application | JupyterLab can't be reached for less than a minute, then reconnects. Calculations go on, but reading team data or adding packages fails until then. | Choose a quiet time, and tell people. |
 | Its pod crashes | The same | Nothing. Kubernetes starts a new one. |
 | Its node fails | The same, for longer. Kubernetes waits five minutes before it gives up on a node, and some storage takes longer to let go of `statsforge-team-packages`. | If you're sure that the node is off, delete the pod with `--force`. Never do that while it may still run, because two hubs damage each other's records. |
+| Anything stops jobs from starting on time | Jobs start late, [once for all the times they missed](jobs.md#when-something-is-late) | Nothing. If you restored an old backup, check each job first, because one that was due since then starts right away. |
 | A node with sessions fails | Those sessions end, with whatever was only in memory | People start new ones. |
 | PostgreSQL is down | No sign-in, new sessions or team tables. Open sessions keep working with files. | Nothing. It recovers by itself. The hub's own health check stays green, so watch the database separately. |
 | The identity provider is down | No sign-in and no new sessions. Running ones go on. | Nothing |

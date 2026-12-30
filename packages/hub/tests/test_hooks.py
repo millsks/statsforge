@@ -125,3 +125,27 @@ def test_a_launch_that_breaks_gives_its_place_back(hub):
 def test_checking_and_taking_a_place_is_one_step(hub):
     assert not inspect.iscoroutinefunction(hub.apply)
     assert not asyncio.iscoroutine(hub.apply(hub.register("ana"), {"team": FRAUD, "pack": "data-science"}))
+
+
+def test_only_the_scheduler_starts_an_accounts_session(hub):
+    account = "job:retail-banking:fraud-analytics"
+    spawner, started = hub.register(account), []
+    spawner.name, spawner.apply_launch = "run-1", lambda launch, settings: started.append(launch)
+    assert not hub.check(spawner)
+    hub.apply = make_apply_user_options(hub.settings, lambda username, server: (FRAUD, "data-science", server))
+    assert hub.check(spawner)
+    assert (started[0].job, started[0].team.key, started[0].username) == ("run-1", FRAUD, account)
+    # The session is recorded with this team, and the gateway goes by that.
+    spawner.orm_spawner.user_options = {"team": OTHER, "pack": "data-science"}
+    assert not hub.check(spawner)
+
+
+def test_jobs_take_nobodys_place(hub):
+    hub.apply = make_apply_user_options(hub.settings, lambda username, server: (FRAUD, "data-science", server))
+    limit = hub.settings.team(FRAUD).max_sessions
+    for number in range(limit):
+        spawner = hub.register(f"job:retail-banking:fraud-analytics{number}")
+        spawner.name = "run-1"
+        assert hub.check(spawner)
+    assert all(hub.check(hub.register(f"person{number}")) for number in range(limit))
+    assert not hub.check(hub.register("one-too-many"))

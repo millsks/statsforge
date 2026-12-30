@@ -21,13 +21,17 @@ Files are safer than environment variables here. A file can change while the pro
 
 Make the keys and tokens with `openssl rand -hex 32`. A line break at the end of a file is ignored.
 
-Shared passwords for package sources are separate. See [Package sources](package-sources.md). So are the two authorities that sign certificates. See [Encrypt connections](encryption.md).
+These are separate:
+
+- Shared passwords for package sources. See [Package sources](package-sources.md).
+- The client secrets of teams' job accounts, which only the hub reads. See [Run jobs on a schedule](jobs.md#set-up-a-teams-job-account).
+- The two authorities that sign certificates. See [Encrypt connections](encryption.md).
 
 ## Where to put them
 
 | Where | Folder |
 | --- | --- |
-| Local development | `.dev/secrets/hub`, `gateway` and `packages`. `pixi run dev` makes them. |
+| Local development | `.dev/secrets/hub`, `gateway`, `packages` and `jobs`. `pixi run dev` makes them. |
 | Kubernetes | Mounted from Secrets at `/etc/statsforge-secrets` in each container |
 | Anywhere else | Set `STATSFORGE_SECRETS` to a folder that only that process's account can read |
 
@@ -38,6 +42,7 @@ On Kubernetes, the manifests expect these Secrets, with the file names above as 
 | `statsforge-hub` | `hub-database-password`, `oidc-client-secret`, `crypt-keys`, `cookie-secret` |
 | `statsforge-data` | `database-read-password`, `database-write-password`, and the two `object-storage` keys if you use them |
 | `statsforge-internal` | `proxy-token`, `gateway-token` |
+| `statsforge-jobs`, if teams schedule jobs | `<organization>--<team>` for each of them |
 | `statsforge-certificates` | Four files that [one command makes](encryption.md#set-it-up) |
 
 ```
@@ -58,6 +63,7 @@ Kubernetes can take a minute or two to update the files after a Secret changes.
 | Database passwords | No | Change it in the database and the file at about the same time. Open connections keep working. New ones fail until both match, so alternating between two database users avoids any gap. If the database also closes the hub's open connection, one request can fail before the hub reconnects. |
 | Object storage keys | No | Make a second key, change both files, then delete the old one. |
 | `oidc-client-secret` | No | Add the new one at your identity provider, change the file, then remove the old one. The hub reads it for every sign-in. |
+| A team's job secret | No | The same. The hub reads it before every run. |
 | `crypt-keys` | Yes | Put the new key on the first line and keep the old one below it, then restart. Remove the old key after a week or so. Anyone whose details still use it signs in again. |
 | `cookie-secret` | Yes | Change the file and restart. Everyone signs in again. |
 | `proxy-token`, `gateway-token` | Yes | Change the Secret, then restart right away. |

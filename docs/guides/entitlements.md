@@ -22,6 +22,8 @@ Someone with both roles in a team gets the higher one. Anything that doesn't mat
 
 To limit what someone sees within a team, such as one region's rows, add claims to [data rules](data-rules.md).
 
+[Scheduled jobs](jobs.md) use the same entitlements, through an account for each team.
+
 ## What to ask your IdP team
 
 - Send the claim in the userinfo response. Statsforge reads it there, not from the ID token.

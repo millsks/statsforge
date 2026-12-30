@@ -27,6 +27,7 @@ from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import OperationalError
 
 from .dburl import HubDatabaseError, check_schema, in_schema, with_password
+from .job_store import PREFIX as JOB_TABLES
 from .secretfiles import SecretError, SecretFiles
 from .settings import load_settings
 
@@ -208,8 +209,9 @@ def _is_copy(name: str) -> bool:
 
 
 def _tables(connection: Connection) -> list[str]:
-    """The tables in the hub's schema, and the one that describes the copy."""
-    return [name for name in inspect(connection).get_table_names() if name == COPY or not _is_copy(name)]
+    """JupyterHub's tables, and the one that describes the copy. Scheduled jobs' own never change with JupyterHub."""
+    names = inspect(connection).get_table_names()
+    return [name for name in names if name == COPY or not (_is_copy(name) or name.startswith(JOB_TABLES))]
 
 
 def _quoted(connection: Connection, name: str) -> str:

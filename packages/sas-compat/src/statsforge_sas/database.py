@@ -5,6 +5,7 @@ The gateway checks your team on every request. No password or storage key exists
 
 import os
 import tempfile
+import time
 import warnings
 from dataclasses import dataclass
 from urllib.parse import quote
@@ -12,6 +13,7 @@ from urllib.parse import quote
 import pandas as pd
 import pyarrow as pa
 import requests
+from urllib3.exceptions import NewConnectionError
 
 from .sources import authority
 
@@ -31,6 +33,15 @@ LIMITS = {
 }
 
 
+JOBS_WAIT = 300
+HUB_AWAY = "The hub isn't answering"  # what the gateway says before it has done anything
+
+
+def _never_arrived(error: requests.ConnectionError) -> bool:
+    reason = getattr(error.args[0] if error.args else None, "reason", None)
+    return isinstance(error, requests.ConnectTimeout) or isinstance(reason, NewConnectionError)
+
+
 class DatabaseLibrary:
     def __init__(self, name: str):
         self.name = name
@@ -43,10 +54,23 @@ class DatabaseLibrary:
         if table is not None:
             url += f"/{quote(table, safe='')}"
         headers = {"Authorization": f"token {os.environ.get('JUPYTERHUB_API_TOKEN', '')}"}
-        try:
-            response = requests.request(method, url, headers=headers, timeout=(10, 900), verify=authority(), **options)
-        except requests.ConnectionError:
-            raise DataError("The data gateway isn't answering.") from None
+        # Nobody is there to run a job's code again, so it waits while Statsforge restarts.
+        patience = time.monotonic() + (JOBS_WAIT if os.environ.get("STATSFORGE_JOB") else 0)
+        while True:
+            if hasattr(options.get("data"), "seek"):
+                options["data"].seek(0)
+            try:
+                response = requests.request(
+                    method, url, headers=headers, timeout=(10, 900), verify=authority(), **options
+                )
+            except requests.ConnectionError as error:
+                # A save that was cut off may have worked, and doing it again could add the rows twice.
+                if time.monotonic() > patience or (method == "PUT" and not _never_arrived(error)):
+                    raise DataError("The data gateway isn't answering.") from None
+            else:
+                if time.monotonic() > patience or response.status_code != 503 or HUB_AWAY not in response.text:
+                    break
+            time.sleep(3)
         if not response.ok:
             try:
                 message = response.json()["message"]

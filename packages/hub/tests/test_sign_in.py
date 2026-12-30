@@ -2,6 +2,8 @@
 
 import asyncio
 import base64
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,11 +12,13 @@ pytest.importorskip("oauthenticator", reason="The hub doesn't run here")
 
 from statsforge import devidp
 from statsforge_hub.auth import ClientRefused, SignInUnavailable, StatsforgeAuthenticator
+from statsforge_hub.settings import load_settings
 from tornado import web
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError
 from tornado.httpserver import HTTPServer
 from tornado.testing import bind_unused_port
 
+ROOT = Path(__file__).parents[3]
 POST, BASIC = "client_secret_post", "client_secret_basic"
 CALLBACK = "http://127.0.0.1:8000/hub/oauth_callback"
 
@@ -179,3 +183,78 @@ def test_the_test_idp_ignores_a_broken_header(tmp_path):
 
     for value in ("", "%%%", base64.b64encode(b"\xff\xfe").decode(), base64.b64encode(b"no colon").decode()):
         assert asyncio.run(run(value)) == 401
+
+
+FRAUD_JOBS = "job:retail-banking:fraud-analytics"
+
+
+def sign_in_for_a_job(tmp_path, secret=devidp.JOBS_SECRET, name=FRAUD_JOBS, handler=None, grants=None, method=""):
+    """What a recheck, or a launch, finds out about a job's account."""
+    settings = load_settings(ROOT / "statsforge.toml")
+    file = tmp_path / "users.json"
+
+    async def run():
+        socket, port = bind_unused_port()
+        server = HTTPServer(devidp.make_app(CALLBACK, file))
+        server.add_socket(socket)
+        if grants is not None:
+            file.write_text(json.dumps({"client:statsforge-dev-fraud-jobs": grants}))
+        authenticator = StatsforgeAuthenticator(
+            server_url=f"http://127.0.0.1:{port}", token_auth_method=method, settings=settings, manage_groups=True
+        )
+        authenticator.read_job_secret, seen = lambda team: secret, []
+        authenticator.job_access_seen = lambda team, groups: seen.append((team.key, groups))
+        authenticator.data_claims = {"pii"}
+        authenticator.stop_session = lambda user, name: seen.append(f"stopped {name}")
+        spawner = SimpleNamespace(ready=True, user_options={"team": "retail-banking/fraud-analytics"}, can_write=True)
+        user = SimpleNamespace(name=name, spawners={"run-1": spawner})
+        try:
+            return await authenticator.refresh_user(user, handler), seen
+        finally:
+            server.stop()
+
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize("method", [POST, BASIC])
+def test_a_job_signs_in_as_its_team(tmp_path, method):
+    refreshed, seen = sign_in_for_a_job(tmp_path, method=method)
+    groups = {"retail-banking/fraud-analytics", "retail-banking/fraud-analytics:member"}
+    assert refreshed["groups"] == groups and seen == [("retail-banking/fraud-analytics", groups)]
+    more = [
+        "statsforge:retail-banking:fraud-analytics:member",
+        "statsforge:commercial-banking:credit-risk:admin",
+        "pii",
+    ]
+    assert sign_in_for_a_job(tmp_path, grants=more)[0]["groups"] == {*groups, "claim:pii"}
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"secret": "wrong"}, "refused the team's job account"),
+        ({"grants": []}, "no entitlement for the team"),
+        ({"grants": ["statsforge:commercial-banking:credit-risk:member"]}, "no entitlement for the team"),
+        ({"name": "job:retail-banking:gone"}, "no job account any more"),
+    ],
+)
+def test_a_job_without_access_stops(tmp_path, options, message):
+    refreshed, seen = sign_in_for_a_job(tmp_path, **options)
+    assert refreshed["groups"] == set() and "stopped run-1" in seen
+    with pytest.raises(web.HTTPError, match=message) as refused:
+        sign_in_for_a_job(tmp_path, handler=object(), **options)
+    assert refused.value.status_code == 403
+
+
+def test_a_job_that_becomes_a_reader_stops_and_an_outage_stops_nothing(tmp_path, monkeypatch):
+    _, seen = sign_in_for_a_job(tmp_path, grants=["statsforge:retail-banking:fraud-analytics:reader"])
+    assert "stopped run-1" in seen
+    monkeypatch.setattr(devidp.Signer, "sign", lambda self, claims: 1 / 0)  # the service answers with a 500
+    with pytest.raises(SignInUnavailable):
+        sign_in_for_a_job(tmp_path, handler=None)
+
+
+def test_nobody_can_sign_in_as_a_job():
+    authenticator = StatsforgeAuthenticator(server_url="http://127.0.0.1:1")
+    allowed = [asyncio.run(authenticator.check_allowed(name, {"groups": {"x"}})) for name in ("ana", FRAUD_JOBS)]
+    assert allowed == [True, False]

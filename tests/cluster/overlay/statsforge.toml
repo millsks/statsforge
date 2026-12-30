@@ -12,6 +12,7 @@ client_id = "statsforge-dev"
 authorize_url = "http://127.0.0.1:8090/authorize"
 token_url = "http://127.0.0.1:8090/token"
 userinfo_url = "http://127.0.0.1:8090/userinfo"
+jwks_url = "http://127.0.0.1:8090/keys"
 token_auth_method = "client_secret_basic"
 
 [kubernetes]
@@ -38,6 +39,7 @@ cpu_limit = 0.5
 mem_limit = "1G"
 libraries.fraud = { kind = "sas", claim = "sas-fraud" }
 libraries.warehouse = { kind = "postgres", schema = "fraud" }
+jobs.client_id = "statsforge-dev-fraud-jobs"
 
 [organizations.commercial-banking]
 title = "Commercial Banking"
@@ -48,6 +50,7 @@ title = "Credit Risk"
 cpu_limit = 0.5
 mem_limit = "1G"
 libraries.warehouse = { kind = "postgres", schema = "credit" }
+jobs.client_id = "statsforge-dev-credit-jobs"
 
 [organizations.commercial-banking.teams.quick-look]
 title = "Quick Look"
