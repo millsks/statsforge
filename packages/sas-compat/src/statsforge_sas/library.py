@@ -5,10 +5,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 
 from .copies import CantSave, Copies
 from .database import DataError
-from .files import DATASET, OTHER_FILES, TRANSPORT, SasFile, read_sas_file
+from .files import DATASET, OTHER_FILES, TRANSPORT, SasFile, finish, read_sas_file, read_stored
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,41 @@ class Dataset:
     def remove_copy(self) -> bool:
         """Delete the copy that ``convert`` made. Returns False if there was none. The SAS file stays."""
         return self.copies.remove(self.path)
+
+    @property
+    def rows(self) -> int | None:
+        """How many rows there are, without reading them. None if the file doesn't say."""
+        if self._is_parquet:
+            return pq.read_metadata(self.path).num_rows
+        copy = self.copies.find(self.path)
+        return copy.rows if copy and copy.current else read_sas_file(self.path, names_only=True).rows
+
+    def pieces(self, rows: int = 10_000):
+        """The rows a part at a time, for a table that is too large to read at once. Later parts are larger."""
+        if self._is_parquet:
+            with pq.ParquetFile(self.path) as file:
+                if not file.metadata.num_rows:
+                    yield file.read().to_pandas()
+                for batch in file.iter_batches(batch_size=rows):
+                    yield batch.to_pandas()
+            return
+        from .formats import team_formats
+
+        catalog, words = self.catalog if self.path.suffix.lower() == DATASET else None, team_formats()
+        copy = self.copies.find(self.path)
+        if copy and copy.current and copy.rows:
+            yield from (piece.frame for piece in copy.pieces(rows, catalog, words))
+            return
+        done, encoding = 0, copy.about["encoding"] if copy else None
+        while True:
+            piece, file_encoding = read_stored(self.path, rows=rows, skip=done, encoding=encoding)
+            count = len(piece.frame)
+            if count or not done:
+                yield finish(self.path, piece, catalog, file_encoding, words).frame
+            done += count
+            if count < rows:
+                return
+            rows = min(rows * 2, 200_000)
 
     @property
     def labels(self) -> dict[str, str | None]:

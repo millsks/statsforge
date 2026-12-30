@@ -88,6 +88,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Convert DATA steps](docs/guides/data-step.md): merges, retained values, lags and dates that follow SAS's rules
 - [Use SAS formats](docs/guides/formats.md): how numbers and dates look, words in place of codes, and formats from PROC FORMAT
 - [Make reports](docs/guides/reports.md): grouped tables with totals, saved as Excel, HTML, PDF, PowerPoint or Word
+- [Look at data](docs/guides/data-viewer.md): browse libraries and filter tables in JupyterLab, without code
 - [Read SAS files](docs/guides/read-sas-files.md): what can be read, and how dates, labels and encodings work
 - [Compare results with SAS](docs/guides/compare-with-sas.md): check a rebuilt program against SAS output
 
@@ -98,9 +99,8 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 | `packages/hub` | Claims, settings, launch rules and JupyterHub configuration |
 | `packages/gateway` | The data gateway and the package gateway, the only parts that can sign in to the team database and private package sources |
 | `packages/spawners` | How a session starts, locally and on Kubernetes |
-| `packages/sas-compat` | Named libraries, SAS file reading and comparisons with SAS output |
+| `packages/sas-compat` | Named libraries, the data viewer, reports, SAS file reading and comparisons with SAS output |
 | `packages/cli` | The `statsforge` command, the SAS program scanner and the test IdP |
-| `packages/labext` | JupyterLab extensions (empty) |
 | `packs` | One manifest per software pack |
 | `demos` | Scripts that make the recordings |
 | `docs` | Architecture, decisions, guides, demos and infographics |

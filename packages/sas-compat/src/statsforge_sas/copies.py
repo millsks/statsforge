@@ -127,13 +127,21 @@ class Copy:
                 )
             else:
                 table = file.read(columns=wanted)
-        frame = table.to_pandas()
+        return self._finish(table.to_pandas(), coded, names, catalog, words)
+
+    def _finish(self, frame, coded, names, catalog, words):
         codes = {name: frame.pop(CODES + name).to_numpy(object) for name in coded}
         if names is not None:
             frame = frame[names]
         codes = {name: found for name, found in codes.items() if (found != "").any()}
         result = SasFile(frame, self.about["labels"], self.about["formats"], codes)
         return finish(self.source, result, catalog, self.about["file_encoding"], words)
+
+    def pieces(self, rows: int, catalog=None, words=None):
+        """The same as ``read``, a part at a time."""
+        with pq.ParquetFile(self.path) as file:
+            for batch in file.iter_batches(batch_size=rows):
+                yield self._finish(batch.to_pandas(), self.about["coded"], None, catalog, words)
 
     def _schema(self, file, names):
         schema = file.schema_arrow

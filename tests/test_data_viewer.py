@@ -1,0 +1,123 @@
+"""The data viewer, in a real browser. `pixi run check-viewer` runs it."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+import numpy as np
+import pandas as pd
+import pytest
+
+playwright = pytest.importorskip("playwright.sync_api", reason="run it with `pixi run check-viewer`")
+pyreadstat = pytest.importorskip("pyreadstat")
+
+
+@pytest.fixture
+def lab(tmp_path):
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    folder = tmp_path / "sas"
+    folder.mkdir()
+    (tmp_path / "work").mkdir()
+    rows = 2000
+    alerts = pd.DataFrame(
+        {
+            "ALERT": range(1, rows + 1),
+            "AMOUNT": [None if n % 50 == 0 else n * 1.25 for n in range(rows)],
+            "REGION": np.resize(["EAST", "WEST", "", "<img src=x onerror=alert(1)>"], rows),
+            "OPENED": pd.to_datetime("2026-01-01") + pd.to_timedelta(np.arange(rows) % 300, "D"),
+        }
+    )
+    alerts["OPENED"] = alerts["OPENED"].dt.date
+    labels = {"ALERT": "Alert number", "AMOUNT": "Amount in dollars", "REGION": "Region", "OPENED": "Day it was opened"}
+    pyreadstat.write_xport(alerts, folder / "alerts.xpt", column_labels=labels, file_format_version=5)
+    alerts.head(3).to_parquet(folder / "small.parquet")
+    (folder / "broken.sas7bdat").write_bytes(b"not a dataset")
+    settings = {"fraud": {"kind": "sas", "path": str(folder)}, "warehouse": {"kind": "postgres"}}
+    environment = {**os.environ, "HOME": str(tmp_path), "STATSFORGE_LIBRARIES": json.dumps(settings)}
+    environment.pop("STATSFORGE_DATA_URL", None)
+    root = ["--allow-root"] if os.geteuid() == 0 else []
+    options = [f"--port={port}", "--no-browser", "--IdentityProvider.token=t", f"--ServerApp.root_dir={tmp_path}/work"]
+    with open(tmp_path / "log.txt", "w") as log:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "jupyterlab", *options, *root], env=environment, stdout=log, stderr=log
+        )
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(120):
+        try:
+            urllib.request.urlopen(f"{url}/api?token=t", timeout=2)  # noqa: S310
+            break
+        except OSError:
+            time.sleep(0.5)
+    yield url
+    process.kill()
+    process.wait()
+
+
+def picture(page, name):
+    if folder := os.environ.get("STATSFORGE_PICTURES"):
+        page.screenshot(path=f"{folder}/{name}.png")
+
+
+def test_browsing_and_filtering(lab):
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        context = browser.new_context(viewport={"width": 1200, "height": 760})
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=lab)
+        page = context.new_page()
+        alarms = []
+        page.on("dialog", lambda box: (alarms.append(box.message), box.dismiss()))
+        page.goto(f"{lab}/lab?token=t")
+        page.get_by_role("tab", name="Data libraries").click(timeout=60_000)
+        side = page.locator("#statsforge-data")
+
+        side.get_by_role("button", name="fraud").click()
+        side.get_by_role("button", name="alerts").wait_for()
+        side.get_by_label("Find a table").fill("sma")
+        assert not side.get_by_role("button", name="alerts").is_visible()
+        side.get_by_label("Find a table").fill("")
+        side.get_by_role("button", name="warehouse").click()
+        side.get_by_text("No data gateway is configured").wait_for()
+
+        side.get_by_role("button", name="alerts").click()
+        table = page.locator(".sf-table")
+        status = table.get_by_role("status")
+        page.get_by_text("The first 500 rows").wait_for()
+        assert table.locator("thead th").nth(2).inner_text().split("\n") == ["AMOUNT", "Amount in dollars"]
+        assert table.locator("tbody tr").nth(1).locator("td").all_inner_texts() == ["2", "1.25", "WEST", "2026-01-02"]
+        picture(page, "viewer")
+
+        table.get_by_role("button", name="Show more rows").click()
+        page.get_by_text("The first 1,500 rows").wait_for()
+
+        table.get_by_label("Column").select_option("AMOUNT")
+        table.get_by_label("Condition").select_option(">=")
+        table.get_by_label("Value").fill("lots")
+        table.get_by_role("button", name="Add filter").click()
+        table.get_by_text("AMOUNT needs a number, such as 1000 or 0.5, not 'lots'.").wait_for()
+        table.get_by_label("Value").fill("2400")
+        table.get_by_role("button", name="Add filter").click()
+        table.get_by_text("79 rows that match").wait_for()
+        table.get_by_label("Column").select_option("REGION")
+        table.get_by_label("Condition").select_option("=")
+        table.get_by_label("Value").fill("EAST")
+        table.get_by_role("button", name="Add filter").click()
+        page.wait_for_function("document.querySelectorAll('.sf-table tbody tr').length < 30")
+        picture(page, "viewer-filters")
+
+        table.get_by_role("button", name="Copy Python").click()
+        page.wait_for_timeout(300)
+        code = page.evaluate("navigator.clipboard.readText()")
+        assert "table['AMOUNT'] >= 2400" in code and "table['REGION']" in code
+        table.get_by_role("button", name="Remove the filter: AMOUNT is at least 2400").click()
+        status.get_by_text("500 rows that match").wait_for()
+        assert not alarms  # text from the data is only text
+
+        side.get_by_role("button", name="broken").click()
+        page.get_by_role("alert").get_by_text("isn't a SAS dataset").wait_for()
+        browser.close()

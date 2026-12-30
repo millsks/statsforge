@@ -1,0 +1,33 @@
+# Look at data
+
+The data viewer shows a team's tables in JupyterLab, without any code. Click the table icon on the left to see the libraries your team can use. Click a library to list its tables, and a table to open it.
+
+It works for SAS files, database tables and object storage.
+
+## What you see
+
+- **The first 500 rows,** with **Show more rows** below them for up to 5,000. Very wide tables show fewer.
+- **Labels** under the column names, from SAS or from the comments in the database. Rest the pointer on a column to see its format and type.
+- **The same values that Python gives you.** Coded values show the words from your [formats](formats.md), and dates look like `2026-01-31`. A dot is a missing number or date, and an empty cell is missing text.
+
+The viewer only reads. It can't change a table.
+
+## Filter
+
+Choose a column and a condition, type a value, and click **Add filter**. A row has to match every filter. Click a filter to remove it.
+
+Upper and lower case matter in text. In SAS files, filters look for what the viewer shows, so use `Eastern` and not `EAST` if a format changes it.
+
+In a large SAS file, a search stops after 30 seconds and says how many rows it looked at. A [faster copy](read-sas-files.md#make-large-files-fast) of the file helps.
+
+## Go on in Python
+
+**Copy Python** copies the code that reads the same rows, with your filters. Paste it into a notebook cell. The code reads every row that matches, not only the ones on the screen.
+
+## Who sees what
+
+Database tables come through the data gateway, as they do in a notebook. [Data rules](data-rules.md) apply, a note says when you see only part of a table, and each read is in the audit log.
+
+## How it works
+
+The browser part is `packages/sas-compat/jupyter/data-viewer`, and `viewer.py` does the reading. Each request runs in its own process, so a damaged file can't stop JupyterLab. Requests that take longer than two minutes are stopped.
