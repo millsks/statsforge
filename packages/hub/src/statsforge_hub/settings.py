@@ -12,6 +12,10 @@ from .claims import DEFAULT_PATTERN, EntitlementRules, is_slug
 WEB_PORT, PROXY_API_PORT, HUB_PORT, GATEWAY_PORT, PACKAGES_PORT, SESSION_PORT = 8000, 8001, 8081, 8082, 8083, 8888
 
 
+# How the hub can send its client secret, by the names that OpenID Connect gives them.
+TOKEN_AUTH_METHODS = ("client_secret_post", "client_secret_basic")
+
+
 class SettingsError(ValueError):
     pass
 
@@ -255,12 +259,27 @@ def _library(where: str, library: dict, app_schema: str) -> dict:
 def _web_address(where: str, value, secret: bool = False) -> str:
     parts = urlsplit(value) if isinstance(value, str) else None
     if not parts or parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment:
-        raise SettingsError(f"{where}: use a full address, such as https://packages.example.com/python/simple")
+        raise SettingsError(f"{where}: use a full address, such as https://example.com/some/place")
     if parts.username or parts.password:
         raise SettingsError(f"{where}: don't put a user name, password or token in an address")
     if secret and parts.scheme != "https" and parts.hostname not in ("127.0.0.1", "localhost"):
-        raise SettingsError(f"{where}: a source with a sign-in needs https")
+        raise SettingsError(f"{where}: use https, because a secret is sent there")
     return value.rstrip("/")
+
+
+def _sign_in(oidc: dict) -> dict:
+    names = ("authorize_url", "token_url", "userinfo_url")
+    if not oidc.get("server_url") and any(name in oidc for name in names):
+        for name in names:
+            if not oidc.get(name):
+                raise SettingsError(f"oidc.{name}: set this too, or use server_url instead of the three addresses")
+    for name in ("server_url", *names):
+        if name in oidc:
+            _web_address(f"oidc.{name}", oidc[name], secret=name != "authorize_url")
+    method = oidc.get("token_auth_method", "")
+    if method and method not in TOKEN_AUTH_METHODS:
+        raise SettingsError(f"oidc.token_auth_method: use {' or '.join(TOKEN_AUTH_METHODS)}, or leave it out")
+    return oidc
 
 
 def _sources(data: dict, organizations: dict) -> dict[str, Source]:
@@ -458,7 +477,7 @@ def load_settings(path: str | Path) -> Settings:
             projects=org.get("projects", True) is True,
         )
 
-    oidc = data.get("oidc", {})
+    oidc = _sign_in(data.get("oidc", {}))
     try:
         entitlements = EntitlementRules(
             oidc.get("entitlements_pattern", DEFAULT_PATTERN), oidc.get("entitlement_names", {})

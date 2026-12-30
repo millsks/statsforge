@@ -9,9 +9,8 @@ spawner = "kubernetes"
 [oidc]
 title = "single sign-on"
 client_id = "statsforge"
-authorize_url = "https://sso.example.com/as/authorization.oauth2"
-token_url = "https://sso.example.com/as/token.oauth2"
-userinfo_url = "https://sso.example.com/idp/userinfo.openid"
+server_url = "https://sso.example.com"  # its other addresses are found from there
+# token_auth_method = "client_secret_basic"  # only if your identity provider's own description is wrong for this client
 entitlements_claim = "entitlements"
 entitlements_pattern = "statsforge:{organization}:{team}:{role}"
 

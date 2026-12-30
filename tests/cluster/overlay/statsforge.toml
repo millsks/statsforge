@@ -12,6 +12,7 @@ client_id = "statsforge-dev"
 authorize_url = "http://127.0.0.1:8090/authorize"
 token_url = "http://127.0.0.1:8090/token"
 userinfo_url = "http://127.0.0.1:8090/userinfo"
+token_auth_method = "client_secret_basic"
 
 [kubernetes]
 home_storage_class = "shared-files"

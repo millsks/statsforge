@@ -53,7 +53,8 @@ class Project:
             raise ProjectError(f"statsforge.toml: {error}") from None
         hub = self.settings.hub
         self.public_url = hub["public_url"].rstrip("/")
-        self.idp_url = self.settings.oidc["authorize_url"].removesuffix("/authorize")
+        oidc = self.settings.oidc
+        self.idp_url = (oidc.get("server_url") or oidc["authorize_url"].removesuffix("/authorize")).rstrip("/")
         self.hub_port = hub.get("internal_port", HUB_PORT)
         self.data_port = self.settings.data.get("port", GATEWAY_PORT)
         self.packages_port = self.settings.package_gateway.get("port", PACKAGES_PORT)
