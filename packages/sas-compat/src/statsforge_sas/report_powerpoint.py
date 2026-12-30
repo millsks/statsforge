@@ -33,6 +33,7 @@ from .database import DataError
 from .report import Column, Style, Table, Text, readable_on
 from .report_chart import INK, Chart
 from .report_excel import _long, number_format
+from .report_fit import fit, lines
 from .report_html import _empty_after, _runs
 
 MOST_SLIDES = 10  # for one table
@@ -116,20 +117,20 @@ class _Deck:
 
     def notes(self, slide, more: str = "") -> int:
         """Footnotes at the bottom of the slide. Returns the height that they take."""
-        lines = [line for line in (more, *self.report.all_footnotes) if line]
-        if not lines:
+        notes = [line for line in (more, *self.report.all_footnotes) if line]
+        if not notes:
             return 0
         left, top, width, height = self.area
-        rows = sum(_lines(line, 10, width) for line in lines)
+        rows = sum(lines(line, 10, width) for line in notes)
         tall = Pt(rows * 12.5 + 8)
         box = slide.shapes.add_textbox(left, top + height - tall, width, tall)
-        self.write(box.text_frame, lines, 10)
+        self.write(box.text_frame, notes, 10)
         return tall
 
-    def write(self, frame, lines, size, **options):
+    def write(self, frame, texts, size, **options):
         frame.word_wrap, frame.auto_size = True, MSO_AUTO_SIZE.NONE
         frame.margin_left = frame.margin_right = 0
-        for place, line in enumerate(lines):
+        for place, line in enumerate(texts):
             paragraph = frame.paragraphs[0] if place == 0 else frame.add_paragraph()
             paragraph.space_after = Pt(options.get("after", 0))
             run = paragraph.add_run()
@@ -142,7 +143,7 @@ class _Deck:
         pages, used = [[]], 0
         for paragraph in paragraphs:
             for piece in _split(paragraph, 18, width, most):
-                rows = _lines(piece, 18, width) + 0.5
+                rows = lines(piece, 18, width) + 0.5
                 if pages[-1] and used + rows > most:
                     pages.append([])
                     used = 0
@@ -157,7 +158,7 @@ class _Deck:
     def table(self, table: Table):
         title = table.title or self.report.title
         room = self.area[3] - self._notes_height()
-        size, widths = _fit(table, self.area[2])
+        size, widths = _widths(table, self.area[2])
         pages = _pages(table, size, widths, room)
         if len(pages) > MOST_SLIDES:
             raise DataError(
@@ -170,8 +171,8 @@ class _Deck:
             self.notes(made)
 
     def _notes_height(self) -> int:
-        lines = self.report.all_footnotes
-        return Pt(sum(_lines(line, 10, self.area[2]) for line in lines) * 12.5 + 16) if lines else 0
+        notes = self.report.all_footnotes
+        return Pt(sum(lines(line, 10, self.area[2]) for line in notes) * 12.5 + 16) if notes else 0
 
     def _grid(self, slide, table: Table, size, widths, title):
         left, top, _, _ = self.area
@@ -532,71 +533,25 @@ def _area(deck, layout, layouts) -> tuple[int, int, int, int]:
 
 # --- Fitting tables ----------------------------------------------------------------------
 
-_NARROW, _WIDE = set("ijltfrI.,:;'|!()[]- "), set("mwMWGOQ%@")
 
-
-def _length(text: str, size: float, bold: bool = False) -> float:
-    """Roughly how long a line of text is, in points. A little too long is better than too short."""
-    parts = sum(0.33 if one in _NARROW else 0.92 if one in _WIDE else 0.7 if one.isupper() else 0.57 for one in text)
-    return parts * size * (1.08 if bold else 1)
-
-
-def _lines(text: str, size: float, width: int, bold: bool = False) -> int:
-    """How many lines a text takes, broken between words."""
-    room, count, used = width / 12700, 1, 0.0
-    space = _length(" ", size, bold)
-    for word in text.split(" "):
-        long = _length(word, size, bold)
-        if used and used + space + long > room:
-            count, used = count + 1, 0.0
-        if long > room:  # broken inside the word
-            count += int(long // room)
-            long %= room
-        used += long + (space if used else 0)
-    return count
+def _widths(table: Table, width: int) -> tuple[int, list[int]]:
+    if found := fit(table, width, SIZES):
+        return found
+    raise DataError(
+        f"The table {table.title or 'without a title'!r} has {len(table.columns)} columns, which is too wide for a "
+        "slide. Show fewer columns, or save it as Excel."
+    )
 
 
 def _split(text: str, size: float, width: int, most: int) -> list[str]:
     """Pieces of a paragraph that each fit on a slide."""
     pieces, words = [], []
     for word in text.split(" "):
-        if words and _lines(" ".join([*words, word]), size, width) > most:
+        if words and lines(" ".join([*words, word]), size, width) > most:
             pieces.append(" ".join(words))
             words = []
         words.append(word)
     return [*pieces, " ".join(words)]
-
-
-def _fit(table: Table, width: int) -> tuple[int, list[int]]:
-    """The largest text that fits, and how wide each column is."""
-    shown = [column.shown for column in table.columns]
-    for size in SIZES:
-        wants, needs = [], []
-        for place, column in enumerate(table.columns):
-            heading = [cells for line in table.headings() for cells in line if cells[1] == place and cells[2] == 1]
-            words = [word for text, *_ in heading for word in text.split()]
-            texts = shown[place] or [""]
-            pad = size * 1.3 + 2
-            least = max((_length(word, size, True) for word in words), default=0)
-            full = max(_length(text, size, True) for text in texts)
-            # Numbers are never broken. Text may be, between words.
-            tight = (
-                full if column.numeric else max(_length(word, size, True) for text in texts for word in text.split(" "))
-            )
-            needs.append(max(least, tight) + pad)
-            wants.append(max(least, min(full, 260 if not column.numeric else full)) + pad)
-        room = width / 12700
-        if sum(wants) <= room:
-            # A small table isn't stretched all the way, because numbers far apart are hard to follow.
-            stretch = min(room / sum(wants), 1.6)
-            return size, [int(want * stretch * 12700) for want in wants]
-        if sum(needs) <= room:
-            share = (room - sum(needs)) / (sum(wants) - sum(needs))
-            return size, [int((need + (want - need) * share) * 12700) for need, want in zip(needs, wants, strict=True)]
-    raise DataError(
-        f"The table {table.title or 'without a title'!r} has {len(table.columns)} columns, which is too wide for a "
-        "slide. Show fewer columns, or save it as Excel."
-    )
 
 
 def _heading_heights(table: Table, size, widths) -> list[int]:
@@ -605,7 +560,7 @@ def _heading_heights(table: Table, size, widths) -> list[int]:
         for text, place, wide, tall in cells:
             if tall == 1:
                 room = sum(widths[place : place + wide]) - Pt(size * 1.3)
-                found[line] = max(found[line], _lines(text, size, room, True))
+                found[line] = max(found[line], lines(text, size, room, True))
     return [Pt(count * size * 1.2 + size * 0.5 + 1) for count in found]
 
 
@@ -613,7 +568,7 @@ def _heights(table: Table, shown, size, widths) -> list[int]:
     found = []
     for row, kind in enumerate(table.kinds):
         counts = [
-            _lines(shown[place][row], size, widths[place] - Pt(size * 1.3), kind != "data")
+            lines(shown[place][row], size, widths[place] - Pt(size * 1.3), kind != "data")
             for place in range(len(table.columns))
             if kind == "data" or place >= table.groups  # the name of a total covers empty cells
         ]

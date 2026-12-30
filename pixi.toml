@@ -61,6 +61,7 @@ requests = "*"
 xlsxwriter = "3.*"
 matplotlib-base = "3.*"
 python-pptx = "1.*"
+weasyprint = ">=66"
 # For people's own projects. Keep Pixi on the version this workspace requires.
 pixi = "0.87.*"
 pixi-kernel = "*"
@@ -97,6 +98,7 @@ plotly = "*"
 [feature.dev.dependencies]
 openpyxl = "*"  # tests read the workbooks with another program than the one that writes them
 psutil = "*"
+pypdf = "*"  # reads the PDF reports
 pytest = "*"
 ruff = "*"
 tomlkit = "*"
@@ -135,14 +137,19 @@ playwright-python = "*"
 [feature.demos.tasks]
 record = { cmd = "python demos/record.py", description = "Record the demo videos again" }
 
-# Tries the part of a session that runs in the browser.
+# Tries the part of a session that runs in the browser, and whether PDF reports are accessible.
 [feature.browser]
 platforms = ["linux-64", "linux-aarch64", "mac"]
 
 [feature.browser.dependencies]
 playwright-python = "*"
 
+# It has no package for the others.
+[feature.browser.target.linux-64.dependencies]
+verapdf = "1.*"
+
 [feature.browser.tasks]
+check-pdf = { cmd = "pytest -v tests/test_pdf_accessible.py", description = "Check that PDF reports are accessible, with veraPDF" }
 check-warning = { cmd = "pytest -v tests/test_idle_warning.py", description = "Check the warning before an idle session stops, in a browser" }
 check-charts = { cmd = "pytest -v tests/test_charts.py", description = "Check that charts appear without internet access, in a browser" }
 

@@ -17,6 +17,7 @@ dependencies = [
     "pyreadstat",
     "python-pptx",
     "requests",
+    "weasyprint",
     "xlsxwriter",
 ]
 

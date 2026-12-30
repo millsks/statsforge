@@ -1,4 +1,4 @@
-"""Finished reports: describe one once, then save it as Excel, HTML or PowerPoint.
+"""Finished reports: describe one once, then save it as Excel, HTML, PDF or PowerPoint.
 
 >>> from statsforge_sas.report import Report
 >>> report = Report("Customer activity, 2026", footnotes=["Made-up data"])
@@ -55,6 +55,7 @@ class Style:
     template: str = ""  # a PowerPoint file to make slides from, with its own colors and fonts
     title_layout: str = ""  # the names of its layouts, if the ones that are picked aren't right
     content_layout: str = ""
+    paper: str = "Letter"  # for PDF: Letter or A4
 
     def __post_init__(self):
         for color in (self.color, *self.chart_colors):
@@ -66,6 +67,8 @@ class Style:
             raise ValueError("The logo has to be a PNG or JPEG file.")
         if self.template and Path(self.template).suffix.lower() not in (".pptx", ".potx"):
             raise ValueError("The template has to be a PowerPoint file that ends in .pptx or .potx.")
+        if self.paper.lower() not in ("letter", "a4"):
+            raise ValueError("The paper has to be Letter or A4.")
         if self.logo and not self.logo_text:
             raise ValueError("Say what the logo shows with logo_text, for people who can't see it.")
         object.__setattr__(self, "footnotes", tuple(self.footnotes))
@@ -371,11 +374,11 @@ class Report:
         return self
 
     def save(self, file: str | Path) -> Path:
-        """Save the report. The end of the name decides what it is: .xlsx, .html or .pptx."""
+        """Save the report. The end of the name decides what it is: .xlsx, .html, .pdf or .pptx."""
         file = Path(file)
         if not self.parts:
             raise ValueError("The report is empty. Add a table first.")
-        writers: dict[str, Callable] = {".xlsx": _to_excel, ".html": _to_html, ".pptx": _to_powerpoint}
+        writers: dict[str, Callable] = {".xlsx": _to_excel, ".html": _to_html, ".pdf": _to_pdf, ".pptx": _to_powerpoint}
         if file.suffix.lower() not in writers:
             raise ValueError(f"The name has to end in one of {', '.join(writers)}.")
         with _finished(file) as new:
@@ -404,6 +407,12 @@ def _storable(thing):
 
 def _to_excel(report, file):
     from .report_excel import write
+
+    write(report, file)
+
+
+def _to_pdf(report, file):
+    from .report_pdf import write
 
     write(report, file)
 
