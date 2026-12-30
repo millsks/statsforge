@@ -3,7 +3,7 @@
 #   pixi run setup    install everything and make a local database
 #   pixi run dev      run it on this computer
 #
-# To upgrade, change every statsforge version below, run `pixi update`, and test before you deploy.
+# To upgrade, run `pixi exec -s statsforge statsforge upgrade` here, and test before you deploy.
 [workspace]
 name = "platform"
 version = "0.1.0"

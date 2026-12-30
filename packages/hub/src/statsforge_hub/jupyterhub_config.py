@@ -5,7 +5,8 @@ from base64 import b64encode
 from pathlib import Path
 
 from statsforge_hub.auth import StatsforgeAuthenticator
-from statsforge_hub.dburl import check_schema, in_schema, with_password
+from statsforge_hub.database import before_start, hub_address
+from statsforge_hub.dburl import HubDatabaseError, check_schema
 from statsforge_hub.hooks import make_apply_user_options, make_options_form, options_from_form
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import HUB_PORT, PROXY_API_PORT, WEB_PORT, load_settings
@@ -25,10 +26,8 @@ try:
     c.ConfigurableHTTPProxy.auth_token = secrets.get("proxy-token")
     c.StatsforgeAuthenticator.client_secret = secrets.get("oidc-client-secret")
     gateway_token = secrets.get("gateway-token")
-    if not hub["database_url"]:
-        raise SecretError("Set hub.database_url in the settings file.")
-    database_url = with_password(hub["database_url"], lambda: secrets.get("hub-database-password"))
-except SecretError as error:
+    c.JupyterHub.db_url = hub_address(settings, secrets)
+except (HubDatabaseError, SecretError) as error:
     raise SystemExit(str(error)) from None
 except ValueError:
     raise SystemExit("The 'cookie-secret' secret isn't hexadecimal. Make one with `openssl rand -hex 32`.") from None
@@ -39,8 +38,11 @@ c.JupyterHub.bind_url = hub.get("bind_url", f"http://:{WEB_PORT}")
 internal_port = hub.get("internal_port", HUB_PORT)  # sessions talk to the hub here
 c.JupyterHub.hub_port = internal_port
 c.ConfigurableHTTPProxy.api_url = f"http://127.0.0.1:{hub.get('proxy_api_port', PROXY_API_PORT)}"
-c.JupyterHub.db_url = in_schema(database_url, hub["db_schema"])
-check_schema(c.JupyterHub.db_url, hub["db_schema"])
+try:
+    check_schema(c.JupyterHub.db_url, hub["db_schema"])
+    before_start(c.JupyterHub.db_url)  # JupyterHub upgrades its tables next, if they need it
+except HubDatabaseError as error:
+    raise SystemExit(str(error)) from None
 c.JupyterHub.allow_named_servers = True
 c.JupyterHub.named_server_limit_per_user = hub.get("sessions_per_user", 4)
 c.JupyterHub.cleanup_servers = hub.get("stop_sessions_on_exit", False)

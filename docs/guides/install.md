@@ -49,7 +49,7 @@ podman build -t my-platform .
 
 It contains UBI 9, the application and the data science pack, exactly as `pixi.lock` lists them. Only `pixi.toml`, `pixi.lock` and `packs/` are copied in, so settings, passwords and local data stay out. [Packs](packs.md#packs-on-kubernetes) explains how to add more, and the comments in the file explain channels that need a password. If you use your own channels, the build has to be able to reach them.
 
-[What a deployment has to provide](deployment.md) covers the chart.
+[What a deployment has to provide](deployment.md) covers the chart, and [Upgrade, and go back](upgrade.md) what to run around it.
 
 ### Licenses and vulnerabilities
 
@@ -73,7 +73,7 @@ It can also look up known vulnerabilities and enforce a license policy. Do the s
 | `statsforge-spawners` | Starts sessions | The application |
 | `statsforge-sas` | Libraries, SAS files and comparisons | Every session |
 
-Sessions get only `statsforge-sas`, not the code that handles passwords. All five have the same version. To upgrade, change it everywhere in `pixi.toml`, run `pixi update`, and test before you deploy.
+Sessions get only `statsforge-sas`, not the code that handles passwords. All five have the same version. [Upgrade, and go back](upgrade.md) explains how to move to a newer one.
 
 ## Build the packages yourself
 

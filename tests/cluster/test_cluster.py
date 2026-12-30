@@ -329,11 +329,54 @@ def test_a_session_can_start_again_when_its_node_goes_away(sessions, url):
         cluster.kubectl("uncordon", node)
 
 
+AN_EARLIER_DATABASE = """
+import os
+from alembic.script import ScriptDirectory
+from jupyterhub import dbutil
+from statsforge_hub.database import hub_address
+from statsforge_hub.secretfiles import SecretFiles
+from statsforge_hub.settings import load_settings
+url = hub_address(load_settings(os.environ["STATSFORGE_SETTINGS"]), SecretFiles.from_environment())
+scripts = ScriptDirectory(dbutil.ALEMBIC_DIR)
+dbutil.downgrade(url, scripts.get_revision(scripts.get_current_head()).down_revision)
+"""
+
+
+def job(name, works=True):
+    """Run one of deploy/k8s/jobs, and return what it printed."""
+    cluster.apply("configmap statsforge-job-settings", f"--from-file={HERE / 'overlay' / 'statsforge.toml'}")
+    cluster.kubectl("delete", "job", name, "--ignore-not-found")
+    cluster.kubectl(
+        "apply", "-f", cluster.ROOT / "deploy" / "k8s" / "jobs" / f"{name.removeprefix('statsforge-')}.yaml"
+    )
+    for _ in range(120):
+        state = get("job", name).get("status", {})
+        if state.get("succeeded") or state.get("failed"):
+            break
+        time.sleep(1)
+    printed = cluster.kubectl("logs", f"job/{name}", "--all-containers")
+    assert bool(state.get("succeeded")) == works, printed
+    return printed
+
+
 def test_sessions_outlive_the_hub(sessions, tunnel, url):
     """An upgrade replaces the application's pod. The sessions carry on, and the new hub still knows them."""
+    assert "No problems found" in job("statsforge-check")
+    # As if an earlier JupyterHub had made the tables, so the next one upgrades them.
+    (pod,) = get("pods", "-l", "statsforge.dev/component=app", "--field-selector=status.phase=Running")["items"]
+    worked, printed = python(pod["metadata"]["name"], AN_EARLIER_DATABASE, container="hub")
+    assert worked, printed
+    assert "from an earlier version" in job("statsforge-check")
     tunnel[0].close()
     cluster.kubectl("rollout", "restart", "deployment/statsforge")
     cluster.kubectl("rollout", "status", "deployment/statsforge", "--timeout=300s")
+    assert "Copied the hub's tables before upgrading them" in cluster.kubectl(
+        "logs", "deployment/statsforge", "-c", "hub"
+    )
+    said = job("statsforge-check")
+    assert "fits this version" in said and "There is a copy" in said
+    # This image can't go back to itself, so the job stops without changing anything.
+    assert "Nothing was changed" in job("statsforge-restore-database", works=False)
     names = {item["metadata"]["name"] for item in get("pods")["items"]}
     assert {sessions["ana"].name, sessions["fay"].name} <= names
     tunnel[0] = contextlib.ExitStack()

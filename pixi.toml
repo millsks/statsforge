@@ -116,6 +116,16 @@ platforms = ["win-64"]
 
 # A throwaway server for tests. It has its own environment because its client library
 # version differs from the one the Python drivers use.
+# The JupyterHub before this one, to test upgrading the hub's database and going back.
+[feature.previous-hub]
+platforms = ["linux-64", "linux-aarch64", "mac"]
+
+[feature.previous-hub.dependencies]
+jupyterhub-base = "6.2.*"
+oauthenticator = "17.*"
+psycopg2 = "*"
+tomlkit = "*"
+
 [feature.postgres17.dependencies]
 postgresql = "17.*"
 
@@ -197,6 +207,7 @@ data-engineering = { features = ["py314", "session", "data-engineering"] }
 visualization = { features = ["py314", "session", "visualization"] }
 py315 = { features = ["py315", "hub", "gateway", "session", "dev"] }
 postgres17 = { features = ["postgres17"], no-default-feature = true }
+previous-hub = { features = ["py314", "previous-hub"], no-default-feature = true }
 storage = { features = ["storage"], no-default-feature = true }
 demos = { features = ["demos"], no-default-feature = true }
 browser = { features = ["py314", "session", "dev", "browser"] }

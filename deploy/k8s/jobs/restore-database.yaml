@@ -1,0 +1,41 @@
+# Only for going back to an earlier version, after an upgrade changed the hub's database. Stop the application first,
+# and use the EARLIER image here. See docs/guides/upgrade.md.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: statsforge-restore-database
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: { statsforge.dev/component: job }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: restore
+          image: statsforge:dev
+          command: [python, -m, statsforge_hub.database, restore]
+          env:
+            - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: settings, mountPath: /etc/statsforge }
+            - { name: hub-secrets, mountPath: /etc/statsforge-secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: hub-secrets
+          secret: { secretName: statsforge-hub }
+        - name: settings
+          configMap: { name: statsforge-job-settings } # made for this job, from the settings it's about
+        - { name: tmp, emptyDir: {} }

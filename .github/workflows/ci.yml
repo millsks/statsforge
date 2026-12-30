@@ -24,7 +24,7 @@ jobs:
         with:
           pixi-version: v0.87.0
           locked: true
-          environments: ${{ matrix.environment }} data-science ${{ matrix.packs }} postgres17 storage
+          environments: ${{ matrix.environment }} data-science ${{ matrix.packs }} postgres17 previous-hub storage
       - run: pixi run -e ${{ matrix.environment }} lint
       - run: pixi run -e ${{ matrix.environment }} examples
       - run: pixi run -e ${{ matrix.environment }} test
@@ -91,7 +91,15 @@ jobs:
           sleep 2 && cd "$RUNNER_TEMP"
           pixi exec -c "$CHANNEL" -c conda-forge -s statsforge statsforge init my-platform \
             --channel "$CHANNEL" --channel https://conda.anaconda.org/conda-forge
+      # As if an earlier version had made the folder.
+      - name: statsforge upgrade
+        run: |
+          cd "$RUNNER_TEMP/my-platform"
+          python3 -c "import pathlib, re; f = pathlib.Path('pixi.toml'); f.write_text(re.sub('(?m)^pixi-kernel.*\n', '', re.sub('==[0-9.]+', '==0.0.1', f.read_text())))"
+          pixi exec -c "$CHANNEL" -c conda-forge -s statsforge statsforge upgrade
+          grep -q pixi-kernel pixi.toml && ! grep -q "==0.0.1" pixi.toml && test -f pixi.lock
       - run: cd "$RUNNER_TEMP/my-platform" && pixi run setup
+      - run: cd "$RUNNER_TEMP/my-platform" && pixi run statsforge check
       - name: pixi run dev
         run: |
           cd "$RUNNER_TEMP/my-platform" && pixi run dev > dev.log 2>&1 &
