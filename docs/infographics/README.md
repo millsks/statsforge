@@ -6,7 +6,7 @@ Pages that explain Statsforge visually. Each one is a single HTML file.
 
 ## Meet Statsforge
 
-[![The top of the page: what Statsforge is, and which of its 28 parts are built](meet-statsforge.png)](meet-statsforge.html)
+[![The top of the page: what Statsforge is, and which of its 32 parts are built](meet-statsforge.png)](meet-statsforge.html)
 
 What Statsforge is, how it stands in for SAS, who it's for, and what is built or planned. People can switch between today and the full platform, and pick a made-up person to see which data they can reach.
 
@@ -28,7 +28,7 @@ A training guide to the code base, from novice to pro. It's for people who will 
 
 - When a part is finished, change its stage in the list near the end of the file: `0` is built, `1` is next and `2` is planned. The count updates by itself.
 - Update the "SAS to Statsforge" table in the same pull request.
-- Check the six-month roadmap each month. Its steps, dates and tasks are in the list named `T`. The dates are a proposal, so change them when the plan changes.
+- Check the six-month roadmap each month. Its steps, dates and tasks are in the list named `T`. The dates are a proposal, so change them when the plan changes. A task ends in `2` when it's done, or in `1` and a few words when it's partly done.
 - Replace `meet-statsforge.png` if the top of the page changes.
 
 **Both:**
