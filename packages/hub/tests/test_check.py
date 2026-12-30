@@ -104,6 +104,7 @@ def sign_in_service():
 
 
 def test_connections(place, hub_database_url, sign_in_service, capsys):
+    pytest.importorskip("psycopg2", reason="the hub's database driver isn't installed on Windows")
     from sqlalchemy.engine import make_url
 
     parts, (address, answer) = make_url(hub_database_url), sign_in_service
