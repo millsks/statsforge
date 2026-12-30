@@ -1,0 +1,10 @@
+{
+  "name": "statsforge-logo",
+  "version": "0.1.0",
+  "description": "Shows the Statsforge logo in Statsforge sessions",
+  "license": "Apache-2.0",
+  "jupyterlab": {
+    "extension": true,
+    "_build": { "load": "static/remoteEntry.js", "extension": "./extension" }
+  }
+}

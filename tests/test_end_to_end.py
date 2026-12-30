@@ -362,6 +362,33 @@ def test_claims_decide_which_rows_and_columns(site):
         file.write_text(before)
 
 
+def test_people_see_statsforge(site):
+    url, _ = site
+    stop_all(url, "ana")  # or the team page goes straight to a session that is still running
+    browser, _ = sign_in(url, "ana")
+    pages = {name: browser.get(f"{url}/hub/{name}", timeout=30).text for name in ("spawn", "home", "nowhere")}
+    pages["login"] = requests.get(f"{url}/hub/login", timeout=30).text
+    for name, page in pages.items():
+        assert "Statsforge" in page.partition("</title>")[0].rpartition("<title>")[2], name
+        assert "data:image/svg+xml;base64," in page and "JupyterHub logo" not in page and "favicon.ico" not in page, (
+            name
+        )
+    assert "Start a session" in pages["spawn"] and "Server Options" not in pages["spawn"]
+    assert "moons" not in pages["nowhere"]
+
+    base = start(browser, url, "ana", FRAUD)
+    assert isinstance(base, str), base.text
+    try:
+        page = browser.get(base + "lab", timeout=60).text
+        config = json.loads(page.partition('type="application/json">')[2].partition("</script>")[0])
+        assert config["statsforge"] is True and config["hubServerUser"] == "ana"  # JupyterHub's own part is there too
+        assert "@jupyterlab/application-extension:logo" in config["disabledExtensions"]
+        icon = browser.get(base + "static/favicons/favicon.ico", timeout=30).content
+        assert icon == (ROOT / "packages/sas-compat/src/statsforge_sas/static/favicons/favicon.ico").read_bytes()
+    finally:
+        stop_all(url, "ana")
+
+
 def test_the_data_viewer_follows_the_same_rules(site):
     url, folder = site
     file, member = folder / ".dev" / "users.json", "statsforge:retail-banking:fraud-analytics:member"

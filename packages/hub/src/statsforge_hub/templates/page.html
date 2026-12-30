@@ -1,0 +1,52 @@
+{# JupyterHub's own page, with the Statsforge logo and colors. The pictures are in the page, so nothing else has to load. #}
+{% extends "templates/page.html" %}
+{% block title %}Statsforge{% endblock title %}
+{% block favicon %}
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{{ statsforge_icon }}">
+{% endblock favicon %}
+{% block meta %}
+  <meta name="description" content="Statsforge">
+{% endblock meta %}
+{% block stylesheet %}
+  {{ super() }}
+  <style>
+    /* Tempered Steel. See docs/infographics/README.md. */
+    :root, [data-bs-theme=light] {
+      --bs-body-color: #1C2830; --bs-body-color-rgb: 28, 40, 48;
+      --bs-link-color: #2A6080; --bs-link-color-rgb: 42, 96, 128;
+      --bs-link-hover-color: #1F3440; --bs-link-hover-color-rgb: 31, 52, 64;
+      --bs-tertiary-bg: #F5F4F0; --bs-tertiary-bg-rgb: 245, 244, 240;
+      --sf-main: #2A6080; --sf-main-hover: #1F3440; --sf-ring: 42, 96, 128;
+    }
+    [data-bs-theme=dark] {
+      --bs-body-color: #EDF0EE; --bs-body-color-rgb: 237, 240, 238;
+      --bs-body-bg: #0C1114; --bs-body-bg-rgb: 12, 17, 20;
+      --bs-link-color: #92C5E2; --bs-link-color-rgb: 146, 197, 226;
+      --bs-link-hover-color: #EDF0EE; --bs-link-hover-color-rgb: 237, 240, 238;
+      --bs-tertiary-bg: #1A2227; --bs-tertiary-bg-rgb: 26, 34, 39;
+      --sf-main: #357299; --sf-main-hover: #2A6080; --sf-ring: 146, 197, 226;
+    }
+    .navbar { border-bottom: 2px solid var(--sf-main); }
+    .navbar .nav-link { color: var(--bs-link-color); }
+    .btn-jupyter, .btn-primary {
+      --bs-btn-color: #fff; --bs-btn-bg: var(--sf-main); --bs-btn-border-color: var(--sf-main);
+      --bs-btn-hover-color: #fff; --bs-btn-hover-bg: var(--sf-main-hover); --bs-btn-hover-border-color: var(--sf-main-hover);
+      --bs-btn-active-color: #fff; --bs-btn-active-bg: var(--sf-main-hover); --bs-btn-active-border-color: var(--sf-main-hover);
+      --bs-btn-disabled-color: #fff; --bs-btn-disabled-bg: var(--sf-main); --bs-btn-disabled-border-color: var(--sf-main);
+      --bs-btn-focus-shadow-rgb: var(--sf-ring);
+    }
+    .form-control:focus { border-color: var(--sf-main); box-shadow: 0 0 0 .25rem rgba(var(--sf-ring), .3); }
+    input[type=radio] { accent-color: var(--sf-main); }
+    .sf-logo { height: 32px; }
+    .sf-dark, [data-bs-theme=dark] .sf-light { display: none; }
+    [data-bs-theme=dark] .sf-dark { display: inline; }
+  </style>
+{% endblock stylesheet %}
+{% block logo %}
+  <span id="jupyterhub-logo" class="navbar-brand">
+    <a href="{{ logo_url or base_url }}" title="Home">
+      <img class="sf-logo sf-light" src="data:image/svg+xml;base64,{{ statsforge_logo }}" alt="Statsforge">
+      <img class="sf-logo sf-dark" src="data:image/svg+xml;base64,{{ statsforge_logo_dark }}" alt="Statsforge">
+    </a>
+  </span>
+{% endblock logo %}

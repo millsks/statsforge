@@ -89,9 +89,6 @@ def open_notebook(film: Film, user: str, path: str):
     page.locator(".jp-Cell").first.wait_for(timeout=120_000)
     page.add_style_tag(content=LARGER)
     page.wait_for_selector("text=/\\| Idle/", timeout=120_000)
-    # Jupyter asks every new person about its news.
-    if (question := page.locator("button:text-is('No')")).count():
-        question.first.click()
     if page.locator(".jp-FileBrowser:visible").count():
         page.keyboard.press("ControlOrMeta+b")
     page.wait_for_timeout(1000)
