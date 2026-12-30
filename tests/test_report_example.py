@@ -6,6 +6,7 @@ from pathlib import Path
 
 import openpyxl
 import pytest
+from pptx import Presentation
 
 ROOT = Path(__file__).parents[1]
 
@@ -27,6 +28,8 @@ def test_the_example_report(tmp_path):
     assert [name for name in bands if name in {"Refused", "Unknown", "Below 600", "600 to 719", "720 and above"}] == [
         *["Refused", "Unknown", "Below 600", "600 to 719", "720 and above"]
     ]
+    slides = Presentation(report.save(tmp_path / "report.pptx")).slides
+    assert [slide.shapes.title.text_frame.text for slide in slides][-1] == "By month"
     assert "Southern" in report.save(tmp_path / "report.html").read_text(encoding="utf-8")
 
 
@@ -38,7 +41,13 @@ def test_the_guides_code_runs(tmp_path, monkeypatch):
     monkeypatch.setenv("STATSFORGE_TEAM_FOLDER", str(tmp_path / "team"))
     names = {"table": data}
     code = re.findall(r"```python\n(.*?)```", (ROOT / "docs/guides/reports.md").read_text(encoding="utf-8"), re.S)
-    assert len(code) == 5
+    assert len(code) == 7
+    deck = Presentation()
+    for layout, name in zip(
+        deck.slide_layouts, ("Cover", "Content", "Section", "Two", "Both", "Title Only"), strict=False
+    ):
+        layout.name = name
+    deck.save(tmp_path / "our-template.pptx")
     for block in code:
         exec(block, names)  # noqa: S102
-    assert {"activity.xlsx", "activity.html"} <= {file.name for file in tmp_path.iterdir()}
+    assert {"activity.xlsx", "activity.html", "activity.pptx"} <= {file.name for file in tmp_path.iterdir()}

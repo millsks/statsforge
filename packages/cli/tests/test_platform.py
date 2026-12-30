@@ -81,6 +81,7 @@ def test_the_platform_matches_what_this_repository_runs():
         "requests",
         "xlsxwriter",
         "matplotlib-base",
+        "python-pptx",
     }  # statsforge-sas asks for these itself
     assert {name: version for name, version in session.items() if name != "statsforge-sas"} == {
         name: version for name, version in ours["feature"]["session"]["dependencies"].items() if name not in supplied

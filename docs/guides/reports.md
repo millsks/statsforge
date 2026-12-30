@@ -1,6 +1,6 @@
 # Make reports
 
-Describe a report once, then save it as Excel or HTML. PDF, Word and PowerPoint are planned, in [issue 46](https://github.com/millsks/statsforge/issues/46).
+Describe a report once, then save it as Excel, HTML or PowerPoint. PDF and Word are planned, in [issue 46](https://github.com/millsks/statsforge/issues/46).
 
 ```python
 from statsforge_sas.report import Report
@@ -23,6 +23,7 @@ The last line shows the report in the notebook. To save it:
 ```python
 report.save("activity.xlsx")
 report.save("activity.html")
+report.save("activity.pptx")
 ```
 
 [A complete example](../../examples/reports/customer_report.py) rebuilds one of the example SAS programs.
@@ -73,6 +74,7 @@ report.chart(
 - **`by` splits a chart into colors,** and `stacked=True` puts them on top of each other. A chart can have up to eight.
 - **`largest_first=True`** orders the groups by size.
 - **In Excel, a chart is one of Excel's own.** Its numbers are on the sheet **Chart data**. Change one, and the chart follows.
+- **In PowerPoint, a chart is one of PowerPoint's own.** Right-click it and choose **Edit Data** to see or change its numbers.
 - **In HTML, a chart is a picture.** Its numbers are in a table that opens below it.
 
 Each chart gets a short description for people who can't see it, with the highest and lowest values. Write your own with `description="..."` if the point is something else.
@@ -104,6 +106,36 @@ Some things look different, or go in as text:
 | `DATE9.` | `31Jan2026`, not `31JAN2026` |
 | Negative dollars | `-$5.00`. SAS and HTML show `$-5.00`. |
 
+## What you get in PowerPoint
+
+- **A title slide, then one slide for each table and chart.** Paragraphs that follow each other share a slide.
+- **Tables and charts that people can change,** not pictures. The numbers in a table are text, as they are in any PowerPoint table.
+- **Long tables go on to the next slides,** with their headings and group names again.
+- **A table that needs more than 10 slides stops with a message.** So does one that is too wide to read. Show a summary instead, and save all the rows as Excel.
+- **Footnotes are on every slide** with a table or chart.
+
+### Use your company's template
+
+```python
+from statsforge_sas.report import Style, save_style
+
+save_style(Style(template="our-template.pptx"))
+```
+
+Saving a style replaces the team's earlier one, so give everything that you want in it at once.
+
+Slides then use the template's colors, fonts, layouts and footer. Its sample slides are left out. A `.potx` file works too.
+
+Statsforge picks the layouts for the title slide and for the other slides. If it picks the wrong ones, give their names as PowerPoint shows them under **Home > Layout**:
+
+```python
+save_style(Style(template="our-template.pptx", title_layout="Cover", content_layout="Title Only"))
+```
+
+With a template, `color`, `font`, `logo` and `chart_colors` still decide how Excel and HTML look, but not PowerPoint. The template needs its own logo.
+
+This was tested with templates made for the purpose and looked at in LibreOffice, not with a company's own template or in PowerPoint itself. Look through the slides the first time you use yours.
+
 ## Use your team's style
 
 ```python
@@ -120,13 +152,13 @@ save_style(
 )
 ```
 
-This saves the style and a copy of the logo in the team folder, and every new report uses it. Use `Report(..., style=Style(...))` for one report that looks different. `logo_text` is read aloud to people who can't see the logo.
+This saves the style and copies of the logo and [template](#use-your-companys-template) in the team folder, and every new report uses it. Use `Report(..., style=Style(...))` for one report that looks different. `logo_text` is read aloud to people who can't see the logo.
 
 Text on the color is black or white, whichever is easier to read.
 
 ## Accessibility
 
-HTML reports have real headings for rows and columns, a title, and a description for the logo. Charts have a description and a table of their numbers. An automatic check with axe found no problems. Nobody has tried them with a screen reader yet.
+HTML reports have real headings for rows and columns, a title, and a description for the logo. Charts have a description and a table of their numbers. In PowerPoint, every slide has a title, and tables and charts have descriptions. An automatic check with axe found no problems in the HTML. Nobody has tried them with a screen reader yet.
 
 ## Before you replace a SAS report
 
