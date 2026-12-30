@@ -15,7 +15,7 @@
 | --- | --- |
 | `pixi run setup` | Installs the data science pack and PostgreSQL 17, then makes example data. Add `--all-packs` for the other packs. |
 | `pixi run dev` | Starts PostgreSQL, a test IdP, the hub with its proxy, and the data and package gateways |
-| `pixi run dev --reload` | Also restarts the hub or a gateway when its Python code changes. Running sessions keep going. |
+| `pixi run dev --reload` | Also restarts the hub or a gateway when its Python code changes. A new hub stops the running sessions, because `stop_sessions_on_exit` is on here. |
 | `pixi run stop` | Stops everything, including parts left behind by a crash |
 | `pixi run reset` | Stops everything and deletes `.dev`, after asking |
 
