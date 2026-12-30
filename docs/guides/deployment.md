@@ -122,7 +122,7 @@ oc auth can-i create pods -n <namespace> --as=system:serviceaccount:<namespace>:
 | `home-<person>` | ReadWriteMany | The hub, with `kubernetes.home_storage_class` and `home_size` |
 | `team-<organization>--<team>` | ReadWriteMany | The hub, when the team's first session starts |
 | The `claim` named by each SAS library | ReadOnlyMany | You |
-| `statsforge-team-packages` | ReadWriteOnce | You. Only the package gateway uses it, for [team packages](team-packages.md). |
+| `statsforge-team-packages` | ReadWriteOnce | You, with the cluster's default class unless you name one. Only the package gateway uses it, for [team packages](team-packages.md). |
 
 These settings decide what the hub asks for:
 

@@ -10,6 +10,8 @@ resources:
 patches:
   - path: idp.yaml
     target: { kind: Deployment, name: statsforge }
+  - target: { kind: PersistentVolumeClaim, name: statsforge-team-packages }
+    patch: '[{ "op": "add", "path": "/spec/storageClassName", "value": "shared-files" }]'
 configMapGenerator:
   - name: statsforge-settings
     behavior: replace
