@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .sources import ProjectError, needs_token, settings, write_credentials
 
-BASICS = ("ipykernel", "pandas", "pyarrow", "pyreadstat", "requests")
+BASICS = ("ipykernel", "pandas", "pyarrow", "pyreadstat", "requests", "xlsxwriter")
 # Pixi needs to know which conda packages also satisfy Python requirements, or it installs them twice. It looks
 # this up online for conda-forge only, so projects say that names match, apart from these.
 OTHER_NAMES = {
