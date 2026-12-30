@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inside Statsforge</title>
+<meta name="claude:search" content="Interactive training guide to the Statsforge code base, from novice to pro. Nine modules with diagrams, code listings, labs and reviews cover what it can do, its processes, how a request travels, which file does what, converting SAS programs with SAS and Python side by side, access rules, troubleshooting, tests and releases. Also a searchable code map, a problem finder, a glossary and tables of commands, ports and settings. Calm white and light gray with deep blue-green, steel blue, straw yellow and plum, in light or dark.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Sofia+Sans+Condensed:wght@800&display=swap">
+<style>
+/* Statsforge palette, from the colors of tempered steel. The page sets data-look on <body> itself. */
+body{color-scheme:light;--bg:#fff;--ink:#1c2830;--soft:#5b666d;--hair:#d5d8d6;--tint:#f5f4f0;--pane:#e8e8e2;--say:#74466c;--pick:#1f3440;--onpick:#fff;--bar:#1f3440;--built:#2a6080;--onbuilt:#fff;--num:#2a6080;--gold:#ebcb7c;--pale:#fbf5e3;--coal:#1c2830}
+body[data-look=dark]{color-scheme:dark;--bg:#12181c;--ink:#edf0ee;--soft:#a3afb5;--hair:#3a464d;--tint:#1a2227;--pane:#27323a;--say:#dcaed3;--pick:#edf0ee;--onpick:#12181c;--bar:#0c1114;--built:#357299;--num:#92c5e2;--pale:#2a2718}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:70px}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(34px,5vw,68px) max(5vw,16px)}.in{max-width:1180px;margin:auto}.tint{background:var(--tint)}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.04;margin:0;text-wrap:balance}
+h1{font-size:clamp(40px,6vw,64px)}h2{font-size:clamp(29px,4vw,38px);margin:0 0 12px}h3{font-size:24px;margin:0 0 8px}
+p{margin:0 0 14px;max-width:70ch}a{color:var(--say)}.soft{color:var(--soft)}.lead{font-size:19px;max-width:62ch}
+ul,ol{margin:0 0 16px;padding-left:22px;max-width:70ch}li{margin-bottom:6px}
+button,input{font:inherit;color:inherit}button{cursor:pointer;min-height:44px}input{font-size:16px}
+a:focus-visible,button:focus-visible,input:focus-visible,pre:focus-visible{outline:3px solid var(--num);outline-offset:2px}
+code{font:.9em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+pre{margin:0;padding:16px 18px;overflow-x:auto;background:var(--tint);border:1px solid var(--hair);font:14px/1.6 ui-monospace,Menlo,Consolas,monospace}.tint pre{background:var(--bg)}pre code{font:inherit;overflow-wrap:normal}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:16px}th{text-align:left;font-weight:700;border-bottom:2px solid var(--ink);padding:8px 14px 8px 0;vertical-align:bottom}td{border-bottom:1px solid var(--hair);padding:10px 14px 10px 0;vertical-align:top}
+figure{margin:0 0 26px}figcaption{color:var(--soft);font-size:15px;margin-top:10px;max-width:75ch}
+.pick{display:flex;flex-wrap:wrap;gap:8px}.pick button{border:2px solid var(--soft);background:none;padding:6px 16px;font-weight:650}.pick button[aria-pressed=true]{background:var(--pick);color:var(--onpick);border-color:var(--pick)}
+@media(max-width:640px){body{font-size:16px}table{font-size:15px}.stack thead{display:none}.stack tr{display:grid;padding-block:12px;border-bottom:1px solid var(--hair)}.stack td{display:flow-root;border:0;padding:3px 0 3px 7.6em}.stack td::before{content:attr(data-l);float:left;width:7em;margin-left:-7.6em;color:var(--soft);font-size:14px}.stack td:first-child{padding-left:0}.stack td:first-child::before{display:none}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+nav{position:sticky;top:0;z-index:5;background:var(--bar);color:#fff;display:flex;align-items:center;gap:18px;padding:0 max(5vw,16px)}
+nav svg{width:28px;flex:none}nav .links{flex:1;display:flex;gap:18px;overflow-x:auto;scrollbar-width:none}nav a{flex:none;color:#fff;text-decoration:none;font-weight:600;padding:13px 0 10px;border-bottom:3px solid transparent}nav a[aria-current=page]{border-color:var(--gold)}
+.mode{flex:none;display:flex;border:1px solid #ffffff80}.mode button{background:none;border:0;padding:0 10px;font-size:15px;font-weight:600;color:#fff}.mode button[aria-pressed=true]{background:#fff;color:#1f3440}
+@media(max-width:560px){nav{flex-wrap:wrap;gap:0 14px;padding-top:6px}nav .links{order:3;flex:1 0 100%}nav .mode{margin-left:auto}html{scroll-padding-top:110px}}
+</style>
+<nav aria-label="Main">
+<svg viewBox="0 0 100 100" role="img" aria-label="Statsforge"><path fill="#92C5E2" d="M4 44H94V58H46C28 58 12 54 4 44Z"/><path fill="#92C5E2" d="M25 93C44 84 46 50 59 50S74 84 93 93Z"/><path fill="#EBCB7C" d="M40 26h14v14H40zM58 16h14v24H58zM76 6h14v34H76z"/></svg>
+<div class="links"><a href="#start">Learn</a><a href="#code">Code map</a><a href="#fix">Fix a problem</a><a href="#commands">Commands</a><a href="#ports">Ports</a><a href="#config">Settings file</a><a href="#glossary">Glossary</a></div>
+<div class="mode" id="mode" role="group" aria-label="Color mode"><button data-m="auto">Auto</button><button data-m="light">Light</button><button data-m="dark">Dark</button></div>
+</nav>
+<main>
+
+<section data-view="start">
+<style>
+.hero .in{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:clamp(24px,4vw,54px);align-items:center}
+.hero h1{margin-bottom:16px}.map{display:grid;gap:8px}.zone{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;align-items:center;background:var(--bg);padding:8px 10px}.zone.app{background:var(--pane)}.zone>b{font-size:15px;line-height:1.2}.zone>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.zone button{border:2px solid var(--soft);background:var(--bg);font-weight:650;font-size:15px;line-height:1.15;padding:6px 8px;min-height:56px;text-align:left}.zone button.near{background:var(--gold);border-color:var(--gold);color:var(--coal)}.zone button[aria-pressed=true]{background:var(--built);border-color:var(--built);color:var(--onbuilt)}
+.tell{background:var(--bg);border:2px solid var(--hair);padding:16px 18px;margin-top:10px;min-height:206px}.tell h3{margin-bottom:6px}.tell p{margin-bottom:8px}.tell ul{margin:0;padding:0;list-style:none;font-size:16px}.tell li{margin:2px 0}
+@media(max-width:940px){.hero .in{grid-template-columns:minmax(0,1fr)}}@media(max-width:620px){.zone{grid-template-columns:minmax(0,1fr);gap:4px}.zone>div{grid-template-columns:repeat(2,minmax(0,1fr))}.zone button{min-height:46px}}
+</style>
+<header class="band tint hero"><div class="in">
+<div><h1>Inside Statsforge</h1>
+<p class="lead">Learn the whole code base: what it can do, how a request travels through it, which file does what, how SAS programs become Python, and how to fix it when something breaks.</p>
+<p>Press any part of the system to see its job, its code and who it talks to. Then start with module 1.</p>
+<p class="soft">Matches the code on December 30, 2026.</p></div>
+<div><div class="map" id="map"></div><div class="tell" id="maptell" aria-live="polite"></div></div>
+</div></header>
+<style>
+.mods{margin-top:20px;border-top:2px solid var(--ink)}.mods a{display:grid;grid-template-columns:52px minmax(0,1fr) 116px 90px;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--hair);color:var(--ink);text-decoration:none}.mods a:hover h3{text-decoration:underline}
+.mods b{font:800 38px/1 "Sofia Sans Condensed","Arial Narrow",sans-serif;color:var(--num)}.mods h3{margin:0 0 2px}.mods p{margin:0;color:var(--soft);font-size:16px}
+.lvl{display:inline-block;font-size:15px;font-weight:700;padding:3px 10px;border:2px solid var(--soft);text-align:center}.lvl.l1{background:var(--pane);border-color:var(--pane)}.lvl.l2{background:var(--gold);border-color:var(--gold);color:#1c2830}.lvl.l3{background:var(--built);border-color:var(--built);color:#fff}
+@media(max-width:640px){.mods a{grid-template-columns:34px auto minmax(0,1fr);gap:8px 14px}.mods a div{grid-column:2/-1}.mods a .lvl{grid-column:2}}
+</style>
+<div class="band"><div class="in">
+<h2>Nine modules, from novice to pro</h2>
+<p>Each one explains its subject from scratch, then gives you a lab for your Mac and a short review. The output comes from running the labs on a Linux copy, and long output is shortened. The commands that differ on a Mac, such as <code>sed</code>, haven’t been tried there.</p>
+<div class="pick" id="levels" role="group" aria-label="Filter by level"></div>
+<div class="mods" id="mods"></div>
+</div></div>
+</section>
+<style>
+.head{background:var(--bar);color:#fff}.head .lvl{margin-bottom:14px}.head .l1{color:var(--ink)}.head p{margin:12px 0 0;font-size:19px}
+.lab{background:var(--pale)}.lab ol{list-style:none;padding:0;max-width:none;margin:18px 0 0;display:grid;gap:26px}.lab li{margin:0;display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:8px 32px;border-top:1px solid var(--soft);padding-top:16px}.lab li h3{font-size:22px}.lab li p{margin:0 0 6px;font-size:16px}.lab pre{background:var(--bg)}.lab .out{border-style:dashed;margin-top:8px;font-size:13px}.lab .out::before{content:"What you see";display:block;font:650 14px "Instrument Sans",sans-serif;color:var(--soft);margin-bottom:6px}
+.cmd{position:relative}.cmd button{position:absolute;right:6px;top:6px;background:var(--pick);color:var(--onpick);border:0;font-size:14px;font-weight:650;padding:0 12px;min-height:44px}.cmd pre{padding-right:84px}
+.quiz fieldset{border:0;border-top:1px solid var(--hair);margin:0;padding:18px 0}.quiz legend{float:left;width:100%;font-weight:700;font-size:18px;margin-bottom:10px;padding:0}.quiz .opts{clear:both;display:grid;gap:8px;max-width:760px}.quiz .opts button{text-align:left;border:2px solid var(--hair);background:var(--bg);padding:9px 14px}.quiz .opts .yes{background:var(--built);color:#fff;border-color:var(--built)}.quiz .opts .no{border-color:var(--say);text-decoration:line-through}.quiz .why{margin:12px 0 0}
+.next{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:20px}.next a,.next button{display:inline-flex;align-items:center;background:var(--pick);color:var(--onpick);border:2px solid var(--pick);padding:6px 18px;font-weight:650;text-decoration:none;min-height:48px}.next button{background:none;color:var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px)}.gap{margin-top:34px}
+.list{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px;align-items:start;margin:14px 0 26px}.list ol{margin:0;font-size:16px}.list h4{margin:0 0 8px;font-size:15px;font-weight:600;color:var(--soft)}
+.flow{display:flex;flex-wrap:wrap;gap:8px 0;margin:12px 0 20px;padding:0;list-style:none;max-width:none}.flow li{margin:0;background:var(--pane);padding:9px 14px;font-size:15px;font-weight:600;margin-right:24px;position:relative}.flow li:not(:last-child)::after{content:"";position:absolute;right:-17px;top:50%;width:9px;height:9px;border:solid var(--ink);border-width:2px 2px 0 0;transform:translateY(-50%) rotate(45deg)}.flow small{display:block;font-weight:400;font-size:14px}
+.note{border:2px solid var(--gold);padding:14px 18px;margin:0 0 22px;max-width:78ch}.note p:last-child{margin:0}
+svg.dia{display:block;width:100%;height:auto;min-width:800px;color:var(--ink)}svg.dia text{fill:currentColor;font:600 14px "Instrument Sans",sans-serif}svg.dia .s{font-weight:400;font-size:13px}
+@media(max-width:820px){.two,.list,.lab li{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<article data-view="m1">
+<header class="band head"><div class="in"><span class="lvl l0" style="color:#fff">Novice</span><h1>What Statsforge can do</h1><p>What works today, what’s planned, and what nobody has tested yet.</p></div></header>
+<div class="band"><div class="in">
+<h2>The problem it solves</h2>
+<p>Teams that leave SAS need more than Python. They need sign-in, separate team data, approved packages and a way to prove that new results match the old ones. Statsforge puts those around JupyterLab, the notebook program many Python users already know.</p>
+<p>It doesn’t run SAS programs. People rewrite them in Python, and Statsforge helps with the parts that are easy to get wrong.</p>
+<h2 class="gap">What you can use now</h2>
+<div class="scroll"><table class="stack" id="can"></table></div>
+</div></div>
+<div class="band tint"><div class="in two">
+<div><h2>Planned, not built</h2><p>These have issues on GitHub. None of them has code yet.</p><ul id="plan"></ul></div>
+<div><h2>Built, but not proven</h2><p>Know these before you promise anything to a user or an auditor.</p><ul>
+<li><b>OpenShift.</b> CI installs into a small Kubernetes (k3s) on every pull request. Nobody has tried OpenShift.</li>
+<li><b>StorageGRID.</b> Object storage is tested against a small S3 server.</li>
+<li><b>Real network storage.</b> The cluster tests use local disks, not NFS.</li>
+<li><b>Real SAS output.</b> The DATA step helpers, formats and conversion guide follow SAS’s documentation. Nobody has compared them with SAS itself.</li>
+<li><b>Company templates.</b> PowerPoint reports with a template were tried only in LibreOffice.</li>
+<li><b>Screen readers.</b> Reports pass automatic checks. Nobody has listened to one.</li>
+<li><b>Outside review.</b> No security expert has reviewed the access code. <a href="https://github.com/millsks/statsforge/issues/10">Issue 10</a> tracks it.</li></ul></div>
+</div></div>
+<div data-lab="m1"></div><div data-quiz="m1"></div>
+</article>
+
+<article data-view="m2">
+<header class="band head"><div class="in"><span class="lvl l0" style="color:#fff">Novice</span><h1>The big picture</h1><p>Four long-running programs, one session for each person and team, and a database.</p></div></header>
+<div class="band"><div class="in">
+<h2>Every process and connection</h2>
+<p>A process is a running program. Statsforge is several small ones, so that each holds only the secrets it needs. They talk over HTTP, and each listens on its own port.</p>
+<figure><div class="scroll" tabindex="0"><svg class="dia" viewBox="0 0 1000 528" role="img" aria-label="The browser reaches the proxy, which passes requests to the hub or a session. Sessions reach the two gateways, and only the gateways reach team data and package repositories.">
+<defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="currentColor"/></marker></defs>
+<rect x="190" y="14" width="600" height="500" fill="var(--tint)"/><text x="206" y="38">Inside Statsforge (one namespace on Kubernetes)</text>
+<g fill="var(--bg)" stroke="currentColor" stroke-width="2">
+<rect x="14" y="160" width="130" height="62"/><rect x="14" y="330" width="130" height="62"/>
+<rect x="220" y="160" width="140" height="62"/><rect x="220" y="330" width="140" height="62"/>
+<rect x="420" y="160" width="150" height="62"/><rect x="620" y="110" width="150" height="62"/><rect x="620" y="250" width="150" height="62"/>
+<rect x="850" y="60" width="136" height="50"/><rect x="850" y="130" width="136" height="50"/><rect x="850" y="256" width="136" height="50"/><rect x="850" y="462" width="136" height="50"/></g>
+<g text-anchor="middle">
+<text x="79" y="187">Browser</text><text x="79" y="206" class="s">the person</text>
+<text x="79" y="357">IdP</text><text x="79" y="376" class="s">PingFederate</text>
+<text x="290" y="187">Proxy</text><text x="290" y="206" class="s">port 8000</text>
+<text x="290" y="357">Hub</text><text x="290" y="376" class="s">port 8081</text>
+<text x="495" y="187">Session</text><text x="495" y="206" class="s">port 8888 or random</text>
+<text x="695" y="137">Data gateway</text><text x="695" y="156" class="s">port 8082</text>
+<text x="695" y="277">Package gateway</text><text x="695" y="296" class="s">port 8083</text>
+<text x="918" y="90">PostgreSQL</text><text x="918" y="160">Object storage</text><text x="918" y="286">conda and PyPI</text><text x="918" y="492">SAS drives</text></g>
+<g stroke="currentColor" stroke-width="2" fill="none" marker-end="url(#ar)">
+<path d="M144 191H218"/><path d="M79 222V328"/><path d="M220 361H146"/><path d="M290 222V328"/><path d="M360 191H418"/>
+<path d="M360 346H470V224"/><path d="M570 178L618 150"/><path d="M570 204L618 262"/>
+<path d="M770 128L848 92"/><path d="M770 150H848"/><path d="M770 281H848"/><path d="M520 222V487H848"/>
+<path d="M740 172V214H790V420H340V394" stroke="var(--say)"/><path d="M660 312V376H362" stroke="var(--say)"/></g>
+<g class="s"><text class="s" x="156" y="182">HTTPS</text><text class="s" x="86" y="280">sign in</text><text class="s" x="152" y="352">claims</text><text class="s" x="298" y="280">pages</text><text class="s" x="366" y="182">work</text><text class="s" x="376" y="338">starts, stops</text><text class="s" x="600" y="479">reads files</text>
+<text class="s" x="560" y="142">tables</text><text class="s" x="536" y="250">packages</text><text class="s" x="560" y="368" style="fill:var(--say)">who is asking?</text><text class="s" x="600" y="438" style="fill:var(--say)">who is asking?</text></g>
+</svg></div><figcaption>A session never touches the database, object storage or a package repository. It asks a gateway, and the gateway asks the hub who is calling. The hub also keeps its own records in PostgreSQL, which the drawing leaves out.</figcaption></figure>
+</div></div>
+<div class="band tint"><div class="in">
+<h2>What happens when each one stops</h2>
+<p>This is the fastest way to work out which process has a problem: start from what people can’t do.</p>
+<div class="scroll"><table class="stack" id="stops"></table></div>
+</div></div>
+<div class="band"><div class="in two">
+<div><h2>On your computer</h2><p><code>pixi run dev</code> starts everything as ordinary programs: PostgreSQL, a made-up IdP, the hub with its proxy, and both gateways. Every session runs as you. That’s fine for development and never for a shared server, because teams aren’t isolated from each other.</p></div>
+<div><h2>On Kubernetes</h2><p>One pod holds four containers, all from the same image: <code>proxy</code>, <code>hub</code>, <code>gateway</code> and <code>packages</code>. Each session is a pod of its own. A pod is Kubernetes' unit for running containers together. If someone signs out, their session pod stays. It goes away when the session stops.</p></div>
+</div></div>
+<div data-lab="m2"></div><div data-quiz="m2"></div>
+</article>
+
+<article data-view="m3">
+<style>
+.lanes{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:6px;margin:22px 0 12px}.lanes span{border:2px solid var(--hair);padding:10px 6px;text-align:center;font-size:15px;font-weight:650;color:var(--soft);line-height:1.15}.lanes .from{border-color:var(--gold);background:var(--gold);color:#1c2830}.lanes .to{border-color:var(--built);background:var(--built);color:#fff}
+.step{background:var(--bg);border:2px solid var(--hair);padding:20px 22px;min-height:230px}.step p{margin-bottom:10px}.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}.bar button{border:2px solid var(--pick);background:var(--pick);color:var(--onpick);padding:4px 18px;font-weight:650}.bar button:disabled{opacity:.4;cursor:default}
+@media(max-width:640px){.lanes{grid-template-columns:repeat(3,minmax(0,1fr))}.step{min-height:300px}}
+</style>
+<header class="band head"><div class="in"><span class="lvl l1">Intermediate</span><h1>Follow a request</h1><p>Step through eight real journeys. Each step names the function that does the work.</p></div></header>
+<div class="band tint"><div class="in">
+<h2>Pick a journey</h2><div class="pick" id="flows" role="group" aria-label="Choose a journey"></div>
+<div class="lanes" id="lanes"></div><p class="soft" style="font-size:15px">Yellow sends, blue receives.</p>
+<div class="step" id="step" aria-live="polite"></div>
+<div class="bar"><button id="back">Previous</button><button id="fwd">Next step</button><span id="count"></span></div>
+</div></div>
+<div class="band"><div class="in">
+<h2>One idea explains most of the code</h2>
+<p>The gateway trusts nothing that the session says about itself. A request carries only a token. Everything else, including the person, their team and their role, comes from the hub at that moment.</p>
+<div class="list"><div><h4>gateway/access.py, shortened from decide()</h4><pre tabindex="0"><code>server = (user.get("servers") or {}).get(server_name)
+if not server or server.get("stopped") or ...:
+    raise AccessDenied(403, "This session isn't running.")
+
+team = (server.get("user_options") or {}).get("team")
+groups = set(user.get("groups") or [])
+if not isinstance(team, str) or team not in groups:
+    raise AccessDenied(403, "You no longer have access to this team.")
+
+return Caller(username, team, any(
+    f"{team}:{role}" in groups for role in WRITER_ROLES), claims)</code></pre></div>
+<ol><li><code>user</code> is the hub’s answer, not the session’s. A session can’t change it.</li><li>The team is the one chosen when this session started. So a person in two teams reaches only one team from each session.</li><li>The team must still be in their groups <b>now</b>. Losing it cuts off data even before the session stops.</li><li>Members and admins can write. Readers can’t.</li></ol></div>
+<p>The answer is kept for 10 seconds, so a burst of requests asks the hub once. That is the longest a change in the hub takes to reach the gateway.</p>
+</div></div>
+<div data-lab="m3"></div><div data-quiz="m3"></div>
+</article>
+
+<article data-view="m4">
+<header class="band head"><div class="in"><span class="lvl l1">Intermediate</span><h1>Code map</h1><p>About 11,300 lines of Python in five packages. More than half is the SAS package. Learn the shape once, then use search.</p></div></header>
+<div class="band"><div class="in">
+<h2>Five packages, and who may import whom</h2>
+<figure><div class="scroll" tabindex="0"><svg class="dia" viewBox="0 0 1000 330" role="img" aria-label="The gateway, spawners and command line import the hub package. The SAS package imports none of them and talks to the gateway over HTTP."><defs><marker id="ar4" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="currentColor"/></marker></defs>
+<g stroke="currentColor" stroke-width="2"><rect x="390" y="30" width="220" height="78" fill="var(--built)"/><rect x="20" y="200" width="200" height="78" fill="var(--bg)"/><rect x="260" y="200" width="200" height="78" fill="var(--bg)"/><rect x="500" y="200" width="200" height="78" fill="var(--bg)"/><rect x="770" y="200" width="210" height="78" fill="var(--gold)"/></g>
+<g text-anchor="middle"><text x="500" y="64" style="fill:#fff">hub</text><text class="s" x="500" y="86" style="fill:#fff">settings, claims, secrets, launch</text>
+<text x="120" y="234">gateway</text><text class="s" x="120" y="256">data and packages</text><text x="360" y="234">spawners</text><text class="s" x="360" y="256">local, Kubernetes</text><text x="600" y="234">cli</text><text class="s" x="600" y="256">dev, scan, foundry</text><text x="875" y="234" style="fill:#1c2830">sas-compat</text><text class="s" x="875" y="256" style="fill:#1c2830">runs inside sessions</text></g>
+<g stroke="currentColor" stroke-width="2" fill="none" marker-end="url(#ar4)"><path d="M120 200L410 110"/><path d="M330 200L440 110"/><path d="M620 200L575 110"/><path d="M490 110L420 198" stroke-dasharray="5 4"/><path d="M875 278V310H120V280" stroke="var(--say)"/></g>
+<text class="s" x="205" y="150">imports</text><text class="s" x="476" y="150">loads one</text><text class="s" x="466" y="167">at start</text><text class="s" x="610" y="150">imports</text><text class="s" x="500" y="303" text-anchor="middle" style="fill:var(--say)">HTTP only, with the session’s token</text>
+</svg></div><figcaption>The SAS package shares no code with the server side. It learns its libraries from environment variables and reaches the gateway over HTTP, so a session never needs the hub’s code.</figcaption></figure>
+<div class="scroll"><table class="stack"><thead><tr><th>Folder</th><th>Holds</th></tr></thead><tbody>
+<tr><td data-l="Folder"><code>packages/</code></td><td data-l="Holds">The five Python packages. What people see in JupyterLab, such as the data viewer and the idle warning, is in <code>sas-compat/jupyter</code>.</td></tr>
+<tr><td data-l="Folder"><code>packs/</code></td><td data-l="Holds">One <code>pack.toml</code> for each pack. Its packages are listed in <code>pixi.toml</code>.</td></tr>
+<tr><td data-l="Folder"><code>pixi.toml</code>, <code>pixi.lock</code></td><td data-l="Holds">Every environment and its exact versions, plus the tasks behind <code>pixi run</code></td></tr>
+<tr><td data-l="Folder"><code>statsforge.toml</code></td><td data-l="Holds">The settings for your computer: teams, libraries, addresses and limits</td></tr>
+<tr><td data-l="Folder"><code>deploy/k8s</code></td><td data-l="Holds">Kubernetes manifests that also run in the tests</td></tr>
+<tr><td data-l="Folder"><code>tests/</code></td><td data-l="Holds">Tests that need the whole system. Each package keeps its own unit tests in its <code>tests</code> folder.</td></tr>
+<tr><td data-l="Folder"><code>release/</code></td><td data-l="Holds">Scripts that build packages, the changelog and the conda recipe</td></tr>
+<tr><td data-l="Folder"><code>examples/</code></td><td data-l="Holds">Made-up SAS files, tables, notebooks, SAS programs and a finished report</td></tr>
+<tr><td data-l="Folder"><code>docs/</code></td><td data-l="Holds">The architecture, the decision log and the guides. This page is in <code>docs/infographics</code>.</td></tr></tbody></table></div>
+<p class="gap"><a href="#code">Open the searchable code map</a> for every file, its main functions and its tests.</p>
+</div></div>
+<div class="band tint"><div class="in"><h2>I want to change something. Where do I look?</h2><div class="scroll"><table class="stack" id="want"></table></div></div></div>
+<div data-lab="m4"></div><div data-quiz="m4"></div>
+</article>
+<article data-view="convert">
+<style>
+.sbs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin:20px 0 22px}.sbs h4,.res h4{margin:0 0 8px;font-size:15px;font-weight:700}.sbs>div{display:flex;flex-direction:column}.sbs .cmd,.sbs>div>pre{flex:1}.sbs .was pre{border-left:6px solid var(--gold)}.sbs .now pre{border-left:6px solid var(--built)}
+.res{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px;align-items:start}.res pre{border-style:dashed}
+@media(max-width:820px){.sbs,.res{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="band head"><div class="in"><span class="lvl l1">Intermediate</span><h1>From SAS program to report</h1><p>Rewrite the program in Python, prove that the numbers match, then make the finished report.</p></div></header>
+<div class="band"><div class="in">
+<h2>The order that works</h2>
+<ul class="flow"><li>Scan<small>statsforge scan</small></li><li>Pick one<small>easy, and still used</small></li><li>Save SAS results<small>with the same input</small></li><li>Convert<small>one step at a time</small></li><li>Compare<small>compare()</small></li><li>Report<small>Report()</small></li></ul>
+<p><b>Statsforge doesn’t translate SAS.</b> A person writes the Python, and the <a href="https://github.com/millsks/statsforge/blob/main/docs/guides/convert-sas-programs.md">conversion guide</a> shows how. Check each step before you go on to the next, because a wrong number is much easier to find that way.</p>
+</div></div>
+<div class="band tint"><div class="in">
+<h2>The same step in SAS and Python</h2>
+<div class="pick" id="pats" role="group" aria-label="Choose a pattern"></div>
+<div id="pat" aria-live="polite"></div>
+<p class="soft" style="margin-top:18px">These come from the guide. A test runs its Python and checks what it prints. The SAS side hasn’t been run yet, so the results are what SAS’s documentation says to expect.</p>
+</div></div>
+<div class="band"><div class="in">
+<h2>Differences that change numbers without an error</h2>
+<p>When results don’t match, look here first.</p>
+<div class="scroll"><table class="stack" id="diffs"></table></div>
+</div></div>
+<div class="band tint"><div class="in two">
+<div><h2>Which tool for which step</h2><ul>
+<li><b>Everyday steps:</b> plain pandas.</li>
+<li><b>PROC SQL:</b> DuckDB. Most of the SQL can stay as it is.</li>
+<li><b>MERGE, RETAIN, LAG and first or last rows:</b> <code>datastep</code>, which follows SAS’s rules.</li>
+<li><b>PROC FORMAT:</b> <code>formats</code>, which the whole team can share.</li>
+<li><b>PROC REPORT, TABULATE and ODS:</b> <code>Report</code>.</li>
+<li><b>Macros:</b> functions in a team package, with versions.</li></ul></div>
+<div><h2>One report, five kinds of file</h2><p>Describe the report once. The ending of the file’s name decides what you get.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>File</th><th>Tables</th><th>Charts</th></tr></thead><tbody>
+<tr><td data-l="File"><b>Excel</b></td><td data-l="Tables">Real numbers and dates</td><td data-l="Charts">Excel’s own</td></tr>
+<tr><td data-l="File"><b>PowerPoint</b></td><td data-l="Tables">Can be changed</td><td data-l="Charts">PowerPoint’s own</td></tr>
+<tr><td data-l="File"><b>Word</b></td><td data-l="Tables">Can be changed</td><td data-l="Charts">Pictures</td></tr>
+<tr><td data-l="File"><b>PDF, HTML</b></td><td data-l="Tables">For reading and printing</td><td data-l="Charts">Pictures</td></tr></tbody></table></div></div>
+</div></div>
+<div data-lab="convert"></div><div data-quiz="convert"></div>
+</article>
+
+<article data-view="m5">
+<header class="band head"><div class="in"><span class="lvl l2">Advanced</span><h1>Package by package</h1><p>How each one works inside, with the few lines that matter most.</p></div></header>
+<div class="band"><div class="in">
+<h2>Hub: who you are, and whether you may start</h2>
+<p>JupyterHub does the heavy lifting. Our package adds the rules. <code>jupyterhub_config.py</code> is the entry point: it reads the settings and secrets, then hands our classes to JupyterHub.</p>
+<ul class="flow"><li>settings.py<small>checks the file</small></li><li>auth.py<small>signs people in</small></li><li>claims.py<small>claims to teams</small></li><li>hooks.py<small>shows the form</small></li><li>launch.py<small>decides</small></li><li>spawners<small>starts the session</small></li></ul>
+<div class="list"><div><h4>hub/launch.py, shortened from resolve_launch()</h4><pre tabindex="0"><code>allowed = {team.key: team
+           for team in available_teams(settings, groups)}
+if not isinstance(team_key, str) or team_key not in allowed:
+    raise LaunchDenied("You don't have access to that team.")
+...
+if not isinstance(pack_name, str) or pack_name not in organization.packs:
+    raise LaunchDenied("That pack isn't available to this organization.")
+...
+if running[team.key] >= team.max_sessions:
+    raise LaunchDenied(f"{team.title} is already running its limit ...")</code></pre></div>
+<ol><li>Everything from the browser is only a request. <code>groups</code> comes from the hub.</li><li>A team counts only if it’s in the person’s groups <b>and</b> in the settings file.</li><li>The same check runs for the form and for JupyterHub’s API, because both end in <code>apply_user_options</code>.</li><li>The function has no side effects, so 90 fast tests can try to break it.</li></ol></div>
+<p><b>Two timers keep access current.</b> <code>recheck.py</code> looks every 30 seconds for people whose access is due for a check, which is every five minutes by default. A second timer stops sessions that have reached <code>max_hours</code>.</p>
+</div></div>
+
+<div class="band tint"><div class="in">
+<h2>Gateway: two programs that hold the shared passwords</h2>
+<p>The <b>data gateway</b> (<code>server.py</code>) serves tables. The <b>package gateway</b> (<code>packages.py</code>) serves conda and Python packages. Both use <code>access.py</code> to find out who is asking.</p>
+<ul class="flow"><li>server.py<small>receives the request</small></li><li>access.py<small>asks the hub</small></li><li>rules.py<small>limits the table</small></li><li>database.py<small>builds safe SQL</small></li><li>PostgreSQL<small>read or write role</small></li></ul>
+<div class="list"><div><h4>gateway/rules.py, from view()</h4><pre tabindex="0"><code>query = sql.SQL("SELECT {} FROM {}").format(
+    sql.SQL(", ").join(selected), whole)
+if conditions:
+    # OFFSET 0 makes PostgreSQL apply this filter
+    # before the person's own.
+    query += (sql.SQL(" WHERE ")
+              + sql.SQL(" AND ").join(conditions)
+              + sql.SQL(" OFFSET 0"))</code></pre></div>
+<ol><li>A limited table is swapped for a query that holds only what the person may see.</li><li>Their filters, sorting and totals run on that query, so none of them can touch a hidden value.</li><li><code>OFFSET 0</code> looks useless and isn’t. Without it, PostgreSQL may run the person’s filter first, and an error message could reveal a hidden row. A test proves it.</li></ol></div>
+<p><b>There’s no way to send SQL.</b> A request holds column names, filters and a limit. Names are checked against the real table, and values travel separately as parameters. Results come back as Arrow, a format that pandas reads without converting text.</p>
+<p><b>Object storage</b> (<code>objects.py</code>) has the same methods as the database: <code>tables</code>, <code>describe</code>, <code>read</code> and <code>write</code>. A table name is only compared with names in the library’s folder. It never becomes part of a path, so <code>../other-team</code> finds nothing.</p>
+<p><b>Team packages</b> (<code>team_packages.py</code>) are a conda channel for each team, kept in a folder that only the package gateway can write to. A published version never changes. Its description is written last, and only one can have its name. So two people who publish at once can’t mix files, and nobody sees half a package.</p>
+</div></div>
+
+<div class="band"><div class="in">
+<h2>Spawners: start a session with exactly one team’s access</h2>
+<p>A spawner is JupyterHub’s word for the code that starts someone’s server. Both of ours have one method that matters, <code>apply_launch</code>. It turns the decision into settings.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>What a session gets</th><th>On your computer</th><th>On Kubernetes</th></tr></thead><tbody>
+<tr><td data-l="Gets">Program</td><td data-l="Local">A process that runs as you</td><td data-l="Kubernetes">A pod, from the hub’s own image</td></tr>
+<tr><td data-l="Gets">Home folder</td><td data-l="Local"><code>.dev/homes/&lt;user&gt;</code></td><td data-l="Kubernetes">A volume claim, <code>home-&lt;user&gt;</code></td></tr>
+<tr><td data-l="Gets">Team folder</td><td data-l="Local"><code>.dev/teams/&lt;org&gt;--&lt;team&gt;</code></td><td data-l="Kubernetes">A volume claim, <code>team-&lt;org&gt;--&lt;team&gt;</code>. Read-only for readers.</td></tr>
+<tr><td data-l="Gets">SAS libraries</td><td data-l="Local">A path</td><td data-l="Kubernetes">A read-only volume under <code>/libraries</code></td></tr>
+<tr><td data-l="Gets">Database libraries</td><td data-l="Local">Only the gateway’s address</td><td data-l="Kubernetes">Only the gateway’s address</td></tr>
+<tr><td data-l="Gets">Isolation</td><td data-l="Local">None</td><td data-l="Kubernetes">Network rules, volumes, no Kubernetes token</td></tr></tbody></table></div>
+<p class="gap"><code>pod_settings()</code> only builds a dictionary, so its tests need no cluster. The hub’s Role lets it create and delete pods. It can create volume claims but not delete them, so removing a person or a team never deletes files. One more claim, <code>statsforge-team-packages</code>, belongs to the package gateway, and sessions can’t reach it.</p>
+</div></div>
+
+<div class="band tint"><div class="in">
+<h2>SAS package: what people import in a notebook</h2>
+<p>It runs inside the session, as the user, with the user’s rights. Nothing here is a security boundary.</p>
+<div class="two"><div>
+<h3>Reading data</h3><ul class="flow"><li>library.py<small>lib("risk")</small></li><li>copies.py<small>is there a copy?</small></li><li>files.py<small>pyreadstat</small></li><li>DataFrame</li></ul>
+<p><code>convert()</code> keeps a Parquet copy in the team folder. It stores values exactly as SAS stores them, and <code>finish()</code> turns them into dates and labels. Both paths end in that same function, so a copy can’t give a different answer than the original.</p>
+<h3>Checking results</h3><p><code>compare()</code> matches your table with SAS output value by value, and guesses at causes. <code>report()</code> saves the evidence.</p></div>
+<div><h3>Converting DATA steps</h3><p><code>datastep.py</code> has the SAS rules that pandas doesn’t. For example, a running total carries on through a missing value:</p>
+<pre tabindex="0"><code>   customer  amount  pandas   sas
+0         1    50.0    50.0  50.0
+1         1     NaN     NaN  50.0
+2         1    25.0    75.0  75.0
+3         2    10.0    10.0  10.0</code></pre>
+<h3 class="gap">Living in JupyterLab</h3><p><code>server.py</code> runs when JupyterLab starts. It signs Pixi in to the package gateway, starts the idle timer in <code>idle.py</code>, answers the data viewer, and swaps Jupyter’s logo for ours. Three small extensions run in the browser: the warning, the viewer and the logo. They’re plain JavaScript, so nothing needs Node to build.</p></div></div>
+<h3 class="gap">Making reports</h3>
+<ul class="flow"><li>formats.py<small>how values look</small></li><li>report.py<small>works out the tables</small></li><li>report_chart.py<small>and the charts</small></li><li>report_excel.py and others<small>one writer per file type</small></li></ul>
+<p><code>report.py</code> works out every number once, from the data and never from other totals. The writers only draw. So a mean in the PDF is the mean in the Excel file. <code>report_fit.py</code> decides how much fits on a page.</p>
+<div class="two gap"><div><h3>The data viewer</h3><p><code>viewer_server.py</code> answers the browser, and runs <code>viewer.py</code> in a new process for each request. A damaged file can stop that process, but not JupyterLab. Database tables still come through the data gateway, so data rules and the audit log apply.</p></div>
+<div><h3>Team packages</h3><p><code>shared_code.py</code> has three functions. <code>new_package()</code> makes a folder with a function and a test. <code>publish()</code> runs the tests, builds the package and sends it to the package gateway. <code>team_packages()</code> lists what is there. Projects pin a version, so old results can be repeated.</p></div></div>
+</div></div>
+
+<div class="band"><div class="in two">
+<div><h2>Command line</h2><p><code>main.py</code> reads the command and passes it on.</p><ul>
+<li><b><code>dev.py</code></b> starts, watches and stops everything on your computer.</li><li><b><code>localdb.py</code></b> runs a private PostgreSQL.</li><li><b><code>devidp.py</code></b> is a pretend IdP with six made-up users and no passwords.</li><li><b><code>scan.py</code></b> reads SAS programs and rates how hard each is to move. It never runs them.</li><li><b><code>project.py</code></b> is the foundry: it makes, builds and turns on packs.</li><li><b><code>platform.py</code></b> is <code>statsforge init</code>: a folder for a company’s own platform, with a <code>Containerfile</code>.</li></ul></div>
+<div><h2>Packs</h2><p>A pack is two small things that point to each other.</p>
+<pre tabindex="0"><code># packs/visualization/pack.toml
+name = "visualization"
+environment = "visualization"
+image = ""   # empty: use the hub's image
+
+# pixi.toml
+[feature.visualization.dependencies]
+altair = "*"
+plotly = "*"
+
+[environments]
+visualization = { features =
+  ["py314", "session", "visualization"] }</code></pre>
+<p style="margin-top:12px">The first says what people see. The second says what gets installed. Every pack includes the <code>session</code> feature, which brings JupyterLab, pandas and our SAS package.</p></div>
+</div></div>
+<div data-lab="m5"></div><div data-quiz="m5"></div>
+</article>
+
+<article data-view="m6">
+<header class="band head"><div class="in"><span class="lvl l2">Advanced</span><h1>Security and access</h1><p>What keeps teams apart, and what doesn’t.</p></div></header>
+<div class="band"><div class="in">
+<h2>From a claim to a row</h2>
+<p>A claim is a piece of text about a person that the IdP sends. All access starts there. Statsforge has no list of who belongs to which team.</p>
+<figure><div class="scroll" tabindex="0"><svg class="dia" viewBox="0 0 1000 250" role="img" aria-label="A claim becomes groups in the hub, one team in a session, a schema and role in the gateway, and finally the visible rows."><defs><marker id="ar6" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="currentColor"/></marker></defs>
+<g stroke="currentColor" stroke-width="2"><rect x="6" y="60" width="176" height="86" fill="var(--gold)"/><rect x="214" y="60" width="176" height="86" fill="var(--bg)"/><rect x="422" y="60" width="164" height="86" fill="var(--bg)"/><rect x="618" y="60" width="176" height="86" fill="var(--bg)"/><rect x="826" y="60" width="168" height="86" fill="var(--built)"/></g>
+<g text-anchor="middle"><text x="94" y="90" style="fill:#1c2830">Claims</text><text class="s" x="94" y="112" style="fill:#1c2830">statsforge:retail-…</text><text class="s" x="94" y="130" style="fill:#1c2830">…:member</text>
+<text x="302" y="90">Groups in the hub</text><text class="s" x="302" y="112">retail-banking/</text><text class="s" x="302" y="130">fraud-analytics:member</text>
+<text x="504" y="90">Session</text><text class="s" x="504" y="112">one team,</text><text class="s" x="504" y="130">one pack</text>
+<text x="706" y="90">Gateway</text><text class="s" x="706" y="112">schema fraud,</text><text class="s" x="706" y="130">read or write role</text>
+<text x="910" y="90" style="fill:#fff">Rows you see</text><text class="s" x="910" y="112" style="fill:#fff">after the</text><text class="s" x="910" y="130" style="fill:#fff">data rules</text>
+<text class="s" x="198" y="178">claims.py</text><text class="s" x="406" y="178">launch.py</text><text class="s" x="602" y="178">access.py</text><text class="s" x="810" y="178">rules.py</text></g>
+<g stroke="currentColor" stroke-width="2" marker-end="url(#ar6)"><path d="M182 103H212"/><path d="M390 103H420"/><path d="M586 103H616"/><path d="M794 103H824"/></g>
+<g stroke="currentColor" stroke-dasharray="3 4"><path d="M198 108V162"/><path d="M406 108V162"/><path d="M602 108V162"/><path d="M810 108V162"/></g>
+<text class="s" x="500" y="226" text-anchor="middle">Four files make the decisions. Each can only narrow what the one before it allowed.</text>
+</svg></div><figcaption>Anything that doesn’t match is ignored. So a spelling mistake at the IdP can take access away, but it can’t give any.</figcaption></figure>
+<div class="scroll"><table class="stack"><thead><tr><th>Role</th><th>Database and object storage</th><th>Team folder</th><th>SAS files</th><th>Team packages</th></tr></thead><tbody>
+<tr><td data-l="Role"><code>reader</code></td><td data-l="Database">Read</td><td data-l="Team folder">Read</td><td data-l="SAS files">Read</td><td data-l="Packages">Use</td></tr><tr><td data-l="Role"><code>member</code></td><td data-l="Database">Read and save</td><td data-l="Team folder">Read and write</td><td data-l="SAS files">Read</td><td data-l="Packages">Use and publish</td></tr><tr><td data-l="Role"><code>admin</code></td><td data-l="Database">The same as a member</td><td data-l="Team folder">The same as a member</td><td data-l="SAS files">Read</td><td data-l="Packages">The same as a member</td></tr></tbody></table></div>
+</div></div>
+<div class="band tint"><div class="in">
+<h2>What stops each attack</h2><div class="scroll"><table class="stack" id="attacks"></table></div>
+</div></div>
+<div class="band"><div class="in two">
+<div><h2>Limits inside a team</h2><p>Data rules hide rows and columns from people who don’t have a certain claim. They live in <code>statsforge.toml</code>:</p>
+<pre tabindex="0"><code>[data.rules.regions]
+schema = "fraud"
+tables = ["alerts"]
+unless = ["APP_SF_ALL_REGIONS"]
+rows_by = "region"
+rows = { APP_SF_EAST = ["EAST"] }
+
+[data.rules.account-numbers]
+schema = "fraud"
+tables = ["*"]
+unless = ["APP_SF_ACCOUNTS"]
+mask = { account_number = "last4" }
+hide = ["ssn"]</code></pre>
+<p style="margin-top:14px">A rule applies unless a claim lifts it. So a missing claim shows less, never more.</p></div>
+<div><h2>What isn’t protected</h2><ul><li><b>SAS files.</b> A session reads them straight from the drive, so rules can’t filter them. Load files that need limits into PostgreSQL.</li><li><b>Object storage.</b> Data rules cover database tables only.</li><li><b>Outgoing connections.</b> A session can reach anything the cluster allows. <a href="https://github.com/millsks/statsforge/issues/34">Issue 34</a>.</li><li><b>Traffic inside the cluster.</b> It’s plain HTTP, tokens included. <a href="https://github.com/millsks/statsforge/issues/35">Issue 35</a>.</li><li><b>One shared database role.</b> If the gateway’s checks had a bug, the database wouldn’t stop it. That’s why this code is small and heavily tested.</li></ul></div>
+</div></div>
+<div class="band tint"><div class="in">
+<h2>Which program holds which secret</h2><p>Secrets are files, one for each secret, in a folder that only one program can see. A missing file stops that program at once, with a message that names it.</p>
+<div class="scroll"><table class="stack" id="secrets"></table></div>
+</div></div>
+<div data-lab="m6"></div><div data-quiz="m6"></div>
+</article>
+
+<article data-view="m7">
+<header class="band head"><div class="in"><span class="lvl l3">Pro</span><h1>Troubleshooting</h1><p>A method that works for any problem, then the tools for each place.</p></div></header>
+<div class="band"><div class="in">
+<h2>Four questions, in this order</h2>
+<div class="scroll"><table class="stack" id="method"></table></div>
+<p class="gap">Most messages in Statsforge are written once. So the quickest way from a message to its cause is to search for a few of its words, as you did in module 4. <a href="#fix">The problem finder</a> has the common ones.</p>
+</div></div>
+<div class="band tint"><div class="in">
+<h2>Read the logs</h2>
+<p>With <code>pixi run dev</code>, every program writes to the same window. The start of a line tells you who wrote it. Lines with <code>audit</code> are the most useful: they record who did what.</p>
+<div class="list"><div><h4>Real lines from a local copy, with the time removed</h4><pre tabindex="0"><code>[I JupyterHub hooks:101] audit {"event": "session-start",
+  "user": "ana", "team": "retail-banking/fraud-analytics",
+  "pack": "data-science@0.1.0"}
+statsforge.gateway INFO audit {"event": "read", "user": "ana",
+  "team": "retail-banking/fraud-analytics", "library":
+  "warehouse", "table": "alerts", "rows": 2, "rules": ["regions"]}
+statsforge.gateway INFO audit {"event": "write-refused",
+  "user": "fay", ...}
+[W JupyterHub auth:153] Stopping a session: ana no longer
+  belongs to retail-banking/fraud-analytics</code></pre></div>
+<ol><li><code>JupyterHub hooks:101</code> means the hub wrote it, in <code>hooks.py</code> at line 101.</li><li><code>statsforge.gateway</code> is the data gateway. <code>statsforge.packages</code> is the package gateway.</li><li><code>rules</code> lists the data rules that limited this read. Look here first when someone says rows are missing.</li><li><code>[W</code> is a warning, <code>[E</code> an error and <code>[I</code> information.</li></ol></div>
+<div class="scroll"><table class="stack"><thead><tr><th>Log</th><th>On your computer</th><th>On Kubernetes</th></tr></thead><tbody>
+<tr><td data-l="Log">Hub, gateways, proxy</td><td data-l="Local">The window where <code>pixi run dev</code> runs</td><td data-l="Kubernetes"><code>kubectl logs deployment/statsforge -c hub</code>, or <code>gateway</code>, <code>packages</code>, <code>proxy</code></td></tr>
+<tr><td data-l="Log">Session</td><td data-l="Local">The same window</td><td data-l="Kubernetes"><code>kubectl logs &lt;session pod&gt;</code></td></tr>
+<tr><td data-l="Log">PostgreSQL</td><td data-l="Local"><code>.dev/run/postgres.log</code></td><td data-l="Kubernetes">Ask your database team. Connections are labeled with the team and person.</td></tr></tbody></table></div>
+</div></div>
+<div class="band"><div class="in">
+<h2>When a session won’t start on Kubernetes</h2>
+<p>Work down this list. Each command either shows the cause or rules one out. Add <code>-n &lt;namespace&gt;</code> to each if yours isn’t the current one. On OpenShift, <code>oc</code> takes the same words as <code>kubectl</code>.</p>
+<div class="scroll"><table class="stack" id="k8s"></table></div>
+</div></div>
+<div data-lab="m7"></div><div data-quiz="m7"></div>
+</article>
+
+<article data-view="m8">
+<header class="band head"><div class="in"><span class="lvl l3">Pro</span><h1>Tests, CI and releases</h1><p>What checks what, and how a change gets from your editor to PyPI.</p></div></header>
+<div class="band"><div class="in">
+<h2>Pick the smallest test that can fail</h2>
+<p>There are more than 1,500 tests. A full run takes about ten minutes, so start small.</p>
+<div class="scroll"><table class="stack" id="tests"></table></div>
+</div></div>
+<div class="band tint"><div class="in">
+<h2>What CI proves on every pull request</h2>
+<p>CI is the set of checks GitHub runs for you. They’re defined in <code>.github/workflows/ci.yml</code>. Only one, <b>CI result</b>, is required by the branch rule. It passes when all the others do, so a new job must be added to its list.</p>
+<div class="scroll"><table class="stack" id="ci"></table></div>
+</div></div>
+<div class="band"><div class="in">
+<h2>From change to release</h2>
+<ul class="flow"><li>Branch<small>and commit</small></li><li>Pull request<small>CI runs</small></li><li>Merge<small>to main</small></li><li>Release workflow<small>you start it</small></li><li>Tag<small>v0.2.0</small></li><li>Publish workflow<small>you approve it</small></li><li>PyPI</li></ul>
+<div class="two"><div><h3>Commit messages matter</h3><p>They follow Conventional Commits, such as <code>feat: add DATA step helpers</code>. git-cliff turns them into the changelog, and a hook refuses anything else. Common types are <code>feat</code>, <code>fix</code>, <code>docs</code>, <code>test</code> and <code>ci</code>.</p></div>
+<div><h3>What gets published</h3><p>Only the <code>statsforge</code> package goes to PyPI for now, with the SAS scanner. All five can be built as conda packages, and CI installs a whole platform from them. conda-forge comes next, once the first recipe is accepted.</p></div></div>
+<h3 class="gap">Some tests read the guides</h3>
+<p>Tests compare the ports, secrets and deployment guides with the code. If you change a port or a secret, the test fails until the guide matches. Another test runs every Python block in the conversion guide, and compares what it prints with what the guide shows. This page is checked too: every file and function it names has to exist.</p>
+</div></div>
+<div data-lab="m8"></div><div data-quiz="m8"></div>
+</article>
+
+<style>
+.tool{display:grid;gap:12px;margin:18px 0 22px}.tool input{width:100%;max-width:640px;min-height:48px;border:2px solid var(--soft);background:var(--bg);padding:8px 14px}
+.items{border-top:2px solid var(--ink)}.items>div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:6px 32px;padding:16px 0;border-bottom:1px solid var(--hair)}.items h3{font:700 17px/1.35 "Instrument Sans",sans-serif;overflow-wrap:anywhere}.items p{margin:0 0 6px;font-size:16px}.items .soft{font-size:15px}.items .cmd pre{font-size:14px;padding:12px 84px 12px 14px;min-height:56px}
+@media(max-width:760px){.items>div{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section data-view="code" class="band"><div class="in"><h1>Code map</h1><p class="lead">Every source file, what it does and what tests it. Search by word, function or file.</p>
+<div class="tool"><input id="codeq" type="search" placeholder="Such as idle, claims or resolve_launch" aria-label="Search the code map"><div class="pick" id="codep" role="group" aria-label="Filter by package"></div></div><p id="coden" class="soft" aria-live="polite"></p><div class="items" id="codelist"></div></div></section>
+<section data-view="fix" class="band"><div class="in"><h1>Fix a problem</h1><p class="lead">Type part of the message, or pick where it happens.</p>
+<div class="tool"><input id="fixq" type="search" placeholder="Such as port, limit or special missing" aria-label="Search problems"><div class="pick" id="fixp" role="group" aria-label="Filter by place"></div></div><p id="fixn" class="soft" aria-live="polite"></p><div class="items" id="fixlist"></div></div></section>
+<section data-view="commands" class="band"><div class="in"><h1>Commands</h1><p class="lead">Run these in the repository folder, unless it says otherwise.</p><div id="cmds"></div></div></section>
+<section data-view="ports" class="band"><div class="in"><h1>Ports</h1><p class="lead">On your computer, every one of these listens on 127.0.0.1 only.</p><div class="scroll"><table class="stack" id="portt"></table></div></div></section>
+<section data-view="config" class="band"><div class="in"><h1>Settings file</h1><p class="lead">Everything in <code>statsforge.toml</code>. The hub and gateways read it when they start, so restart them after a change. A mistake stops the start with a message that names the setting.</p><div id="conf"></div></div></section>
+<section data-view="glossary" class="band"><div class="in"><h1>Glossary</h1><p class="lead">What the terms in the code and the guides mean.</p>
+<div class="tool"><input id="wordq" type="search" placeholder="Such as claim, pod or LIBNAME" aria-label="Search the glossary"><div class="pick" id="wordp" role="group" aria-label="Filter by subject"></div></div><p id="wordn" class="soft" aria-live="polite"></p><div class="items" id="wordlist"></div></div></section>
+</main>
+<script>
+{
+const GH='https://github.com/millsks/statsforge/blob/main/';
+const M=[
+['m1','What Statsforge can do','What works today, what’s planned, and what nobody has tested',0,'20 min'],
+['m2','The big picture','Every process, its port, and who talks to whom',0,'25 min'],
+['m3','Follow a request','Step through sign-in, starting a session, reading data and more',1,'30 min'],
+['m4','Code map','Which file does what, and where to look for a change',1,'30 min'],
+['convert','From SAS program to report','SAS and Python side by side, comparing results, and finished reports',1,'45 min'],
+['m5','Package by package','How the hub, gateways, spawners and libraries work inside',2,'45 min'],
+['m6','Security and access','Claims, roles, data rules, secrets and known gaps',2,'40 min'],
+['m7','Troubleshooting','A method, the logs, and the Kubernetes checks in order',3,'40 min'],
+['m8','Tests, CI and releases','What checks what, and how a change ships',3,'30 min']];
+const LV=['Novice','Intermediate','Advanced','Pro'];
+// id: name, group, job, code, port, if it stops, links [to, what]
+const N={
+browser:['Browser','out','Where people work. It only ever talks to the proxy, and to the IdP when they sign in.','','','',[['proxy','opens pages and notebooks'],['idp','signs in']]],
+idp:['IdP','out','The company’s sign-in system, such as PingFederate. It decides who belongs to which team. On your computer, a made-up one takes its place.','packages/cli/src/statsforge/devidp.py','443, or 8090 on your computer','Nobody can sign in or start a session. Running sessions continue.',[['hub','sends each person’s claims']]],
+proxy:['Proxy','app','Sends each request to the right place: the hub, or that person’s own session. The hub tells it where.','packages/hub/src/statsforge_hub/jupyterhub_config.py','8000, and 8001 for the hub’s instructions','Nobody can reach Statsforge. Running sessions keep running.',[['hub','sign-in and control pages'],['session','notebook traffic']]],
+hub:['Hub','app','Signs people in, decides whether a session may start, starts and stops it, and answers “who is this?” for the gateways.','packages/hub/src/statsforge_hub/launch.py','8081','Nobody can sign in or start a session, and database libraries stop.',[['idp','checks claims again'],['session','starts and stops'],['pg','keeps its own records']]],
+data:['Data gateway','app','The only program with passwords for team data. It checks each request, applies data rules, and returns rows.','packages/gateway/src/statsforge_gateway/server.py','8082','Database and object storage libraries stop. SAS files still work.',[['hub','who is asking?'],['pg','reads and saves tables'],['s3','reads and saves Parquet']]],
+pack:['Package gateway','app','Fetches conda and Python packages for people’s own projects, and keeps the packages that teams publish. It holds the shared repository password.','packages/gateway/src/statsforge_gateway/packages.py','8083','Nobody can add packages. Installed ones still work.',[['hub','who is asking?'],['repo','downloads packages']]],
+session:['Session','ses','One person’s JupyterLab, for one team. Their code runs here, with no passwords inside.','packages/sas-compat/src/statsforge_sas/library.py','8888 on Kubernetes, random on your computer','That person’s session ends. Saved files are kept.',[['data','asks for tables'],['pack','asks for packages'],['sas','reads files directly'],['hub','reports that it’s alive']]],
+pg:['PostgreSQL','sto','One database. One schema holds the hub’s records, and each team has its own schemas.','packages/gateway/src/statsforge_gateway/database.py','5432, or 5433 on your computer','The hub and database libraries stop.',[]],
+sas:['SAS drives','sto','Existing SAS files, attached read-only. Each team sees only its own.','packages/sas-compat/src/statsforge_sas/files.py','','SAS libraries stop. Everything else works.',[]],
+s3:['Object storage','sto','Parquet files in StorageGRID or another S3-compatible system. Each library has its own folder.','packages/gateway/src/statsforge_gateway/objects.py','Often 443 or 10443','Object storage libraries stop.',[]],
+repo:['Package sources','sto','conda-forge, PyPI, or private channels such as Artifactory.','statsforge.toml','443','Nobody can add packages.',[]]};
+const Z=[['out','Outside'],['app','The application'],['ses','One per person and team'],['sto','Data and packages']];
+const CAN=[
+['Sign in','People sign in with the company’s own system. Claims decide their teams and roles.','auth.py, claims.py'],
+['Work in teams','Each session belongs to one team and sees only that team’s data.','launch.py, kubernetes.py'],
+['Read SAS files','Datasets, transport files and format catalogs open without SAS. <code>lib("risk")["accounts"].read()</code>','files.py, library.py'],
+['Speed up large files','<code>convert()</code> keeps a fast copy that updates when the SAS file changes.','copies.py'],
+['Use the database','Read, filter, total and save PostgreSQL tables, with no password in the session.','database.py, in both packages'],
+['Use object storage','Read and save Parquet in S3-compatible storage by library name.','objects.py'],
+['Limit rows and columns','Hide regions, mask account numbers or remove columns, by claim.','rules.py'],
+['Convert SAS programs','A guide shows common SAS code beside Python: DATA steps, PROC SQL, MEANS and FREQ. Helpers cover merges, retained values, LAG and SAS dates.','<a href="'+GH+'docs/guides/convert-sas-programs.md">Guide</a>, datastep.py'],
+['Use SAS formats','<code>dollar12.2</code>, <code>date9.</code> and others, plus your own value formats, which a team can share.','formats.py'],
+['Make reports','Totals, subtotals and charts, saved as Excel, PowerPoint, Word, PDF or HTML.','report.py and its writers'],
+['Look at data','Open any table in JupyterLab without code, filter it, and copy the Python.','viewer.py'],
+['Share code','Publish a team package, the way SAS teams share a macro library. Versions never change.','shared_code.py, team_packages.py'],
+['Compare with SAS','Match results value by value and save a report as evidence.','compare.py'],
+['Scan SAS programs','List what programs use and how hard each is to move. This works without the platform.','scan.py'],
+['Choose a pack','Data science, data engineering or visualization, each with its own packages.','packs/, pixi.toml'],
+['Add packages','Anyone can make a project with its own packages, from approved sources.','projects.py, packages.py'],
+['Free up memory','Unused sessions stop after a warning. The default is four hours.','idle.py, recheck.py'],
+['Run on Kubernetes','One namespace, one image, four containers, and a pod for each session.','deploy/k8s, kubernetes.py']];
+const PLAN=[[24,'PROC-style procedures'],[47,'Menus and forms that write the Python'],[48,'A first draft of Python from SAS code'],[26,'Scheduled jobs'],[50,'Other databases and warehouses'],[54,'Shared results for people who don’t write code'],[56,'Model registration and monitoring'],[59,'An admin page'],[20,'Running on a server without Kubernetes']];
+const STOPS=['proxy','hub','data','pack','session','pg','idp'];
+const LANE={b:'Browser',p:'Proxy',h:'Hub',i:'IdP',s:'Session',g:'Data gateway',k:'Package gateway',d:'PostgreSQL',f:'SAS drive',r:'Package source',c:'Kubernetes'};
+// title, lanes, steps [from,to,title,text,code file,function]
+const HU='packages/hub/src/statsforge_hub/',GW='packages/gateway/src/statsforge_gateway/',SA='packages/sas-compat/src/statsforge_sas/',SP='packages/spawners/src/statsforge_spawners/',CL='packages/cli/src/statsforge/';
+const F=[
+['Sign in','bphi',[
+['b','p','Ana opens Statsforge','Her browser has no cookie yet, so the proxy passes the request to the hub. The proxy knows nothing about people. It only knows addresses.',HU+'jupyterhub_config.py','ConfigurableHTTPProxy'],
+['h','b','The hub sends her to the IdP','JupyterHub and OAuthenticator handle this part. Our class only adds the current client secret, read from its file each time.',HU+'auth.py','authenticate'],
+['i','h','The IdP confirms who she is','The hub swaps a one-time code for a token, and proves who it is with its client ID and secret. Then it asks the userinfo address for her claims. It reads them there, not from the ID token.',HU+'auth.py','token_to_user'],
+['h','h','Claims become groups','<code>statsforge:retail-banking:fraud-analytics:member</code> becomes two groups: one for the team, and one for the team with her role. Anything malformed is ignored.',HU+'claims.py','EntitlementRules'],
+['h','b','No team means no entry','If nothing matched, she gets a 403 page. Otherwise she sees the page for choosing a team.',HU+'auth.py','check_allowed']]],
+['Start a session','bhic',[
+['h','b','The form lists her teams','Only teams that are both in her groups and in the settings file. If a claim names a team nobody has set up, she’s told to ask an administrator.',HU+'hooks.py','make_options_form'],
+['b','h','She picks a team and a pack','These are only requests. The same check runs if someone calls the API directly.',HU+'hooks.py','options_from_form'],
+['h','i','The hub checks her claims again','If the IdP can’t answer, the launch is refused. Guessing could let in someone who has just left.',HU+'auth.py','refresh_user'],
+['h','h','The decision','Is she in the team? May this organization use the pack? Are there places left? Any “no” ends here, with a message that’s safe to show.',HU+'launch.py','resolve_launch'],
+['h','c','The session gets one team’s access','On Kubernetes, the spawner makes the team’s folder if needed and asks for a pod. On your computer, it starts a process instead.',SP+'kubernetes.py','apply_launch'],
+['h','b','JupyterLab opens','The hub gives the proxy a new route, and her browser goes to <code>/user/ana/</code>. The audit log has a <code>session-start</code> line.',HU+'hooks.py','make_apply_user_options']]],
+['Read a table','sghd',[
+['s','g','A notebook asks for rows','<code>lib("warehouse")["alerts"].read(where=[("region", "=", "EAST")])</code> becomes an HTTP request. It carries the session’s own token, and no SQL.',SA+'database.py','DatabaseTable.read'],
+['g','h','Who is asking?','The gateway asks the hub twice: once with the session’s token, then once with its own to get the person’s current record.',GW+'access.py','HubClient.caller'],
+['g','g','May they?','The token must belong to a running session, and the person must still be in that session’s team. Then the library’s name is looked up in the team’s settings.',GW+'access.py','decide'],
+['g','g','What may they see?','If a data rule covers this table, the table is replaced by a query that holds only the visible rows and columns.',GW+'rules.py','view'],
+['g','d','PostgreSQL runs it','The query runs in a read-only transaction with the read role and a time limit. The connection is labeled with the team and the person.',GW+'database.py','Database.read'],
+['g','s','Rows come back as Arrow','The session turns them into a pandas table. If a rule limited the table, Python shows a warning. The gateway writes an audit line.',GW+'server.py','Table.post']]],
+['Read a SAS file','sf',[
+['s','s','Find the library','<code>lib("fraud")</code> looks in an environment variable that the spawner set. A library of another team isn’t in there.',SA+'library.py','lib'],
+['s','s','Is there a fast copy?','If someone ran <code>convert()</code>, a Parquet copy is in the team folder. It’s used only if the SAS file hasn’t changed since.',SA+'copies.py','Copies.find'],
+['s','f','Read the file','No gateway is involved. The drive is attached read-only, and only this team’s drives are attached.',SA+'files.py','read_stored'],
+['s','s','Turn stored values into real ones','SAS stores dates as numbers. This turns them into dates, and replaces codes with labels from the format catalog.',SA+'files.py','finish'],
+['s','s','Mention what was lost','If the file used special missing values such as <code>.A</code>, a warning names the columns and says how to keep them.',SA+'library.py','Dataset.read']]],
+['Add a package','skhr',[
+['s','s','A new project','<code>new_project("churn", packages=["polars"])</code> writes a <code>pixi.toml</code> that points at the package gateway, then runs Pixi.',SA+'projects.py','new_project'],
+['s','k','Pixi asks for packages','It signs in with the session’s token, which was saved for it when JupyterLab started.',SA+'sources.py','write_credentials'],
+['k','h','Who is asking?','The same check as for data. The team decides which sources exist for this person.',GW+'access.py','HubClient.caller'],
+['k','r','Fetch from the real source','The gateway adds the shared password, or the person’s own token. If the source redirects to another server, the password isn’t sent there.',GW+'packages.py','Packages.fetch'],
+['k','s','Pass it on','Python indexes are rewritten, so the files come through the gateway too. The audit log has a <code>package</code> line for each file.',GW+'packages.py','Index.translate']]],
+['Look at a table','bsgd',[
+['b','s','Ana opens a table in the viewer','She clicks the table icon in JupyterLab, then <code>warehouse</code> and <code>alerts</code>. The browser asks her own session, and never a gateway.','packages/sas-compat/jupyter/data-viewer/static/remoteEntry.js','rows'],
+['s','s','A new process does the work','JupyterLab hands the request to a process of its own. If a file is damaged, only that process stops.',SA+'viewer_server.py','DataHandler'],
+['s','g','The usual path to the data','It uses the same code as <code>lib()</code> in a notebook. So the gateway checks who is asking, applies data rules and writes an audit line.',SA+'viewer.py','_from_gateway'],
+['g','d','500 rows are enough','The gateway asks PostgreSQL for the first rows only, with her filters.',GW+'database.py','Database.read'],
+['s','b','The table appears','Values are sent as text, looking the way Python shows them. <b>Copy Python</b> gives her code that reads the same rows.',SA+'viewer.py','python']]],
+['Publish a team package','skh',[
+['s','s','The tests run first','<code>publish("fraud-tools")</code> runs the package’s own tests. If one fails, nothing is published.',SA+'shared_code.py','publish'],
+['s','s','Pixi builds it','The result is an ordinary conda package, so any project can install it.',SA+'shared_code.py','publish'],
+['s','k','Send it to the package gateway','The upload carries the session’s token, like any other request.',SA+'shared_code.py','_ask'],
+['k','h','May this person publish?','The hub says which team the session is for. Members and admins of that team can publish. Readers can’t.',GW+'access.py','HubClient.caller'],
+['k','k','Check it, then keep it','The gateway reads the package’s description and refuses compiled code. A version that already exists is refused too, so nothing published ever changes.',GW+'team_packages.py','TeamPackages.publish'],
+['k','s','Projects can use it','<code>new_project("churn", packages=["fraud-tools==0.1.0"], sources=["team"])</code> stays on that version until someone changes it.',SA+'projects.py','new_project']]],
+['Lose access','ihsg',[
+['i','i','Someone removes Ana from the team','Nothing tells Statsforge. It has to ask.','',''],
+['h','i','The hub checks again','It does so every five minutes for each person with a running session, even an idle one, and up to ten people at once.',HU+'recheck.py','AccessRecheck.run'],
+['h','s','Her session stops','The team is gone from her claims, so the hub stops the session. If she only became a reader, sessions that can write stop.',HU+'auth.py','_stop_revoked_sessions'],
+['g','s','Data was already cut off','The gateway keeps an answer for only 10 seconds. After that, the hub’s new groups apply.',GW+'access.py','HubClient.caller'],
+['h','i','And if the IdP is down?','Running sessions continue, new ones can’t start, and the hub tries again every 30 seconds. An outage shouldn’t throw everyone out.',HU+'recheck.py','AccessRecheck._check']]]];
+const WANT=[
+['Change who may start a session',[HU+'launch.py'],'<code>pixi run pytest packages/hub/tests/test_launch.py</code>','Add a test that tries to break the rule'],
+['Add a setting to statsforge.toml',[HU+'settings.py'],'<code>pixi run pytest packages/hub/tests</code>','Check it at start, with a message that names it'],
+['Read a new kind of claim',[HU+'claims.py',HU+'auth.py'],'<code>pixi run pytest packages/hub/tests/test_claims.py</code>','A mistake must only ever remove access'],
+['Add a filter or a total',[GW+'database.py'],'<code>pixi run pytest packages/gateway/tests/test_database.py</code>','Names are quoted, and values are parameters'],
+['Add a kind of data rule',[GW+'rules.py',HU+'settings.py'],'<code>pixi run pytest packages/gateway/tests/test_rules.py</code>','A rule that can’t apply has to refuse'],
+['Connect another kind of storage',[GW+'server.py',GW+'objects.py'],'<code>pixi run pytest packages/gateway</code>','Give it tables, describe, read and write'],
+['Change what a session gets',[SP+'kubernetes.py',SP+'local.py'],'<code>pixi run pytest packages/spawners</code>','Change both spawners'],
+['Support another SAS date format',[SA+'files.py'],'<code>pixi run pytest packages/sas-compat/tests/test_files.py</code>','Raise <code>VERSION</code> in copies.py if copies are stored differently'],
+['Add a DATA step helper',[SA+'datastep.py'],'<code>pixi run pytest packages/sas-compat/tests/test_datastep.py</code>','Compare it with a row-by-row version'],
+['Support another SAS format',[SA+'formats.py'],'<code>pixi run pytest packages/sas-compat/tests/test_formats.py</code>','An unknown format gives an error, never a guess'],
+['Change how reports look',[SA+'report.py',SA+'report_excel.py'],'<code>pixi run pytest packages/sas-compat/tests -k report</code>','Work out numbers in report.py, and only draw in the writers'],
+['Change the data viewer',[SA+'viewer.py','packages/sas-compat/jupyter/data-viewer/static/remoteEntry.js'],'<code>pixi run check-viewer</code>','Run <code>pixi reinstall statsforge-sas</code> after changing the JavaScript'],
+['Add an example to the conversion guide',['docs/guides/convert-sas-programs.md','packages/sas-compat/sas-checks/conversion.sas'],'<code>pixi run pytest packages/sas-compat/tests/test_conversion_guide.py</code>','The SAS code goes in both files, and the Python has to print what you show'],
+['Change the idle warning',[SA+'idle.py','packages/sas-compat/jupyter/labextension/static/remoteEntry.js'],'<code>pixi run check-warning</code>','The server counts, and the browser file only warns'],
+['Add a command',[CL+'main.py'],'<code>pixi run pytest packages/cli</code>',''],
+['Change a port',[HU+'settings.py','deploy/k8s/app.yaml','docs/guides/processes-and-ports.md'],'<code>pixi run pytest tests/test_ports_guide.py</code>','The test compares all three']];
+// file, does, main functions, tests, sensitive
+const T='packages/hub/tests/',G='packages/gateway/tests/',S='packages/sas-compat/tests/',C='packages/cli/tests/';
+const FILES=[
+['hub',HU+'jupyterhub_config.py','The entry point for the hub. Reads settings and secrets, then sets every JupyterHub option.','','tests/test_end_to_end.py'],
+['hub',HU+'settings.py','Reads and checks <code>statsforge.toml</code> and the packs. Both gateways use it too.','load_settings, Settings, Team, DataRule, Source',T+'test_launch.py'],
+['hub',HU+'claims.py','Turns the IdP’s claims into teams and roles.','EntitlementRules, parse_membership, Membership',T+'test_claims.py',1],
+['hub',HU+'auth.py','Signs people in, refreshes their claims, and stops sessions they may no longer have.','StatsforgeAuthenticator, find_addresses, refresh_user, _stop_revoked_sessions',T+'test_recheck.py',1],
+['hub',HU+'launch.py','Decides whether a session may start, and with what access.','resolve_launch, available_teams, has_write_role, safe_name',T+'test_launch.py',1],
+['hub',HU+'hooks.py','Connects the launch rules to JupyterHub: the form, the choice, and the count of running sessions.','make_options_form, make_apply_user_options, _has_a_place',T+'test_hooks.py',1],
+['hub',HU+'recheck.py','Checks everyone with a running session on a timer, and ends sessions that have run too long.','AccessRecheck, stop_long_sessions',T+'test_recheck.py',1],
+['hub',HU+'secretfiles.py','Reads each secret from its own file.','SecretFiles, SecretError',T+'test_secretfiles.py',1],
+['hub',HU+'dburl.py','Keeps the hub’s tables in their own schema, and adds the latest password to its address.','in_schema, with_password, check_schema',T+'test_dburl.py'],
+['gateway',GW+'server.py','The data gateway’s web server: list, describe, read, total and save. Writes the audit log.','Table, Tables, Handler, serve',G+'test_database.py',1],
+['gateway',GW+'access.py','Works out who is calling, from the hub’s answers, and which schema or folder a library means.','decide, find_target, HubClient',G+'test_access.py',1],
+['gateway',GW+'rules.py','Limits the rows and columns of a table, by claim.','view, View, _masked',G+'test_rules.py',1],
+['gateway',GW+'database.py','Builds safe SQL and runs it. Reads use the read role, and saves use the other one.','Database, _build_select, _build_totals, _conditions',G+'test_database.py',1],
+['gateway',GW+'objects.py','Reads and saves Parquet in S3-compatible storage.','ObjectStorage',G+'test_objects.py',1],
+['gateway',GW+'packages.py','The package gateway. Fetches conda and Python packages, and adds passwords the session never sees.','Packages, Index, authorization, follow, check_path',G+'test_packages.py',1],
+['gateway',GW+'team_packages.py','Keeps the packages that teams publish. A version can be published once and never changes.','TeamPackages, describe, repodata',G+'test_team_packages.py',1],
+['spawners',SP+'__init__.py','What both spawners share: JupyterLab’s arguments, environment, time limits, and remembering who could write.','session_arguments, time_limits, RemembersAccess','packages/spawners/tests/test_kubernetes.py'],
+['spawners',SP+'local.py','Starts sessions as processes on your computer. It doesn’t isolate teams.','LocalTeamSpawner','tests/test_end_to_end.py'],
+['spawners',SP+'kubernetes.py','Describes a session’s pod: volumes, limits, labels and security settings.','pod_settings, team_volume, TeamKubeSpawner','packages/spawners/tests/test_kubernetes.py',1],
+['sas-compat',SA+'library.py','<code>lib()</code>, libraries and datasets, as people see them.','lib, libraries, Library, Dataset',S+'test_library.py'],
+['sas-compat',SA+'files.py','Reads SAS files: dates, encodings, labels, and errors that say what to do.','read_sas_file, read_stored, finish',S+'test_files.py'],
+['sas-compat',SA+'copies.py','Keeps fast Parquet copies of SAS files in the team folder.','Copies, Copy',S+'test_copies.py'],
+['sas-compat',SA+'database.py','The notebook’s side of the data gateway, for tables and object storage.','DatabaseLibrary, DatabaseTable, DataError, LimitedData',G+'test_database.py'],
+['sas-compat',SA+'datastep.py','What a SAS DATA step does, for whole pandas tables.','sort, merge, first_last, running, lag, columns, holds, round_to, intck, intnx',S+'test_datastep.py'],
+['sas-compat',SA+'compare.py','Compares a table with SAS output and writes the report.','compare, Comparison',S+'test_compare.py'],
+['sas-compat',SA+'formats.py','SAS formats: how numbers and dates look, and words in place of codes. Teams can save their own.','put, value_format, format_table, save_format, formats_from_cntlout',S+'test_formats.py'],
+['sas-compat',SA+'report.py','Describes a report once and works out every number in it.','Report, Style, summarize, save_style',S+'test_report.py'],
+['sas-compat',SA+'report_chart.py','Works out what a chart shows, and draws the picture for HTML, PDF and Word.','make_chart, picture, Chart',S+'test_report_chart.py'],
+['sas-compat',SA+'report_excel.py','Saves a report as Excel, with real numbers and Excel’s own charts.','write, number_format',S+'test_report.py'],
+['sas-compat',SA+'report_powerpoint.py','Saves a report as slides, with or without a company template.','write',S+'test_report_powerpoint.py'],
+['sas-compat',SA+'report_word.py','Saves a report as a Word document.','write',S+'test_report_word.py'],
+['sas-compat',SA+'report_pdf.py','Saves a report as PDF, with tags for screen readers.','write',S+'test_report_pdf.py'],
+['sas-compat',SA+'report_html.py','Saves a report as one HTML file, and shows it in the notebook.','page, notebook, figure',S+'test_report.py'],
+['sas-compat',SA+'report_fit.py','Works out whether a table fits on a page, and at what size.','fit, fit_page, paper_size',S+'test_report_pdf.py'],
+['sas-compat',SA+'viewer.py','Reads the first rows of a table for the data viewer, with filters. Runs in a process of its own.','rows, tables, python',S+'test_viewer.py'],
+['sas-compat',SA+'viewer_server.py','Answers the data viewer in the browser.','DataHandler, RowsHandler, add_viewer',S+'test_viewer.py'],
+['sas-compat','packages/sas-compat/jupyter/data-viewer/static/remoteEntry.js','The part of the data viewer that people see.','','tests/test_data_viewer.py'],
+['sas-compat',SA+'shared_code.py','Starts, tests, builds and publishes team packages.','new_package, publish, team_packages','tests/test_quickstart.py'],
+['sas-compat',SA+'logo.py','Shows our logo in a session, and leaves anyone’s own JupyterLab alone.','in_session, use_logo, use_icons','tests/test_logo.py'],
+['sas-compat','packages/sas-compat/sas-checks/conversion.sas','The SAS code from the conversion guide, for someone with SAS to run.','','packages/sas-compat/tests/test_conversion_guide.py'],
+['sas-compat',SA+'projects.py','Makes Pixi projects for packages that aren’t in the pack.','new_project',S+'test_projects.py'],
+['sas-compat',SA+'sources.py','Lists package sources, and keeps personal tokens.','package_sources, save_token, write_credentials',S+'test_projects.py'],
+['sas-compat',SA+'idle.py','Works out whether anyone is using the session, and stops it when nobody is.','TimeLeft, look, watch',S+'test_idle.py'],
+['sas-compat',SA+'server.py','Runs when JupyterLab starts. Signs Pixi in, starts the idle timer, and turns on the data viewer and the logo.','_load_jupyter_server_extension',S+'test_idle.py'],
+['sas-compat','packages/sas-compat/jupyter/labextension/static/remoteEntry.js','Shows the warning in JupyterLab before a session stops, and saves open files.','','tests/test_idle_warning.py'],
+['cli',CL+'main.py','The <code>statsforge</code> command and its options.','main',C+'test_scan.py'],
+['cli',CL+'dev.py','Runs everything on your computer: setup, dev, stop and reset.','Project, setup, dev, stop, _serve',C+'test_dev.py'],
+['cli',CL+'localdb.py','A private PostgreSQL 17 in <code>.dev/postgres</code>.','LocalDatabase',C+'test_dev.py'],
+['cli',CL+'devidp.py','A pretend IdP for development. It checks the client secret and callback address, but has no passwords.','make_app, serve',T+'test_sign_in.py'],
+['cli',CL+'scan.py','Reads SAS programs and rates how hard each is to move.','scan_folder, scan_code, rate, split',C+'test_scan.py'],
+['cli',CL+'project.py','The foundry: makes, builds and turns on packs.','new_pack, build_pack, add_pack',C+'test_project.py'],
+['cli',CL+'platform.py','<code>statsforge init</code>: makes the folder that describes a company’s platform.','create',C+'test_platform.py'],
+['deploy','deploy/k8s/app.yaml','The Deployment with four containers, and the Service.','','tests/test_deployment_guide.py'],
+['deploy','deploy/k8s/rbac.yaml','What the hub may do in its namespace: pods and volume claims, but no deleting of volumes.','','tests/cluster/test_cluster.py',1],
+['deploy','deploy/k8s/network-policies.yaml','Who may connect to the application and to sessions.','','tests/cluster/test_cluster.py',1],
+['deploy','deploy/k8s/statsforge.toml','Example settings for a real installation.','','tests/test_deployment_guide.py'],
+['deploy','packages/cli/src/statsforge/template/Containerfile','The recipe for the company’s image, on UBI 9.','','deploy/images/smoke.sh'],
+['deploy','release/prepare.py','Sets the version, writes the changelog and tries the package.','','.github/workflows/release.yml'],
+['deploy','release/conda.py','Builds the conda packages, and prints the conda-forge recipe.','','.github/workflows/ci.yml']];
+const ATT=[
+['Ask for another team’s session','The form or API request names a team the person isn’t in','<code>resolve_launch</code> uses only the hub’s groups',HU+'launch.py'],
+['Ask the gateway for another team’s table','A notebook uses another library’s name','Names are looked up in the session’s own team only',GW+'access.py'],
+['Slip SQL into a request','A column name or a filter contains SQL','Names must match a real column, and values are parameters',GW+'database.py'],
+['Swap a team package for another','Someone publishes the same version again, with different code','A version can be published only once',GW+'team_packages.py'],
+['Guess hidden rows','A filter is built to fail on a hidden value','The rule’s filter always runs first',GW+'rules.py'],
+['Copy a token out of a session','The token is used from somewhere else','It gives that person’s own access only, and ends with the session',GW+'access.py'],
+['Connect to another session, on Kubernetes','Code in one pod calls another pod','A network policy accepts only the application','deploy/k8s/network-policies.yaml'],
+['Find a password in the session','Code reads the environment and files','There’s none to find. Only the gateways have them.',SP+'kubernetes.py'],
+['Send the package password elsewhere','A repository redirects to another server','The password isn’t sent along',GW+'packages.py']];
+const SEC=[
+['Hub','Its database password, the OIDC client secret, encryption and cookie keys, the proxy and gateway tokens, and a Kubernetes token','.dev/secrets/hub'],
+['Data gateway','Both team database passwords, the object storage keys, and the gateway token','.dev/secrets/gateway'],
+['Package gateway','Shared passwords for package sources, and the gateway token','.dev/secrets/packages, and sources if you add any'],
+['Proxy','The proxy token','Given by the hub'],
+['Session','Its owner’s own token, and any package tokens that person saved','None are shared, unless the team has its own Secret']];
+const METH=[
+['Who is affected?','Everyone, one team, or one person','Everyone points to a process. One team points to settings. One person points to claims, or to their session.'],
+['What can’t they do?','Sign in, start, read data, or add packages','Each belongs to one process. Module 2 has the table.'],
+['What does the message say?','Its exact words','Search for it in the code. The file name tells you which part refused.'],
+['What does the log say?','The line at that moment, and just before it','An <code>audit</code> line shows that the request arrived and was understood. If there’s none, it never got that far.']];
+const K8=[
+['kubectl get pods -l statsforge.dev/component=app','Is the application running? It should show 4/4.'],
+['kubectl logs deployment/statsforge -c hub --tail=50','What did the hub say about the launch? “Launch denied” means that the rules refused it.'],
+['kubectl get pods -l statsforge.dev/component=session','Did a session pod appear, and what is its status?'],
+['kubectl describe pod &lt;session pod&gt;','Read the events at the bottom. They explain most failures: no room, no volume, or no image.'],
+['kubectl get pvc','Are the home and team volumes Bound? Pending often means that the storage class can’t make them.'],
+['kubectl get events --sort-by=.lastTimestamp','What happened recently in the whole namespace?'],
+['kubectl auth can-i create pods --as=system:serviceaccount:&lt;namespace&gt;:statsforge-hub','May the hub’s account create pods? The answer has to be yes.']];
+const TESTS=[
+['A rule or a function','<code>pixi run pytest packages/hub/tests/test_launch.py</code>','Under a second'],
+['One package','<code>pixi run pytest packages/gateway</code>','Seconds. It starts its own PostgreSQL.'],
+['The SAS package on pandas 2','<code>pixi run -e check-data-engineering pytest packages/sas-compat</code>','Seconds'],
+['The real hub, proxy and sessions','<code>pixi run pytest tests/test_end_to_end.py</code>','A few minutes. It tries to cross from one team to another.'],
+['A copy that’s already running','<code>STATSFORGE_QUICKSTART_URL=http://127.0.0.1:8000 pixi run pytest tests/test_quickstart.py</code>','A few minutes. Use a copy you can throw away, because it changes database passwords.'],
+['Something people see in JupyterLab','<code>pixi run check-viewer</code>, <code>check-warning</code> or <code>check-logo</code>','A few minutes. They use a real browser.'],
+['PDF reports','<code>pixi run check-pdf</code>','A minute or two. veraPDF checks the accessibility tags.'],
+['Kubernetes','<code>pixi run cluster-up</code>, then <code>pixi run cluster-check</code>','10 minutes or more the first time'],
+['Everything','<code>pixi run test</code>','About ten minutes']];
+const CI=[
+['test','All tests, on Linux, macOS and Python 3.15','The change breaks existing behavior'],
+['quickstart','The README’s own steps, from a clean copy','A newcomer couldn’t start it'],
+['package','The PyPI package, built and used on its own','The scanner would fail for people who install it'],
+['platform','A platform installed from conda packages, with no source code','A company couldn’t install it'],
+['packs','A real session with every pack. Also charts, the data viewer, the logo and accessible PDFs, in a real browser','A pack or something people see doesn’t work'],
+['demos','The recordings, and the idle warning in a browser','An example no longer works'],
+['windows','Everything except the hub','A path or program doesn’t suit Windows'],
+['image','The UBI 9 image, started the way OpenShift would','It needs root or a writable disk'],
+['cluster','A real Kubernetes with one node, then three','Teams could reach each other, or a pod can’t start']];
+// place, message, cause, fix, command, code
+const FIX=[
+['Starting up','This copy isn’t set up yet. Run `pixi run setup` first.','The data science pack isn’t installed.','Run setup once.','pixi run setup',CL+'dev.py'],
+['Starting up','Statsforge is already running, or part of it was left behind.','Another window is running it, or a crash left something behind.','Stop everything, then start again.','pixi run stop',CL+'dev.py'],
+['Starting up','Port 8082, for the data gateway, is used by another program.','Something else has the port. Port 8000 is often taken by <code>cluster-open</code>.','Find the program and stop it, or change the port in <code>statsforge.toml</code>.','lsof -nP -iTCP:8082 -sTCP:LISTEN',CL+'dev.py'],
+['Starting up','statsforge.toml: organizations…: pack \'…\' is not enabled in platform.packs','A pack’s name is misspelled, or it’s missing from <code>[platform] packs</code>.','The message names the exact setting. List the packs to compare the names.','pixi run statsforge pack list',HU+'settings.py'],
+['Starting up','There is no \'…\' secret. Expected a file at …','A secret file is missing. On Kubernetes, the Secret may lack that key.','Create the file or key that the message names.','kubectl describe secret statsforge-hub',HU+'secretfiles.py'],
+['Starting up','The \'cookie-secret\' secret isn’t hexadecimal.','The file holds something other than letters a to f and digits.','Make a new one. Everyone has to sign in again.','openssl rand -hex 32',HU+'jupyterhub_config.py'],
+['Starting up','The hub’s role needs USAGE and CREATE on an existing schema','The hub’s schema is missing, or its database user has no rights there.','Follow the database guide. The hub doesn’t create the schema itself.','',HU+'dburl.py'],
+['Starting up','PostgreSQL didn’t start. See .dev/run/postgres.log.','The local database is damaged, or its port is taken.','Read the log. If local data doesn’t matter, start over.','pixi run reset',CL+'localdb.py'],
+['Starting up','PostgreSQL won’t run as root.','You’re using the root account, often in a container.','Use a normal account.','',CL+'localdb.py'],
+['Signing in','403 after signing in','No claim matches the pattern. There may be none, or the prefix, spelling or capital letters differ.','Compare the person’s claims with <code>entitlements_pattern</code>. On your computer, look in <code>.dev/users.json</code>.','grep entitlements statsforge.toml',HU+'claims.py'],
+['Signing in','Your teams aren’t set up yet.','The claim is fine, but that team isn’t in <code>statsforge.toml</code>.','Add the organization and team, then restart.','grep "^\\[organizations" statsforge.toml',HU+'hooks.py'],
+['Signing in','The sign-in service isn’t answering','The hub can’t reach the IdP. Running sessions continue.','Check the network, the certificate, and <code>server_url</code> under <code>[oidc]</code>.','grep server_url statsforge.toml',HU+'auth.py'],
+['Signing in','The sign-in service doesn’t accept this copy of Statsforge.','The client ID or secret is wrong, or the secret is sent the wrong way.','Check <code>client_id</code> and <code>token_auth_method</code>, and the secret called <code>oidc-client-secret</code>. A corrected secret works without a restart.','kubectl logs deployment/statsforge -c hub | grep "client ID or secret"',HU+'auth.py'],
+['Starting a session','You don’t have access to that team.','The team isn’t in the person’s groups now. They may have just been removed.','Check their claims at the IdP.','',HU+'launch.py'],
+['Starting a session','… is already running its limit of sessions.','The team or organization has reached <code>max_sessions</code>.','Stop unused sessions, or raise the limit and restart.','grep max_sessions statsforge.toml',HU+'launch.py'],
+['Starting a session','This pack isn’t installed on this computer.','Only the data science pack is installed by default.','Run the command in the message, or install every pack.','pixi run setup --all-packs',SP+'local.py'],
+['Starting a session','Your team’s shared folder couldn’t be created.','Kubernetes refused the volume claim. The hub may lack the right to create it, or a quota is full.','Read the hub’s log for the reason Kubernetes gave.','kubectl logs deployment/statsforge -c hub | grep "volume claim"',SP+'kubernetes.py'],
+['Starting a session','The pod stays Pending','No node has room, or a volume can’t be attached.','Read the events for the pod. Check that the storage class supports ReadWriteMany.','kubectl describe pod <session pod>',SP+'kubernetes.py'],
+['Starting a session','Can’t tell which image to use.','The container that runs the hub isn’t called <code>hub</code>.','Name it <code>hub</code>, or set <code>image</code> under <code>[kubernetes]</code>.','',SP+'kubernetes.py'],
+['Reading data','No library \'…\' for this team.','The name is wrong, or it belongs to another team. A session sees one team’s libraries.','See which ones this session has, in a notebook.','from statsforge_sas import libraries; libraries()',SA+'library.py'],
+['Reading data','You can read this library but not change it.','The person is a reader, or the library is set to <code>access = "read"</code>.','Check their role. After a change, they need a new session to write to the team folder.','',GW+'server.py'],
+['Reading data','Your access shows only part of \'…\'','A data rule hides rows or columns. This isn’t an error.','Look at <code>rules</code> in the audit line for that read. A claim can lift the rule.','kubectl logs deployment/statsforge -c gateway | grep audit',GW+'rules.py'],
+['Reading data','A data rule for this table is out of date.','A column that a rule names was renamed or removed. The rule refuses rather than guess.','Fix the rule and restart. The gateway’s log names the rule and the column.','kubectl logs deployment/statsforge -c gateway | grep "Data rule"',GW+'rules.py'],
+['Reading data','The data gateway isn’t answering.','The gateway stopped, or the session can’t reach its address.','Ask it directly. A healthy one answers {"ok": true}.','curl -s http://127.0.0.1:8082/health',SA+'database.py'],
+['Reading data','The hub isn’t answering. Try again shortly.','The gateway can’t reach the hub, often during a restart.','Wait a moment. If it lasts, check the hub.','curl -s -o /dev/null -w "%{http_code}\\n" http://127.0.0.1:8000/hub/health',GW+'access.py'],
+['Reading data','That took too long and was stopped.','The query passed <code>statement_seconds</code>, which is 300 by default.','Ask for fewer columns, add a filter, or use <code>totals()</code>.','',GW+'database.py'],
+['Reading data','That result is too large.','It’s bigger than <code>max_transfer_mb</code>, which is 2,048 by default.','Choose fewer columns or add a filter.','',GW+'database.py'],
+['Reading data','The Statsforge database role doesn’t have permission for that.','The read or write role has no grant on that schema.','Ask your database team for the grants in the database guide.','',GW+'database.py'],
+['Reading data','The object storage isn’t answering, or refused the request.','A wrong address, key, bucket or certificate.','The gateway’s log has the storage system’s own words.','kubectl logs deployment/statsforge -c gateway | grep "bject storage"',GW+'objects.py'],
+['SAS files','The text in … doesn’t match the encoding the file says it uses.','The file is marked with the wrong encoding.','Give the right one when you read it.','lib("risk")["accounts"].read(encoding="windows-1252")',SA+'files.py'],
+['SAS files','… can’t be read. It may be encrypted, damaged or cut short.','Encrypted SAS files can’t be read without SAS.','Open it in SAS and save a copy without encryption.','',SA+'files.py'],
+['SAS files','… has special missing values, which became ordinary missing values','The file uses values such as <code>.A</code>. Python has only one kind of missing number.','Keep them in columns of their own, if they matter.','lib("risk")["scores"].read(special_missing=True)',SA+'library.py'],
+['SAS files','More than one table has …','In a merge, both tables have the same column. Each row gets the value that was read last, as in SAS.','Rename or drop one of them if you want to keep both.','',SA+'datastep.py'],
+['Reports','The name has to end in one of .xlsx, .html, .pdf, .pptx, .docx.','The file’s name has another ending, or none.','Choose one of the five.','report.save("activity.xlsx")',SA+'report.py'],
+['Reports','The table … would need … slides. The most is 10.','PowerPoint is for summaries, not for long tables.','Show a summary, and save all the rows as Excel.','',SA+'report_powerpoint.py'],
+['Reports','The tables have more than 20,000 cells, which is too many for a PDF.','That’s about 60 pages. Word has the same limit.','Show a summary, and save all the rows as Excel.','',SA+'report_pdf.py'],
+['Reports','The table has … columns, which is too wide for a page.','It doesn’t fit even sideways, in small text.','Show fewer columns, or save it as Excel.','',SA+'report_fit.py'],
+['Reports','The template has no layout called \'…\'.','The name isn’t in the PowerPoint template. The message lists the ones that are.','Use the exact name under <b>Home</b>, then <b>Layout</b>, in PowerPoint.','',SA+'report_powerpoint.py'],
+['Reports','There is no format called …','It’s misspelled, Statsforge doesn’t have it, or the team hasn’t saved it.','See the team’s own formats, in a notebook.','from statsforge_sas import formats as fm; fm.team_formats()',SA+'formats.py'],
+['Converting','The numbers don’t match SAS','Most often missing values, blank text, rounding, or the order of tied rows.','Compare the results and read the possible causes. Then see the differences in module 5.','from statsforge_sas import compare; print(compare(mine, "sas_output.sas7bdat"))',SA+'compare.py'],
+['Data viewer','That took too long and was stopped.','The request passed two minutes, often in a very large SAS file.','Add a filter, or make a faster copy of the file.','lib("risk")["accounts"].convert()',SA+'viewer_server.py'],
+['Data viewer','This table can’t be shown. The session’s log says why.','The process that reads the table stopped, often because of a damaged file.','Read the session’s log, then try the table in a notebook.','kubectl logs <session pod> | grep "data viewer failed"',SA+'viewer_server.py'],
+['Packages','… is already published, and versions never change.','Someone published this version before.','Raise the version in <code>pyproject.toml</code> and publish again.','from statsforge_sas import team_packages; team_packages()',SA+'shared_code.py'],
+['Packages','Only members of a team can publish its packages, and readers can’t.','The person is a reader.','Ask a member to publish it, or have the role changed.','',GW+'packages.py'],
+['Packages','Only packages without compiled code can be published for now.','The package holds compiled code, which depends on the kind of computer.','Publish Python code only.','',GW+'team_packages.py'],
+['Packages','No package source \'…\' for this team.','The source is limited to other teams, or the name is wrong.','See which ones this team can use, in a notebook.','from statsforge_sas import package_sources; package_sources()',GW+'packages.py'],
+['Packages','Pixi shows only 403','A personal token is missing or has expired.','Save a new one. It asks for the token.','from statsforge_sas import save_token; save_token("licensed")',GW+'packages.py'],
+['Packages','The source \'…\' refused the gateway.','The shared account’s password is wrong or has expired.','Replace its file. No restart is needed.','kubectl logs deployment/statsforge -c packages --tail=50',GW+'packages.py'],
+['Packages','The package source isn’t answering.','The gateway can’t reach the repository.','Check the address and the company proxy.','curl -s http://127.0.0.1:8083/health',GW+'packages.py'],
+['Stopping','A session stopped by itself','It was idle, it reached <code>max_hours</code>, or its owner lost access.','The hub’s log or the session’s log says which.','kubectl logs deployment/statsforge -c hub | grep "Stopping a session"',SA+'idle.py'],
+['Stopping','A session keeps running after signing out','That’s how it’s meant to work. A long calculation can go on without a browser.','Stop it under <b>File</b>, then <b>Hub Control Panel</b>, or wait for the idle limit.','',SA+'idle.py']];
+const CMD=[
+['Every day',[['pixi run setup','Installs the data science pack and PostgreSQL, and makes example data. Run it once. Add <code>--all-packs</code> for the other packs.'],['pixi run dev','Starts everything. Press Ctrl+C to stop. Add <code>--reload</code> to restart the hub or a gateway when its code changes.'],['pixi run stop','Stops everything, including what a crash left behind.'],['pixi run reset','Deletes all local data, after asking.']]],
+['Check your work',[['pixi run fmt','Fixes most style problems.'],['pixi run lint','Checks style, as CI does.'],['pixi run test','Runs all the tests.'],['pixi run hooks','Turns on the check for commit messages. Run it once.'],['pixi run check-viewer','Tries the data viewer in a real browser. <code>check-charts</code>, <code>check-warning</code> and <code>check-logo</code> do the same for the others.'],['pixi run check-pdf','Checks that PDF reports work with screen readers, using veraPDF.']]],
+['SAS programs and packs',[['pixi run statsforge scan examples/sas-programs --report scan.md','Reports what a folder of SAS programs uses.'],['pixi run statsforge pack list','Lists the packs, and whether each is turned on.'],['pixi run statsforge foundry new risk-modeling xgboost','Makes a pack.'],['pixi run statsforge foundry build risk-modeling','Installs it and checks that a session can start in it.'],['pixi run statsforge pack add risk-modeling --org commercial-banking','Turns it on, and allows it for one organization.']]],
+['A test cluster on your Mac',[['colima start statsforge --kubernetes --cpu 6 --memory 12 --disk 60','Starts a small Linux machine with Docker and Kubernetes.'],['pixi run cluster-up','Builds the image and installs everything.'],['pixi run cluster-check','Tries to cross from one team to another.'],['pixi run cluster-open','Opens it at 127.0.0.1:8000. Stop <code>pixi run dev</code> first.'],['pixi run cluster-down','Removes it from the cluster.']]],
+['Look inside your local copy',[['lsof -nP -iTCP -sTCP:LISTEN | grep 127.0.0.1','Lists the programs that wait for connections, with their ports.'],['PGPASSWORD=$(cat .dev/run/password_postgres) .pixi/envs/postgres17/bin/psql -h 127.0.0.1 -p 5433 -U postgres statsforge','Opens the local database.'],['cat .dev/users.json','Shows the made-up users and their claims. Edit it to change someone’s access.']]],
+['On Kubernetes',[['kubectl logs deployment/statsforge -c hub --tail=50','Reads the end of the hub’s log. The other containers are <code>gateway</code>, <code>packages</code> and <code>proxy</code>.'],['kubectl get pods -l statsforge.dev/component=session','Lists the running sessions.'],['kubectl rollout restart deployment/statsforge','Restarts the application. Sessions keep running.']]]];
+const PORT=[
+['8000','Proxy','Browsers','<code>[hub] bind_url</code>, <code>public_url</code>'],['8001','Proxy, for instructions','The hub only','<code>[hub] proxy_api_port</code>'],['8081','Hub','The proxy, gateways and sessions','<code>[hub] internal_port</code>'],['8082','Data gateway','Sessions','<code>[data] port</code>, <code>url</code>'],['8083','Package gateway','Sessions','<code>[package_gateway] port</code>, <code>url</code>'],['8888','Session','The proxy and hub, on Kubernetes. On your computer the port is random.','Fixed'],['8090','Test IdP','Browsers and the hub, on your computer only','<code>[oidc] server_url</code>'],['5433','Local PostgreSQL','The hub and data gateway, on your computer only','The three database addresses'],['5432','Managed PostgreSQL','The hub and data gateway','The three database addresses']];
+const CONF=[
+['[hub]',[['public_url, bind_url','The address people open, and where the proxy listens',''],['database_url, db_schema','The hub’s own records. No password goes here.','statsforge'],['spawner','<code>local</code> or <code>kubernetes</code>','local'],['allow_insecure_local_sessions','Has to be true for the local spawner. Never use it on a server.','false'],['stop_sessions_on_exit','Stops sessions when the hub stops','false'],['sessions_per_user','Extra named sessions each person may have','4'],['idle_hours, max_hours','When sessions stop. An organization or team can set its own.','4, no limit'],['recheck_access_seconds','How often claims are checked again','300'],['expired_sign_in_hours','How long sessions last once the IdP refuses a saved sign-in','24']]],
+['[oidc]',[['client_id, title','Statsforge’s name at the IdP, and the text on the sign-in button',''],['server_url','Where the IdP is. The hub finds its other addresses from there.',''],['authorize_url, token_url, userinfo_url','The three addresses, one by one, if the IdP doesn’t describe itself','Found from server_url'],['token_auth_method','How the client secret is sent: <code>client_secret_post</code> (request body) or <code>client_secret_basic</code> (header)','The IdP’s own description decides'],['username_claim, entitlements_claim','Which claims hold the name and the teams','sub, entitlements'],['entitlements_pattern','What a claim looks like','statsforge:{organization}:{team}:{role}'],['[oidc.entitlement_names]','Names that don’t fit the pattern, one by one','']]],
+['[data]',[['url, port, listen','Where sessions find the data gateway, and where it listens','8082, 127.0.0.1'],['database_read_url, database_write_url','The two database roles, without passwords',''],['max_connections','Connections for each role','10'],['statement_seconds','The longest a query may run','300'],['max_transfer_mb','The largest result or save','2048'],['[data.rules.<name>]','Hides rows and columns: schema, tables, unless, hide, mask, rows_by, rows','']]],
+['[organizations.<name>] and its teams',[['title, max_sessions','The name people see, and the most sessions at once','20, or 5 for a team'],['packs, projects','Allowed packs, and whether people may add packages','none, true'],['cpu_limit, mem_limit','The most a team’s session can use',''],['cpu_request, mem_request','What each session reserves, even when idle','0.25, 1G'],['storage_size','The team’s shared folder, on Kubernetes','50Gi'],['libraries.<name>','kind is <code>sas</code> (path or claim), <code>postgres</code> (schema) or <code>s3</code> (bucket and prefix)','']]],
+['[kubernetes]',[['home_storage_class, team_storage_class','The storage for folders. It has to support ReadWriteMany.','The cluster’s default'],['home_size, team_size','The size of new folders','10Gi, 50Gi'],['image','Another image for sessions','The hub’s own']]],
+['Packages and storage',[['[platform] packs','The packs that are turned on',''],['[projects] channels, pypi_index','Where new projects get packages',''],['[package_gateway] url, port, listen','Where sessions find the package gateway','8083'],['[package_sources.<name>]','kind, url, sign_in (none, shared or personal), username, teams',''],['[team_packages] folder','Where teams’ own packages are kept. Without it, teams can’t publish.',''],['[team_packages.share.<name>]','Lets others use a team’s packages: team, packages, with',''],['[object_storage] endpoint, region, ca_file','The S3-compatible system','us-east-1 for region']]]];
+const WORD=[
+['Data','Arrow','A format for sending tables between programs without turning them into text'],
+['Sign-in and access','Audit line','A log line that records who did what'],
+['Sessions and packages','Channel','A place where conda packages are kept, such as conda-forge'],
+['Sign-in and access','Claim','A piece of text about a person that the IdP sends'],
+['Coming from SAS','Cntlout','A dataset that PROC FORMAT writes with all its ranges, so that Statsforge can read them'],
+['Kubernetes','Container','A program packed with everything it needs, running apart from others'],
+['Data','Data rule','A setting that hides rows or columns from people without a certain claim'],
+['Coming from SAS','DATA step','The part of a SAS program that builds a table row by row. In Python, whole columns are worked out at once.'],
+['Data','Data viewer','The panel in JupyterLab that shows tables without code'],
+['Data','DataFrame','What pandas calls a table'],
+['Data','DuckDB','A program inside the session that runs SQL on tables you’ve already read. It replaces most of PROC SQL.'],
+['Sign-in and access','Entitlement','A claim that gives someone a role in a team'],
+['Sessions and packages','Foundry','The part of the <code>statsforge</code> command that makes packs'],
+['Data','Gateway','A program that holds a password and does something for a session, so the session doesn’t need the password'],
+['Sign-in and access','Groups','The hub’s copy of someone’s teams and roles'],
+['Sign-in and access','IdP','Identity provider: the company’s sign-in system'],
+['Sessions and packages','Kernel','The process that runs a notebook’s code'],
+['Sessions and packages','Labextension','A small program that adds something to JupyterLab in the browser'],
+['Coming from SAS','LIBNAME','How SAS names a place for data. <code>lib("risk")</code> does the same here.'],
+['Data','Library','A named place for data, like a LIBNAME in SAS'],
+['Sessions and packages','Lock file','The exact version of every package, in <code>pixi.lock</code>, so the same set can be installed again'],
+['Coming from SAS','Macro','SAS text that writes SAS code. It becomes a Python function, often in a team package.'],
+['Kubernetes','Namespace','A separate area of a Kubernetes cluster'],
+['Coming from SAS','ODS','The part of SAS that makes Excel, PDF and web reports. <code>Report</code> takes its place.'],
+['Sign-in and access','OIDC','The standard that the hub and the IdP use for sign-in'],
+['Sign-in and access','Organization','A line of business. It has one or more teams.'],
+['Sessions and packages','Pack','A set of approved packages that people choose when they start a session'],
+['Data','Parquet','A file format for tables that’s fast to read by column'],
+['Sessions and packages','Pixi','The tool that installs everything here, from conda and Python packages'],
+['Kubernetes','Pod','Kubernetes’ unit for running containers together'],
+['Coming from SAS','PROC','A ready-made SAS procedure, such as PROC MEANS. pandas, DuckDB or <code>Report</code> takes its place.'],
+['Sessions and packages','Project','A folder with its own packages, made by one person or a team'],
+['Kubernetes','PVC','Persistent volume claim: a request for a disk in Kubernetes'],
+['Coming from SAS','SAS format','How a value looks, such as <code>dollar12.2</code>. The value itself doesn’t change.'],
+['Coming from SAS','Scanner','The command that lists what SAS programs use and rates how hard each is to move'],
+['Data','Schema','A named group of tables in PostgreSQL'],
+['Sessions and packages','Session','One person’s JupyterLab, for one team'],
+['Sessions and packages','Spawner','The code that starts and stops sessions'],
+['Coming from SAS','Special missing value','One of the 27 extra kinds of missing number in SAS, such as <code>.A</code>. Python has one kind.'],
+['Sessions and packages','Team package','Functions that a team shares, with versions that never change'],
+['Sign-in and access','Token','A long random text that proves who is asking. Each session has its own, which ends with it.'],
+['Sessions and packages','Traitlets','The settings system JupyterHub uses. Lines such as <code>c.JupyterHub.hub_port</code> are traitlets.'],
+['Coming from SAS','Value format','A SAS format that puts words in place of codes or ranges, such as “Low” for scores below 600']];
+
+// Title, SAS, Python, result, what to know. The code is copied from docs/guides/convert-sas-programs.md, and a test compares them.
+const PAT=[
+[
+"Filter and calculate",
+"data deposits;\n  set payments;\n  where type = 'D';\n  fee = amount * 0.01;\n  drop type;\nrun;",
+"deposits = payments[payments[\"type\"] == \"D\"].drop(columns=\"type\")\ndeposits[\"fee\"] = deposits[\"amount\"] * 0.01\ndeposits",
+" customer_id       paid  amount    fee\n        1001 2026-01-05  120.00 1.2000\n        1001 2026-01-20  150.50 1.5050\n        1002 2026-02-11     NaN    NaN\n        1003 2026-02-01   43.25 0.4325",
+"You get a new table, and <code>payments</code> stays as it was. In SAS and in Python, a missing amount gives a missing fee."
+],
+[
+"IF and ELSE",
+"data bands;\n  set customers;\n  length band $8;\n  if missing(score) then band = 'Unknown';\n  else if score < 600 then band = 'Low';\n  else if score < 700 then band = 'Medium';\n  else band = 'High';\n  keep customer_id score band;\nrun;",
+"bands = customers[[\"customer_id\", \"score\"]].copy()\nscore = bands[\"score\"]\nbands[\"band\"] = np.select(\n    [score.isna(), score < 600, score < 700],\n    [\"Unknown\", \"Low\", \"Medium\"],\n    default=\"High\",\n)\nbands",
+" customer_id  score    band\n        1001  640.0  Medium\n        1002  580.0     Low\n        1003    NaN Unknown\n        1004  720.0    High",
+"The first test that is true decides. <b>Test for missing values first.<\/b> Without that line, SAS calls a missing score Low, and Python calls it High."
+],
+[
+"Last row of a group",
+"proc sort data=payments out=ordered;\n  by customer_id paid;\nrun;\n\ndata latest;\n  set ordered;\n  by customer_id;\n  if last.customer_id;\nrun;",
+"ordered = ds.sort(payments, [\"customer_id\", \"paid\"])\nlatest = ordered[ds.first_last(ordered, by=\"customer_id\")[\"last.customer_id\"]]\nlatest",
+" customer_id       paid type  amount\n        1001 2026-01-20    D  150.50\n        1002 2026-02-11    D     NaN\n        1003 2026-02-01    D   43.25\n        1005 2026-02-03    P   15.00",
+"<code>ds.sort<\/code> puts missing values first and keeps tied rows in order, as PROC SORT does. <code>ds.first_last<\/code> stops with an error if the rows aren’t sorted."
+],
+[
+"PROC SQL",
+"proc sql;\n  create table totals as\n  select c.region,\n         count(p.amount) as n,\n         sum(p.amount) as total,\n         calculated total / calculated n as average\n  from customers as c\n       inner join payments as p\n       on c.customer_id = p.customer_id\n  group by c.region\n  order by total desc;\nquit;",
+"totals = duckdb.sql(\"\"\"\n    select c.region,\n           count(p.amount) as n,\n           sum(p.amount) as total,\n           total / n as average\n    from customers as c\n         inner join payments as p\n         on c.customer_id = p.customer_id\n    group by c.region\n    order by total desc\n\"\"\").df()\ntotals",
+"region  n  total    average\n  WEST  1 980.00 980.000000\n  EAST  3 313.75 104.583333",
+"The SQL barely changes. DuckDB finds <code>customers<\/code> and <code>payments<\/code> by their Python names, and <code>calculated<\/code> isn’t needed."
+],
+[
+"PROC MEANS",
+"proc means data=payments nway noprint;\n  class type;\n  var amount;\n  output out=stats(drop=_type_ _freq_)\n    n=n nmiss=nmiss mean=mean std=std median=median sum=sum;\nrun;",
+"amounts = payments.groupby(\"type\")[\"amount\"]\nstats = amounts.agg(n=\"count\", mean=\"mean\", std=\"std\", median=\"median\", sum=\"sum\").reset_index()\nstats.insert(2, \"nmiss\", (amounts.size() - amounts.count()).to_numpy())\nstats",
+"type  n  nmiss       mean        std  median    sum\n   D  3      1 104.583333  55.262065   120.0 313.75\n   P  2      0 497.500000 682.358044   497.5 995.00",
+"A group with only missing amounts has a missing sum in SAS and 0 in pandas. <code>sum(min_count=1)<\/code> gives the SAS answer."
+],
+[
+"PROC FREQ",
+"proc freq data=customers;\n  where not missing(region);\n  tables region / out=regions;\nrun;",
+"regions = customers[\"region\"].value_counts().sort_index().rename_axis(\"region\").reset_index(name=\"count\")\nregions[\"percent\"] = regions[\"count\"] / regions[\"count\"].sum() * 100\nregions",
+"region  count   percent\n  EAST      2 66.666667\n  WEST      1 33.333333",
+"<code>value_counts<\/code> puts the largest first. <code>sort_index<\/code> gives the usual SAS order. Both leave out missing values, so count those too."
+]
+];
+const DIFF=[["Missing numbers in a test", "<code>score &lt; 600</code> is true", "It’s false", "<code>ds.holds(score, \"&lt;\", 600)</code>"],
+["Sorting", "Missing values first", "Last, and ties can change order", "<code>ds.sort</code>"],
+["Adding only missing values", "Missing", "0", "<code>sum(min_count=1)</code>"],
+["Joining on a missing key", "They match", "They match in <code>merge</code>, but not in SQL", "<code>is not distinct from</code>, if you want the match"],
+["Blank text", "Counts as missing", "Empty text, which is a value", "<code>table.replace(\"\", np.nan)</code> right after reading"],
+["Halves when rounding", "2.5 becomes 3", "2.5 becomes 2", "<code>ds.round_to</code>"],
+["Dates", "Days since 1960", "Real dates, so <code>paid - 30</code> fails", "<code>pd.Timedelta(days=30)</code>"],
+["Percentiles", "Average of two values at an even split", "Between two values, by distance", "<code>method=\"averaged_inverted_cdf\"</code>"]];
+// step: title, text, command, output
+const LAB={
+m1:['See it work, then scan some SAS',[
+['Get the code and start it','<code>git clone</code> copies the repository. <code>setup</code> installs what it needs, which takes a few minutes. <code>dev</code> starts everything and keeps running in this window.','git clone https://github.com/millsks/statsforge.git\ncd statsforge\npixi run setup\npixi run dev','[statsforge] Ready at http://127.0.0.1:8000. Press Ctrl+C to stop.'],
+['Sign in and run the first notebook','Open http://127.0.0.1:8000 and choose <b>ana</b>. Pick Fraud Analytics, start the session, and open <code>getting-started.ipynb</code>. Run each cell with Shift+Enter. It reads a SAS file, reads a database table, uses SQL and saves a result.','',''],
+['Scan the example SAS programs','Open a second terminal in the same folder. <code>scan</code> only reads the programs. <code>--report</code> also saves the details.','pixi run statsforge scan examples/sas-programs --report scan.md','Scanned 9 programs.\n\n  Easy           4\n  Moderate       3\n  Hard           2\n\nMost used PROCs: SQL (5), MEANS (2), PRINT (2), SORT (2), ...\nPrograms that may contain a password: 1\n\nReport saved to scan.md']]],
+m2:['Find every process on your Mac',[
+['List what is listening','Keep <code>pixi run dev</code> running. <code>lsof</code> lists open files and connections. The options leave names as numbers (<code>-nP</code>) and show only programs waiting for a TCP connection. <code>grep</code> keeps the lines that contain 127.0.0.1. Match each port with the table on the Ports page.','lsof -nP -iTCP -sTCP:LISTEN | grep 127.0.0.1',''],
+['Ask each one if it’s well','<code>curl</code> requests a web address. <code>-s</code> hides its progress, and <code>-w</code> prints the status code at the end. 200 means OK. The hub answers with nothing but its code.','curl -s -w " %{http_code}\\n" http://127.0.0.1:8000/hub/health\ncurl -s -w " %{http_code}\\n" http://127.0.0.1:8082/health\ncurl -s -w " %{http_code}\\n" http://127.0.0.1:8083/health',' 200\n{"ok": true} 200\n{"ok": true} 200'],
+['Look inside the database','<code>psql</code> is PostgreSQL’s own command. <code>\\dn</code> lists schemas. You see the hub’s schema, <code>statsforge</code>, beside a schema for each team.','PGPASSWORD=$(cat .dev/run/password_postgres) .pixi/envs/postgres17/bin/psql \\\n  -h 127.0.0.1 -p 5433 -U postgres statsforge -c "\\dn"','    Name    |       Owner\n------------+-------------------\n credit     | postgres\n fraud      | postgres\n public     | pg_database_owner\n statsforge | postgres']]],
+m3:['Be the session yourself',[
+['Ask the gateway without a token','This is what an outsider gets. The gateway refuses before it looks at the library’s name.','curl -s http://127.0.0.1:8082/v1/libraries/warehouse/tables','{"message": "Sign in through a Statsforge session."}'],
+['Ask again from inside a session','Sign in as ana, start a session, and open a terminal in JupyterLab: <b>File</b>, <b>New</b>, <b>Terminal</b>. The session’s token is in an environment variable. This is the same request that <code>lib()</code> makes.','curl -s -H "Authorization: token $JUPYTERHUB_API_TOKEN" \\\n  $STATSFORGE_DATA_URL/v1/libraries/warehouse/tables/alerts','{"columns": [{"name": "id", "type": "int4", "label": null},\n  {"name": "amount", "type": "numeric", "label": "Amount in dollars"},\n  {"name": "region", ...}, {"name": "opened", ...}], "limits": []}'],
+['See what the hub tells the gateway','This is the first of the two answers that <code>decide()</code> uses. Find the groups, and the scope that names this one session.','curl -s -H "Authorization: token $JUPYTERHUB_API_TOKEN" $JUPYTERHUB_API_URL/user','{"kind": "user", "name": "ana",\n "groups": ["retail-banking/fraud-analytics",\n            "retail-banking/fraud-analytics:member"],\n "scopes": ["access:servers!server=ana/", ...]}'],
+['Try another team’s library','Run this in a notebook. The refusal comes from the session itself, because the library was never put there.','from statsforge_sas import lib\nlib("risk")','KeyError: "No library \'risk\' for this team. Found: fraud, warehouse"']]],
+m4:['From a message to its code, and back',[
+['Search for a message','<code>grep</code> searches text. <code>-r</code> looks in folders, <code>-n</code> adds line numbers, and <code>--include</code> keeps to Python files.','grep -rn --include="*.py" "already running its limit" packages','packages/hub/src/statsforge_hub/launch.py:76: raise LaunchDenied(f"{team.title} is already ...\npackages/hub/src/statsforge_hub/launch.py:79: raise LaunchDenied(f"{organization.title} is already ...'],
+['Run only its tests','<code>pytest</code> runs tests, and <code>-q</code> keeps it quiet. These finish in under a second, because the rules touch nothing outside themselves.','pixi run pytest -q packages/hub/tests/test_launch.py','90 passed in 0.20s'],
+['Change something you can see','Stop <code>dev</code> with Ctrl+C and start it with <code>--reload</code>. In <code>packages/hub/src/statsforge_hub/hooks.py</code>, change “Choose a team for this session” to “Pick your team”. When you save, the hub restarts, which also stops running sessions here. Then open the start page again.','pixi run dev --reload','[statsforge] Code changed. Restarting the hub'],
+['Put it back','<code>git checkout</code> with a file name restores the saved version of that file.','git checkout packages/hub/src/statsforge_hub/hooks.py','']]],
+convert:['Convert a query, compare it, and make the report',[
+['Run a PROC SQL step in Python','Save this as <code>sales.py</code> and run it. DuckDB finds the two tables by their Python names. The last lines show the missing score: SAS would include customer 3 in the first test, and SQL doesn’t.','cat > sales.py <<\'END\'\nimport duckdb\nimport pandas as pd\nfrom statsforge_sas import compare\nfrom statsforge_sas.report import Report\n\ncustomers = pd.DataFrame({\n    "id": [1, 2, 3], "region": ["EAST", "WEST", "EAST"],\n    "score": [640, 580, None]})\npayments = pd.DataFrame({"id": [1, 1, 2, 3], "amount": [120, 150.5, 980, 43.25]})\n\ntotals = duckdb.sql("""\n    select region, count(*) as n, sum(amount) as total, total / n as average\n    from customers join payments using (id)\n    group by region\n    order by region\n""").df()\nprint(totals)\n\nfor test in ("score < 600", "score < 600 or score is null"):\n    found = duckdb.sql(f"select id from customers where {test}")\n    print(test, "->", found.fetchall())\nEND\npixi run python sales.py','  region  n   total     average\n0   EAST  3  313.75  104.583333\n1   WEST  1  980.00  980.000000\nscore < 600 -> [(2,)]\nscore < 600 or score is null -> [(2,), (3,)]'],
+['Compare it with SAS','<code>&gt;&gt;</code> adds to the end of the file. The made-up SAS result has its averages rounded. The comparison finds the one value that differs, and guesses why. With <code>tolerances={"average": 0.005}</code>, it would match.','cat >> sales.py <<\'END\'\n\nfrom_sas = pd.DataFrame({\n    "REGION": ["EAST", "WEST"], "N": [3, 1],\n    "TOTAL": [313.75, 980], "AVERAGE": [104.58, 980]})\nprint(compare(totals, from_sas, key="region"))\nEND\npixi run python sales.py','Doesn\'t match SAS\n6 values compared in 3 columns, 1 different\n- AVERAGE: 1 of 2 values differ. Possible cause: The SAS values\n  are rounded to 2 decimal places'],
+['Make the report','The same report can be saved again as <code>.pptx</code>, <code>.docx</code>, <code>.pdf</code> or <code>.html</code>. <code>open</code> is a Mac command that opens a file in its usual program.','cat >> sales.py <<\'END\'\n\nreport = Report("Payments by region", "Made-up data")\nmoney = {"total": "dollar12.2", "average": "dollar12.2"}\nreport.table(totals, formats=money, totals=["n", "total"])\nreport.save("payments.xlsx")\nEND\npixi run python sales.py\nopen payments.xlsx',''],
+['Look at a table without code','Start Statsforge with <code>pixi run dev</code>, sign in as ana and start a session. Click the table icon on the left, then <b>warehouse</b>, then <b>alerts</b>. Add a filter, click <b>Copy Python</b>, and paste it into a notebook.','',''],
+['Clean up','','rm sales.py payments.xlsx','']]],
+m5:['Try one piece of each package',[
+['See where SAS and pandas differ','Save this as <code>try.py</code>, then run it. In SAS, the running total carries on through the missing value, and a missing value is less than 20.','cat > try.py <<\'END\'\nimport pandas as pd\nfrom statsforge_sas import datastep as ds\n\npayments = pd.DataFrame({"customer": [1, 1, 1, 2], "amount": [50, None, 25, 10]})\nfirst = ds.first_last(payments, by="customer")["first.customer"]\npayments["pandas"] = payments.groupby("customer")["amount"].cumsum()\npayments["sas"] = ds.running(payments["amount"], "sum", reset=first)\nprint(payments)\nprint(ds.holds(payments["amount"], "<", 20).tolist())\nEND\npixi run python try.py','   customer  amount  pandas   sas\n0         1    50.0    50.0  50.0\n1         1     NaN     NaN  50.0\n2         1    25.0    75.0  75.0\n3         2    10.0    10.0  10.0\n[False, True, False, True]'],
+['Let the database do the counting','Run this in ana’s notebook. Only two rows travel to the session. Then find the <code>totals</code> line in the log.','from statsforge_sas import lib\nalerts = lib("warehouse")["alerts"]\nalerts.totals(by="region", stats={"amount": ["sum", "mean"]})','  region  rows  amount_sum  amount_mean\n0   EAST     2      163.75       81.875\n1   WEST     2     2480.00     1240.000'],
+['See what the spawner gave a session','Run this in the JupyterLab terminal. You see the team, the pack, the gateway’s address and the libraries. There is no password.','env | grep STATSFORGE | sort','STATSFORGE_DATA_URL=http://127.0.0.1:8082\nSTATSFORGE_IDLE_HOURS=4\nSTATSFORGE_LIBRARIES={"fraud": {"kind": "sas", ...}, "warehouse": {...}}\nSTATSFORGE_PACK=data-science\nSTATSFORGE_TEAM=retail-banking/fraud-analytics\n...'],
+['Clean up','','rm try.py','']]],
+m6:['Limit what ana sees, then remove her',[
+['Add a data rule','Stop <code>dev</code>. Add this to the end of <code>statsforge.toml</code>. It shows only the East region to people with one claim, and hides the <code>opened</code> column.','cat >> statsforge.toml <<\'END\'\n\n[data.rules.regions]\nschema = "fraud"\ntables = ["alerts"]\nunless = ["lab:all-regions"]\nrows_by = "region"\nrows = { "lab:east" = ["EAST"] }\nhide = ["opened"]\nEND',''],
+['Check access more often','In <code>statsforge.toml</code>, change <code>recheck_access_seconds = 300</code> to <code>10</code>, so you don’t have to wait. In <code>.dev/users.json</code>, add <code>"lab:east"</code> to ana’s list. Then start again.','pixi run dev',''],
+['Read the table as ana','Sign in again and run this. Two of the four rows are there, and a warning says why. Totals use only those rows too.','from statsforge_sas import lib\nlib("warehouse")["alerts"].read()','LimitedData: Your access shows only part of \'alerts\': some rows are\nleft out, some columns are left out. Totals are affected too.\n\n   id  amount region\n0   1  120.50   EAST\n1   3   43.25   EAST'],
+['Remove her from the team','In <code>.dev/users.json</code>, make ana’s list empty: <code>"ana": []</code>. Watch the <code>dev</code> window. It took 13 seconds in our run.','','Stopping a session: ana no longer belongs to retail-banking/fraud-analytics'],
+['Put everything back','This restores the settings and deletes your local data, including the edited users.','pixi run stop\ngit checkout statsforge.toml\npixi run reset','']]],
+m7:['Break it on purpose',[
+['Take a port','Stop <code>dev</code> first. This starts a tiny web server on the data gateway’s port, in the background (<code>&amp;</code>). Then try to start Statsforge.','python3 -m http.server 8082 --bind 127.0.0.1 &\npixi run dev','statsforge: Port 8082, for the data gateway, is used by another program.\nStop that program, or change the port in statsforge.toml.'],
+['Find who has it, and stop it','The second column of the output is the process ID. <code>kill %1</code> stops the first background job of this terminal.','lsof -nP -iTCP:8082 -sTCP:LISTEN\nkill %1',''],
+['Point a team at the hub’s own tables','This would be a serious mistake, so the settings check refuses it. <code>sed</code> edits the file. The extra <code>\'\'</code> is needed on a Mac.','sed -i \'\' \'s/schema = "fraud"/schema = "statsforge"/\' statsforge.toml\npixi run dev\ngit checkout statsforge.toml','statsforge: statsforge.toml: organizations.retail-banking.teams.\nfraud-analytics.libraries.warehouse: \'statsforge\' holds the hub\'s own\ntables and can\'t be a library'],
+['Damage a secret','The file must hold a hexadecimal number. Look for the line that says what stopped, then read the lines above it.','echo nothex > .dev/secrets/hub/cookie-secret\npixi run dev','The \'cookie-secret\' secret isn\'t hexadecimal. Make one with\n`openssl rand -hex 32`.\n...\n[statsforge] The hub stopped with code 1. The messages above say why.'],
+['Repair it','<code>openssl rand -hex 32</code> prints 32 random bytes as hexadecimal, and <code>&gt;</code> puts them in the file.','openssl rand -hex 32 > .dev/secrets/hub/cookie-secret\npixi run dev','[statsforge] Ready at http://127.0.0.1:8000. Press Ctrl+C to stop.']]],
+m8:['Make a change the way the project expects',[
+['Turn on the commit check','You need this once for each copy of the repository.','pixi run hooks',''],
+['Make a branch','<code>git switch -c</code> creates a branch and moves to it. Never work on <code>main</code>.','git switch main\ngit pull\ngit switch -c practice',''],
+['Try a bad message, then a good one','<code>--allow-empty</code> commits without a change, which is handy for practice. The first message is refused.','git commit --allow-empty -m "changed stuff"\ngit commit --allow-empty -m "docs: practice a commit"','Conventional Commit....................Failed\n[Bad commit message] >> changed stuff\nYour commit message does not follow Conventional Commits formatting'],
+['Check it as CI would, starting small','Style first, then one package. Run all the tests before you open a pull request.','pixi run lint\npixi run pytest -q packages/gateway/tests/test_rules.py\npixi run test','All checks passed!\n23 passed in 1.62s'],
+['Throw the practice branch away','<code>-D</code> deletes a branch even though it was never merged.','git switch main\ngit branch -D practice','']]]};
+// question, options, right one, why
+const QUIZ={
+m1:[['A colleague asks if Statsforge can run her SAS macros. What’s right?',['Yes, through the scanner','Only on Kubernetes','No, they’re rewritten in Python','Yes, but slowly'],2,'Statsforge never runs SAS code. The scanner reads programs to estimate the work, and the helpers make the Python version safer.'],
+['Which of these has been proven?',['It runs on OpenShift','It runs in a small Kubernetes','Its helpers match real SAS output','It works with StorageGRID'],1,'CI installs it into k3s on every pull request. The other three haven’t been tried yet.']],
+m2:[['People can work in open notebooks, but nobody can sign in. Which process do you check first?',['Data gateway','Hub','Package gateway','PostgreSQL role for reading'],1,'The hub handles sign-in. Open sessions run on their own, so they keep going for a while without it.'],
+['Why doesn’t a session connect to PostgreSQL itself?',['PostgreSQL allows too few connections','It would need a password that any code in it could read','Python is too slow for it','The network is too far away'],1,'Anyone who can run code in a session can read whatever is in it. One shared password would open every team’s data.']],
+m3:[['Where does the gateway learn which team a request is for?',['From the request’s address','From the hub’s record of that session','From the table’s name','From a header that the session sets'],1,'The session sends only its token. The hub says which session it belongs to, and which team that session was started for.'],
+['The IdP is down for ten minutes. What happens?',['Every session stops','Running sessions continue, and new ones can’t start','Everyone becomes a reader','New sessions start without a check'],1,'The hub can’t confirm new access, so it refuses. It doesn’t punish people who are already working.']],
+m4:[['You add a setting. Which file has to know about it?',['launch.py','settings.py','claims.py','server.py'],1,'All settings pass through <code>load_settings</code>. Checking there means that a mistake stops the start, with a message that names the setting.'],
+['Why does the SAS package share no code with the hub?',['It’s written in another language','It runs inside sessions, which only need HTTP and a few variables','The licenses differ','To make it slower to copy'],1,'Sessions are where people’s own code runs. They get only what they need: a token, an address and a list of libraries.']],
+convert:[['A program has <code>if score &lt; 600 then band = \'Low\'</code>, and some scores are missing. What happens if you write <code>score &lt; 600</code> in pandas?',['The same as in SAS','Python stops with an error','Rows with missing scores are no longer Low','Missing scores become 0'],2,'SAS treats a missing number as smaller than any other, so those rows were Low. pandas says False. Nothing warns you, so test for missing values first.'],
+['The Python total matches SAS, but a rounded column differs by a cent in a few rows. What do you try first?',['A larger tolerance for every column','<code>ds.round_to</code>','Sorting the table','Reading the file again'],1,'SAS sends halves away from zero, and Python sends them to the even number. A larger tolerance would hide the difference and any real mistake with it.'],
+['The mean in a PDF and in an Excel file come from the same report. Why must they agree?',['Excel makes the PDF','<code>report.py</code> works out each number once, and the writers only draw','A test compares every file','They’re both rounded'],1,'The writers never calculate. That’s why a new kind of file can’t bring new numbers with it.']],
+m5:[['What would happen without <code>OFFSET 0</code> in a data rule’s query?',['The query would be slower','PostgreSQL might test hidden rows with the person’s own filter','All rows would be hidden','Totals would be rounded'],1,'PostgreSQL may reorder filters. An error or a delay on a hidden row would say something about it.'],
+['Why can a converted copy of a SAS file be trusted to give the same answer?',['It’s checked by hand','Copies expire after a day','Both paths end in the same <code>finish()</code> function','It’s stored as SAS code'],2,'A copy holds the raw stored values. The same code then turns them into dates and labels.'],
+['Where do a pack’s packages get listed?',['pack.toml','pixi.toml','statsforge.toml','launch.py'],1,'<code>pack.toml</code> describes the pack to people. <code>pixi.toml</code> has the environment, and <code>statsforge.toml</code> turns it on.']],
+m6:[['The IdP sends <code>statsforge:Retail-Banking:fraud-analytics:member</code>. What does Ana get?',['Member access','Reader access','Nothing from that claim','An error for everyone'],2,'Names must be lowercase, so the claim is ignored. A mistake can only take access away.'],
+['A reader keeps a session open after being made a member. Can she write to the team folder?',['Yes, at once','Yes, after five minutes','Not until she starts a new session','Never'],2,'Folders are attached when a session starts. Saving to the database works at the next check, because the gateway asks each time.'],
+['Someone finds a mistake in a team package that is already published. What do they do?',['Publish the same version again','Raise the version and publish that','Edit the file in the team folder','Ask the database team'],1,'A version never changes, so a project that uses it keeps giving the same results. A new version has the fix, and each project moves to it when it’s ready.'],
+['Which data can’t a data rule limit?',['A database table','A SAS file on a shared drive','A partitioned table','Totals of a table'],1,'Sessions read SAS files directly, so nothing stands in between to filter them.']],
+m7:[['One team can’t start sessions, and every other team can. Where do you look first?',['The proxy','That team’s settings and limits','PostgreSQL','The Kubernetes version'],1,'If one team is affected, the processes are fine. Check its settings, its <code>max_sessions</code>, and then the hub’s log.'],
+['Someone reports missing rows. What’s the quickest check?',['Restart the gateway','Look at <code>rules</code> in the audit line for that read','Rebuild the image','Ask them to sign in again'],1,'If <code>rules</code> names a data rule, the rows are hidden on purpose.'],
+['A session pod is Pending. Which command explains it?',['kubectl describe pod','pixi run lint','kubectl logs on the proxy','psql'],0,'A pending pod has no logs yet, because nothing has started. The events in <code>describe</code> say what it’s waiting for.']],
+m8:[['You add a job to CI. What else must you change?',['Nothing','The list under <code>result</code>','The changelog','pixi.lock'],1,'Only <b>CI result</b> is required. A job that isn’t in its list can fail without stopping a merge.'],
+['You move the data gateway to another port, and a guide test fails. Why?',['The port is in use','The guide still has the old port','CI is out of date','PostgreSQL uses it'],1,'Tests compare the guides with the code, so the two can’t drift apart.']]};
+const root=document.documentElement,night=matchMedia('(prefers-color-scheme:dark)'),$=i=>document.getElementById(i),all=q=>[...document.querySelectorAll(q)];
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem('statsforge-guide-'+k))??d}catch{return d}},put=(k,v)=>{try{localStorage.setItem('statsforge-guide-'+k,JSON.stringify(v))}catch{}};
+let mode=get('color','light');
+const paint=()=>{const look=mode==='auto'?root.dataset.theme||(night.matches?'dark':'light'):mode;document.body.dataset.look=look==='dark'?'dark':'light';all('#mode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode))};
+$('mode').addEventListener('click',e=>{const b=e.target.closest('button');if(b){mode=b.dataset.m;paint();put('color',mode)}});
+night.addEventListener('change',paint);const themeWatch=new MutationObserver(paint);themeWatch.observe(root,{attributes:true,attributeFilter:['data-theme']});paint();
+
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const link=(f,t)=>f?`<a href="${GH+f}">${t||f.replace(/.*\/src\/[^/]+\//,'').replace(/^packages\//,'')}</a>`:'';
+const cmd=c=>c?`<div class="cmd"><pre tabindex="0"><code>${esc(c)}</code></pre><button type="button" data-copy>Copy</button></div>`:'';
+const table=(id,heads,rows)=>{$(id).innerHTML=(heads?`<thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead>`:'')+`<tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td data-l="${heads?heads[i]:''}">${c}</td>`).join('')}</tr>`).join('')}</tbody>`};
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-copy]');if(!b)return;const code=b.previousElementSibling;
+ try{await navigator.clipboard.writeText(code.textContent);b.textContent='Copied'}catch{const r=document.createRange();r.selectNodeContents(code);getSelection().removeAllRanges();getSelection().addRange(r);b.textContent='Selected'}setTimeout(()=>b.textContent='Copy',1600)});
+const press=(box,v)=>[...box.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===String(v)));
+const picker=(id,items,first,go)=>{const box=$(id);box.innerHTML=items.map(([v,t])=>`<button type="button" data-v="${v}">${t}</button>`).join('');press(box,first);box.addEventListener('click',e=>{const b=e.target.closest('button');if(b){press(box,b.dataset.v);go(b.dataset.v)}})};
+
+// the system map
+let on='hub';
+$('map').innerHTML=Z.map(([z,t])=>`<div class="zone ${z}"><b>${t}</b><div>${Object.keys(N).filter(k=>N[k][1]===z).map(k=>`<button type="button" data-k="${k}">${N[k][0]}</button>`).join('')}</div></div>`).join('');
+const show=()=>{const n=N[on],from=Object.keys(N).flatMap(k=>N[k][6].filter(l=>l[0]===on).map(l=>[k,l[1]])),near=new Set([...n[6],...from].map(l=>l[0]));
+ all('#map button').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.k===on);b.classList.toggle('near',near.has(b.dataset.k)&&b.dataset.k!==on)});
+ $('maptell').innerHTML=`<h3>${n[0]}</h3><p>${n[2]}</p><ul>${n[6].map(l=>`<li><b>To ${N[l[0]][0]}:</b> ${l[1]}</li>`).join('')}${from.map(l=>`<li><b>From ${N[l[0]][0]}:</b> ${l[1]}</li>`).join('')}${n[4]?`<li><b>Port:</b> ${n[4]}</li>`:''}${n[3]?`<li><b>Code:</b> ${link(n[3])}</li>`:''}</ul>`};
+$('map').addEventListener('click',e=>{const b=e.target.closest('button');if(b){on=b.dataset.k;show()}});show();
+
+// modules
+let done=get('done',[]),level='all';
+const list=()=>{$('mods').innerHTML=M.map((m,i)=>[m,i]).filter(([m])=>level==='all'||m[3]==level).map(([m,i])=>`<a href="#${m[0]}"><b>${i+1}</b><div><h3>${m[1]}</h3><p>${m[2]}</p></div><span class="lvl l${m[3]}">${LV[m[3]]}</span><span class="st">${done.includes(m[0])?'<b style="font:inherit;font-weight:700">Done</b>':m[4]}</span></a>`).join('')};
+picker('levels',[['all','All levels'],...LV.map((l,i)=>[i,l])],'all',v=>{level=v;list()});list();
+all('[data-lab]').forEach(box=>{const [title,steps]=LAB[box.dataset.lab];box.className='band lab';box.innerHTML=`<div class="in"><h2>Lab: ${title}</h2><ol>${steps.map(([t,p,c,o])=>`<li><div><h3>${t}</h3><p>${p}</p></div><div>${cmd(c)}${o?`<pre class="out" tabindex="0"><code>${esc(o)}</code></pre>`:''}</div></li>`).join('')}</ol></div>`});
+all('[data-quiz]').forEach(box=>{const id=box.dataset.quiz,i=M.findIndex(m=>m[0]===id),after=M[i+1];box.className='band quiz';
+ box.innerHTML=`<div class="in"><h2>Review</h2>${QUIZ[id].map((q,n)=>`<fieldset data-n="${n}"><legend>${q[0]}</legend><div class="opts">${q[1].map((o,k)=>`<button type="button" data-o="${k}">${o}</button>`).join('')}</div><p class="why" aria-live="polite"></p></fieldset>`).join('')}<div class="next"><button type="button" data-done></button>${after?`<a href="#${after[0]}">Next: ${after[1]}</a>`:'<a href="#start">Back to the modules</a>'}</div></div>`;
+ const mark=()=>box.querySelector('[data-done]').textContent=done.includes(id)?'Mark as not done':'Mark as done';mark();
+ box.addEventListener('click',e=>{if(e.target.closest('[data-done]')){done=done.includes(id)?done.filter(d=>d!==id):[...done,id];put('done',done);mark();list();return}
+  const b=e.target.closest('[data-o]');if(!b)return;const f=b.closest('fieldset'),q=QUIZ[id][f.dataset.n],ok=+b.dataset.o===q[2];b.classList.add(ok?'yes':'no');f.querySelector('.why').innerHTML=ok?`<b>Right.</b> ${q[3]}`:'<b>Not that one.</b> Try again.'})});
+
+table('can',['You can','How','Code'],CAN.map(r=>[`<b>${r[0]}</b>`,r[1],r[2]]));
+$('plan').innerHTML=PLAN.map(([n,t])=>`<li><a href="https://github.com/millsks/statsforge/issues/${n}">#${n}</a> ${t}</li>`).join('');
+table('stops',['Process','If it stops','Code'],STOPS.map(k=>[`<b>${N[k][0]}</b>`,N[k][5],k==='proxy'?'A separate program, configurable-http-proxy':link(N[k][3])]));
+table('want',['I want to','Start here','Test it with','Remember'],WANT.map(r=>[`<b>${r[0]}</b>`,r[1].map(f=>link(f,f.split('/').pop())).join(', '),r[2].replace(/\/(?!code)/g,'/<wbr>'),r[3]]));
+table('attacks',['Someone tries to','For example','What stops them','Code'],ATT.map(r=>[`<b>${r[0]}</b>`,r[1],r[2],link(r[3],r[3].split('/').pop())]));
+table('secrets',['Program','Holds','On your computer'],SEC.map(r=>[`<b>${r[0]}</b>`,r[1],r[2].startsWith('.')?`<code>${r[2]}</code>`:r[2]]));
+table('method',['Ask','Find out','What it tells you'],METH.map(r=>[`<b>${r[0]}</b>`,r[1],r[2]]));
+table('k8s',['Run','What it tells you'],K8.map(r=>[`<code>${r[0]}</code>`,r[1]]));
+table('tests',['You changed','Run','Time'],TESTS.map(r=>[`<b>${r[0]}</b>`,r[1],r[2]]));
+table('ci',['Job','What it does','A failure often means'],CI.map(r=>[`<b>${r[0]}</b>`,r[1],r[2]]));
+table('portt',['Port','Listens','Who connects','Change it with'],PORT.map(r=>[`<b>${r[0]}</b>`,...r.slice(1)]));
+table('diffs',['What','In SAS','In Python','For the SAS answer'],DIFF.map(r=>[`<b>${r[0]}</b>`,...r.slice(1)]));
+const pattern=i=>{const [,sas,py,out,note]=PAT[i];$('pat').innerHTML=`<div class="sbs"><div class="was"><h4>SAS</h4><pre tabindex="0"><code>${esc(sas)}</code></pre></div><div class="now"><h4>Python</h4><pre tabindex="0"><code>${esc(py)}</code></pre></div></div><div class="res"><div><h4>Result</h4><pre tabindex="0"><code>${esc(out)}</code></pre></div><div><h4>What to know</h4><p>${note}</p></div></div>`};
+picker('pats',PAT.map((p,i)=>[i,p[0]]),0,pattern);pattern(0);
+$('cmds').innerHTML=CMD.map(([t,rows])=>`<h2 class="gap">${t}</h2><div class="items">${rows.map(([c,w])=>`<div><p>${w}</p>${cmd(c)}</div>`).join('')}</div>`).join('');
+$('conf').innerHTML=CONF.map(([t,rows],i)=>`<h2 class="gap"${/[[]/.test(t)?' style="font-family:ui-monospace,Menlo,monospace;font-size:22px"':''}>${esc(t)}</h2><div class="scroll"><table class="stack" id="conf${i}"></table></div>`).join('');
+CONF.forEach(([,rows],i)=>table('conf'+i,['Setting','What it does','Default'],rows.map(r=>[`<code>${esc(r[0])}</code>`,r[1],r[2]])));
+
+// journeys
+let flow=0,at=0;
+const walk=()=>{const [,lanes,steps]=F[flow],s=steps[at];$('lanes').style.setProperty('--n',lanes.length);
+ $('lanes').innerHTML=[...lanes].map(l=>`<span class="${l===s[1]?'to':l===s[0]?'from':''}">${LANE[l]}</span>`).join('');
+ $('step').innerHTML=`<h3>${at+1}. ${s[2]}</h3><p>${s[3]}</p>${s[4]?`<p><b>Code:</b> <code>${s[5]}</code> in ${link(s[4])}</p>`:''}`;
+ $('count').textContent=`Step ${at+1} of ${steps.length}`;$('back').disabled=!at;$('fwd').disabled=at===steps.length-1};
+picker('flows',F.map((f,i)=>[i,f[0]]),0,v=>{flow=+v;at=0;walk()});
+$('back').addEventListener('click',()=>{at--;walk()});$('fwd').addEventListener('click',()=>{at++;walk()});walk();
+
+// search
+const finder=(q,p,n,out,rows,groups,html,noun)=>{let group='all';const run=()=>{const words=$(q).value.toLowerCase().split(/\s+/).filter(Boolean),hit=rows.filter(r=>(group==='all'||r[0]===group)&&words.every(w=>r.join(' ').toLowerCase().replace(/’/g,"'").includes(w.replace(/’/g,"'"))));
+ $(out).innerHTML=hit.map(html).join('');$(n).textContent=hit.length?`${hit.length} ${hit.length===1?noun:noun+'s'}`:'Nothing matches. Try fewer words, or search the code with grep.'};
+ picker(p,[['all','All'],...groups.map(g=>[g,g])],'all',v=>{group=v;run()});$(q).addEventListener('input',run);run()};
+const kinds=r=>[...new Set(r.map(x=>x[0]))];
+finder('codeq','codep','coden','codelist',FILES,kinds(FILES),r=>`<div><div><h3>${link(r[1])}</h3><p class="soft">${r[0]}${r[5]?', keeps teams apart':''}</p></div><div><p>${r[2]}</p>${r[3]?`<p><code>${r[3]}</code></p>`:''}<p class="soft">Checked by ${link(r[4],r[4].split('/').pop())}</p></div></div>`,'file');
+finder('fixq','fixp','fixn','fixlist',FIX,kinds(FIX),r=>`<div><div><h3>${esc(r[1])}</h3><p class="soft">${r[0]}. From ${link(r[5],r[5].split('/').pop())}</p></div><div><p><b>Cause:</b> ${r[2]}</p><p><b>Do:</b> ${r[3]}</p>${cmd(r[4])}</div></div>`,'problem');
+
+finder('wordq','wordp','wordn','wordlist',WORD,['Coming from SAS','Data','Sessions and packages','Sign-in and access','Kubernetes'],r=>`<div><div><h3>${r[1]}</h3><p class="soft">${r[0]}</p></div><div><p>${r[2]}</p></div></div>`,'term');
+
+// views
+const views=all('[data-view]'),route=()=>{const h=location.hash.slice(1).replace('words','glossary'),v=views.some(x=>x.dataset.view===h)?h:'start';views.forEach(x=>x.hidden=x.dataset.view!==v);
+ const tab=M.some(m=>m[0]===v)?'start':v;all('nav .links a').forEach(a=>a.hash==='#'+tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));scrollTo(0,0)};
+addEventListener('hashchange',route);route();
+}
+</script>
+</body></html>

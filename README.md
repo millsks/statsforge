@@ -66,7 +66,8 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 ## Documentation
 
 - [Demos](docs/demos/README.md): short recordings of what people can do
-- [Meet Statsforge](docs/infographics/README.md): a visual overview for people new to the project
+- [Meet Statsforge](docs/infographics/README.md#meet-statsforge): a visual overview for people new to the project
+- [Inside Statsforge](docs/infographics/README.md#inside-statsforge): an interactive guide to the code base, from novice to pro
 - [Architecture](docs/architecture/README.md): how it works and why
 - [Decision log](docs/decisions/README.md): what is settled and what is open
 - [Development](docs/guides/development.md): local commands, problems and Windows
