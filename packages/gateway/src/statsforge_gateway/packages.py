@@ -24,6 +24,7 @@ from tornado import web
 from yarl import URL
 
 from .access import AccessDenied, HubClient
+from .team_packages import MOST_BYTES, PackageError, TeamPackages, repodata
 
 log = logging.getLogger("statsforge.packages")
 CHUNK = 1 << 18
@@ -269,6 +270,117 @@ class Packages(web.RequestHandler):
             super().log_exception(kind, value, trace)
 
 
+class Team(web.RequestHandler):
+    """One team's channel. Its members publish to it, and the settings say who else can read which packages."""
+
+    def initialize(self, settings, hub, store):
+        self.statsforge, self.hub, self.store = settings, hub, store
+
+    async def allow(self, owner: str):
+        token, _ = read_credentials(self.request.headers.get("Authorization", ""))
+        caller = await self.hub.caller(token)
+        team = self.statsforge.team(caller.team)
+        shared = self.statsforge.shared_packages(owner, caller.team)
+        if not team or not self.statsforge.projects_for(team) or shared == ():
+            raise PackageError(404, f"No team packages at {owner!r} for this team.")
+        return caller, shared
+
+    async def run(self, function, *arguments):
+        return await asyncio.to_thread(function, *arguments)
+
+    def audit(self, event, caller, owner, file):
+        details = {"user": caller.username, "team": caller.team, "source": owner, "file": file}
+        log.info("audit %s", json.dumps({"event": event, **details}))
+
+    def write_error(self, status_code, **kwargs):
+        error = kwargs.get("exc_info", (None, None))[1]
+        known = isinstance(error, (AccessDenied, PackageError))
+        self.clear()
+        self.set_status(error.status if known else status_code)
+        self.finish({"message": str(error) if known else "The package gateway had a problem."})
+
+    def log_exception(self, kind, value, trace):
+        if not isinstance(value, (AccessDenied, PackageError)):
+            super().log_exception(kind, value, trace)
+
+
+class TeamVersions(Team):
+    async def get(self, owner):
+        _, shared = await self.allow(owner)
+        self.finish({"versions": _visible(await self.run(self.store.entries, owner), shared)})
+
+
+class TeamIndex(Team):
+    async def get(self, owner, subdir):
+        _, shared = await self.allow(owner)
+        self.finish(repodata(_visible(await self.run(self.store.entries, owner), shared), subdir))
+
+    head = get
+
+
+@web.stream_request_body
+class TeamFile(Team):
+    receiving = None
+
+    async def prepare(self):
+        if self.request.method == "PUT":
+            # Check access before accepting any data.
+            self.request.connection.set_max_body_size(MOST_BYTES)
+            owner, file = self.path_args
+            self.caller, _ = await self.allow(owner)
+            if self.caller.team != owner or not self.caller.can_write:
+                self.audit("publish-refused", self.caller, owner, file)
+                raise PackageError(403, "Only members of a team can publish its packages, and readers can't.")
+            self.receiving = await self.run(self.store.receiving)
+            self.stream = self.receiving.open("wb")
+
+    def data_received(self, chunk):
+        if self.receiving is None:
+            raise PackageError(400, "Only a package can be sent here.")
+        self.stream.write(chunk)
+
+    async def put(self, owner, file):
+        self.stream.close()
+        entry = await self.run(self.store.publish, owner, file, self.receiving, self.caller.username)
+        self.audit("publish", self.caller, owner, file)
+        self.finish(entry)
+
+    def _tidy(self):
+        if self.receiving is not None:
+            self.stream.close()
+            self.receiving.unlink(missing_ok=True)
+
+    def on_finish(self):
+        self._tidy()
+
+    def on_connection_close(self):
+        self._tidy()
+
+    async def get(self, owner, file):
+        caller, shared = await self.allow(owner)
+        stored, entry = await self.run(self.store.file, owner, file)
+        if not _visible([entry], shared):
+            raise PackageError(404, "There is no such package.")
+        self.set_header("Content-Type", "application/octet-stream")
+        self.set_header("Content-Length", entry["about"]["size"])
+        self.set_header("ETag", f'"{entry["about"]["sha256"]}"')
+        if self.request.method == "HEAD":
+            return self.finish()
+        with stored.open("rb") as stream:
+            while chunk := await self.run(stream.read, CHUNK):
+                self.write(chunk)
+                await self.flush()
+        self.audit("package", caller, owner, file)
+        return self.finish()
+
+    head = get
+
+
+def _visible(entries, shared):
+    """``shared`` is None for a team's own packages, or the names that others may use."""
+    return entries if shared is None else [one for one in entries if one["about"]["name"] in shared]
+
+
 class Health(web.RequestHandler):
     def get(self):
         self.finish({"ok": True})
@@ -301,7 +413,16 @@ class SharedSecrets:
 
 def make_app(settings, hub, shared, client) -> web.Application:
     context = {"settings": settings, "hub": hub, "shared": shared, "client": client}
-    return web.Application([("/health", Health), (r"/(conda|pypi)/([a-z0-9-]+)/(.+)", Packages, context)])
+    routes = [("/health", Health), (r"/(conda|pypi)/([a-z0-9-]+)/(.+)", Packages, context)]
+    if settings.team_packages:
+        context = {"settings": settings, "hub": hub, "store": TeamPackages(settings.team_packages["folder"])}
+        owner = "/team/([a-z0-9-]+/[a-z0-9-]+)"
+        routes += [
+            (owner + "/versions", TeamVersions, context),
+            (owner + r"/([a-z0-9-]+)/repodata\.json", TeamIndex, context),
+            (owner + r"/noarch/([A-Za-z0-9_.+!-]+\.conda)", TeamFile, context),
+        ]
+    return web.Application(routes)
 
 
 def make_client() -> aiohttp.ClientSession:

@@ -62,6 +62,7 @@ Keep the name of the `hub` container. The hub uses it to find the image that ses
 | `/etc/statsforge-sources` | packages | Passwords for [shared package sources](package-sources.md), if you have any |
 | `/run/statsforge` | hub | An empty folder |
 | `/tmp` | proxy, hub, gateway, packages | An empty folder. The gateway needs the most room, for large tables. |
+| `/var/lib/statsforge/team-packages` | packages | What teams publish as [team packages](team-packages.md) |
 | `/var/run/secrets/kubernetes.io/serviceaccount` | hub | The service account token. Turn off automatic mounting for the pod, so no other container gets it. |
 
 ### Security settings
@@ -121,6 +122,7 @@ oc auth can-i create pods -n <namespace> --as=system:serviceaccount:<namespace>:
 | `home-<person>` | ReadWriteMany | The hub, with `kubernetes.home_storage_class` and `home_size` |
 | `team-<organization>--<team>` | ReadWriteMany | The hub, when the team's first session starts |
 | The `claim` named by each SAS library | ReadOnlyMany | You |
+| `statsforge-team-packages` | ReadWriteOnce | You, with the cluster's default class unless you name one. Only the package gateway uses it, for [team packages](team-packages.md). |
 
 These settings decide what the hub asks for:
 

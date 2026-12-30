@@ -52,6 +52,16 @@ pypi_index = "python-internal"
 url = "http://statsforge:8083"
 listen = "0.0.0.0"
 
+# Teams publish packages of their own code here. The statsforge-team-packages claim in app.yaml keeps them.
+[team_packages]
+folder = "/var/lib/statsforge/team-packages"
+
+# This lets every team in the organization use one of them.
+[team_packages.share.fraud-tools]
+team = "retail-banking/fraud-analytics"
+packages = ["fraud-tools"]
+with = ["retail-banking"]
+
 # "shared" sources use the gateway's account. Its password or token is a key called conda-internal
 # in the statsforge-sources Secret. Leave out username to send it as a bearer token.
 [package_sources.conda-internal]

@@ -34,7 +34,7 @@ def test_the_local_settings():
 
 
 def test_the_application_pod_and_service():
-    deployment, service = manifests("app.yaml")
+    deployment, _, service = manifests("app.yaml")
     containers = {container["name"]: container for container in deployment["spec"]["template"]["spec"]["containers"]}
     listening = {port["name"]: port["containerPort"] for item in containers.values() for port in item["ports"]}
     assert listening == {

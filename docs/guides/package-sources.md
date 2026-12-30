@@ -87,6 +87,21 @@ Keep the old password valid until the new one is in place, or alternate between 
 
 To try your own server from your computer, add the source to `statsforge.toml`, put your token in `.dev/secrets/sources/<source name>`, and restart `pixi run dev`. Then make a project with `sources=["<source name>"]`. Don't commit your server's address if it's private.
 
+## prefix.dev
+
+A channel on [prefix.dev](https://prefix.dev) works as a source, including a private one. Make an API key there, then:
+
+```toml
+[package_sources.our-channel]
+kind = "conda"
+url = "https://repo.prefix.dev/our-channel"
+sign_in = "shared"
+```
+
+Put the key in the source's password file, and leave out `username`. Anything in that channel is stored on their servers. This hasn't been tried with a real private channel yet.
+
+For code that your own teams write, [team packages](team-packages.md) need no other service.
+
 ## Good to know
 
 - **Lock files keep the gateway's address.** If `[package_gateway] url` or a source's name changes, existing projects need `pixi.toml` and `pixi.lock` updated.

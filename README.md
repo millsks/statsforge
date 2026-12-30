@@ -79,6 +79,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Secrets](docs/guides/secrets.md): where passwords and keys go, and how to change them
 - [When sessions stop](docs/guides/sessions.md): idle time, longest time and the warning
 - [Projects](docs/guides/projects.md): add packages for yourself or your team
+- [Team packages](docs/guides/team-packages.md): share functions and publish versions, in place of SAS macro libraries
 - [Install from packages](docs/guides/install.md): run a platform without a copy of this repository
 - [What a deployment has to provide](docs/guides/deployment.md): write or generate your own chart
 - [Try it on a test cluster](docs/guides/test-cluster.md): run it on Kubernetes on your own computer
