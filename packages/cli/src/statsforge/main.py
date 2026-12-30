@@ -1,6 +1,7 @@
 """The ``statsforge`` command."""
 
 import argparse
+import os
 import sys
 from importlib import metadata
 from pathlib import Path
@@ -36,6 +37,32 @@ def _local(args, root) -> int:
     return 0
 
 
+def _check(args, root) -> int:
+    try:
+        from statsforge_hub import check
+    except ImportError:
+        raise project.ProjectError("Run it with `pixi run statsforge check`, in a platform folder.") from None
+    os.environ.setdefault("STATSFORGE_SETTINGS", str(root / "statsforge.toml"))
+    local = root / ".dev" / "secrets"
+    if args.part and local.is_dir():
+        os.environ.setdefault("STATSFORGE_SECRETS", str(local / args.part))
+        os.environ.setdefault("STATSFORGE_SOURCE_SECRETS", str(local / "sources"))
+    return check.main([*([args.part] if args.part else []), *(["--connect"] if args.connect else [])])
+
+
+def _upgrade(root) -> int:
+    version = metadata.version("statsforge")
+    changes = platform.upgrade(root)
+    if not changes:
+        print(f"Already on {version}.")
+        return 0
+    print(f"Upgraded to {version}:\n")
+    print("\n".join(f"  {change}" for change in changes))
+    print("\nNext:\n  pixi run setup\n  pixi run statsforge check\n  pixi run dev")
+    print("\nTry it here before you build an image. Git shows every change, and can undo them.")
+    return 0
+
+
 def _scan(args) -> int:
     formats = {".md": scan.markdown, ".csv": scan.table}
     if args.report and args.report.suffix.lower() not in formats:
@@ -66,6 +93,10 @@ def main(argv=None):
         default=[],
         help="install from this channel instead of conda-forge; can be repeated",
     )
+    commands.add_parser("upgrade", help="move a platform folder to the version of this command")
+    checked = commands.add_parser("check", help="look for mistakes in the settings, and in one container's secrets")
+    checked.add_argument("part", nargs="?", choices=("hub", "gateway", "packages"), help="also check its secrets")
+    checked.add_argument("--connect", action="store_true", help="also try the services that it uses")
     prepare = commands.add_parser("setup", help="install everything a platform needs on this computer")
     prepare.add_argument("--all-packs", action="store_true", help="install every pack, not only data science")
     run = commands.add_parser("dev", help="run everything on this computer")
@@ -99,6 +130,10 @@ def main(argv=None):
             print(f"Created {folder}\n\nNext:\n  cd {args.folder}\n  pixi run setup\n  pixi run dev")
             return 0
         root = project.find_root()
+        if args.command == "upgrade":
+            return _upgrade(root)
+        if args.command == "check":
+            return _check(args, root)
         if args.command in ("setup", "dev", "stop", "reset"):
             return _local(args, root)
         if args.command == "foundry" and args.action == "new":

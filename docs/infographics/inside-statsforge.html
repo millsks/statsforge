@@ -184,7 +184,7 @@ return Caller(username, team, any(
 </article>
 
 <article data-view="m4">
-<header class="band head"><div class="in"><span class="lvl l1">Intermediate</span><h1>Code map</h1><p>About 11,300 lines of Python in five packages. More than half is the SAS package. Learn the shape once, then use search.</p></div></header>
+<header class="band head"><div class="in"><span class="lvl l1">Intermediate</span><h1>Code map</h1><p>About 12,000 lines of Python in five packages. More than half is the SAS package. Learn the shape once, then use search.</p></div></header>
 <div class="band"><div class="in">
 <h2>Five packages, and who may import whom</h2>
 <figure><div class="scroll" tabindex="0"><svg class="dia" viewBox="0 0 1000 330" role="img" aria-label="The gateway, spawners and command line import the hub package. The SAS package imports none of them and talks to the gateway over HTTP."><defs><marker id="ar4" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="currentColor"/></marker></defs>
@@ -324,7 +324,7 @@ if conditions:
 
 <div class="band"><div class="in two">
 <div><h2>Command line</h2><p><code>main.py</code> reads the command and passes it on.</p><ul>
-<li><b><code>dev.py</code></b> starts, watches and stops everything on your computer.</li><li><b><code>localdb.py</code></b> runs a private PostgreSQL.</li><li><b><code>devidp.py</code></b> is a pretend IdP with six made-up users and no passwords.</li><li><b><code>scan.py</code></b> reads SAS programs and rates how hard each is to move. It never runs them.</li><li><b><code>project.py</code></b> is the foundry: it makes, builds and turns on packs.</li><li><b><code>platform.py</code></b> is <code>statsforge init</code>: a folder for a company’s own platform, with a <code>Containerfile</code>.</li></ul></div>
+<li><b><code>dev.py</code></b> starts, watches and stops everything on your computer.</li><li><b><code>localdb.py</code></b> runs a private PostgreSQL.</li><li><b><code>devidp.py</code></b> is a pretend IdP with six made-up users and no passwords.</li><li><b><code>scan.py</code></b> reads SAS programs and rates how hard each is to move. It never runs them.</li><li><b><code>project.py</code></b> is the foundry: it makes, builds and turns on packs.</li><li><b><code>platform.py</code></b> is <code>statsforge init</code>, which makes a folder for a company’s own platform, and <code>statsforge upgrade</code>, which moves it to a newer version.</li></ul></div>
 <div><h2>Packs</h2><p>A pack is two small things that point to each other.</p>
 <pre tabindex="0"><code># packs/visualization/pack.toml
 name = "visualization"
@@ -443,6 +443,9 @@ statsforge.gateway INFO audit {"event": "write-refused",
 <ul class="flow"><li>Branch<small>and commit</small></li><li>Pull request<small>CI runs</small></li><li>Merge<small>to main</small></li><li>Release workflow<small>you start it</small></li><li>Tag<small>v0.2.0</small></li><li>Publish workflow<small>you approve it</small></li><li>PyPI</li></ul>
 <div class="two"><div><h3>Commit messages matter</h3><p>They follow Conventional Commits, such as <code>feat: add DATA step helpers</code>. git-cliff turns them into the changelog, and a hook refuses anything else. Common types are <code>feat</code>, <code>fix</code>, <code>docs</code>, <code>test</code> and <code>ci</code>.</p></div>
 <div><h3>What gets published</h3><p>Only the <code>statsforge</code> package goes to PyPI for now, with the SAS scanner. All five can be built as conda packages, and CI installs a whole platform from them. conda-forge comes next, once the first recipe is accepted.</p></div></div>
+<h3 class="gap">From release to a running platform</h3>
+<ul class="flow"><li>statsforge upgrade<small>the platform folder</small></li><li>Image<small>your pipeline</small></li><li>Check job<small>new image, old one still runs</small></li><li>Deploy<small>your chart</small></li><li>Hub starts<small>copies, then upgrades its tables</small></li></ul>
+<p>JupyterHub upgrades its own tables when it starts, and an earlier version can’t use them afterward. So <code>database.py</code> copies them first. To go back, stop the application and run the restore job with the earlier image. The <a href="https://github.com/millsks/statsforge/blob/main/docs/guides/upgrade.md">upgrade guide</a> has the steps, and says what you lose.</p>
 <h3 class="gap">Some tests read the guides</h3>
 <p>Tests compare the ports, secrets and deployment guides with the code. If you change a port or a secret, the test fails until the guide matches. Another test runs every Python block in the conversion guide, and compares what it prints with what the guide shows. This page is checked too: every file and function it names has to exist.</p>
 </div></div>
@@ -510,6 +513,7 @@ const CAN=[
 ['Choose a pack','Data science, data engineering or visualization, each with its own packages.','packs/, pixi.toml'],
 ['Add packages','Anyone can make a project with its own packages, from approved sources.','projects.py, packages.py'],
 ['Free up memory','Unused sessions stop after a warning. The default is four hours.','idle.py, recheck.py'],
+['Upgrade and go back','Commands update a platform folder, check settings and secrets, and put the hub’s database back. Your pipeline does the installing.','platform.py, check.py, database.py'],
 ['Run on Kubernetes','One namespace, one image, four containers, and a pod for each session.','deploy/k8s, kubernetes.py']];
 const PLAN=[[24,'PROC-style procedures'],[47,'Menus and forms that write the Python'],[48,'A first draft of Python from SAS code'],[26,'Scheduled jobs'],[50,'Other databases and warehouses'],[54,'Shared results for people who don’t write code'],[56,'Model registration and monitoring'],[59,'An admin page'],[20,'Running on a server without Kubernetes']];
 const STOPS=['proxy','hub','data','pack','session','pg','idp'];
@@ -583,6 +587,7 @@ const WANT=[
 ['Change the data viewer',[SA+'viewer.py','packages/sas-compat/jupyter/data-viewer/static/remoteEntry.js'],'<code>pixi run check-viewer</code>','Run <code>pixi reinstall statsforge-sas</code> after changing the JavaScript'],
 ['Add an example to the conversion guide',['docs/guides/convert-sas-programs.md','packages/sas-compat/sas-checks/conversion.sas'],'<code>pixi run pytest packages/sas-compat/tests/test_conversion_guide.py</code>','The SAS code goes in both files, and the Python has to print what you show'],
 ['Change the idle warning',[SA+'idle.py','packages/sas-compat/jupyter/labextension/static/remoteEntry.js'],'<code>pixi run check-warning</code>','The server counts, and the browser file only warns'],
+['Check something else before a deployment',[HU+'check.py','deploy/k8s/jobs/check.yaml'],'<code>pixi run pytest packages/hub/tests/test_check.py</code>','List every problem, and never show a secret'],
 ['Add a command',[CL+'main.py'],'<code>pixi run pytest packages/cli</code>',''],
 ['Change a port',[HU+'settings.py','deploy/k8s/app.yaml','docs/guides/processes-and-ports.md'],'<code>pixi run pytest tests/test_ports_guide.py</code>','The test compares all three']];
 // file, does, main functions, tests, sensitive
@@ -597,6 +602,8 @@ const FILES=[
 ['hub',HU+'recheck.py','Checks everyone with a running session on a timer, and ends sessions that have run too long.','AccessRecheck, stop_long_sessions',T+'test_recheck.py',1],
 ['hub',HU+'secretfiles.py','Reads each secret from its own file.','SecretFiles, SecretError',T+'test_secretfiles.py',1],
 ['hub',HU+'dburl.py','Keeps the hub’s tables in their own schema, and adds the latest password to its address.','in_schema, with_password, check_schema',T+'test_dburl.py'],
+['hub',HU+'database.py','Copies the hub’s tables before JupyterHub upgrades them, and puts the copy back for an earlier version.','before_start, restore, status',T+'test_database.py'],
+['hub',HU+'check.py','Looks for mistakes in settings, secrets and connections before a deployment.','check, main',T+'test_check.py'],
 ['gateway',GW+'server.py','The data gateway’s web server: list, describe, read, total and save. Writes the audit log.','Table, Tables, Handler, serve',G+'test_database.py',1],
 ['gateway',GW+'access.py','Works out who is calling, from the hub’s answers, and which schema or folder a library means.','decide, find_target, HubClient',G+'test_access.py',1],
 ['gateway',GW+'rules.py','Limits the rows and columns of a table, by claim.','view, View, _masked',G+'test_rules.py',1],
@@ -639,8 +646,10 @@ const FILES=[
 ['cli',CL+'devidp.py','A pretend IdP for development. It checks the client secret and callback address, but has no passwords.','make_app, serve',T+'test_sign_in.py'],
 ['cli',CL+'scan.py','Reads SAS programs and rates how hard each is to move.','scan_folder, scan_code, rate, split',C+'test_scan.py'],
 ['cli',CL+'project.py','The foundry: makes, builds and turns on packs.','new_pack, build_pack, add_pack',C+'test_project.py'],
-['cli',CL+'platform.py','<code>statsforge init</code>: makes the folder that describes a company’s platform.','create',C+'test_platform.py'],
+['cli',CL+'platform.py','<code>statsforge init</code> makes the folder that describes a company’s platform, and <code>statsforge upgrade</code> moves it to a newer version.','create, upgrade',C+'test_platform.py'],
 ['deploy','deploy/k8s/app.yaml','The Deployment with four containers, and the Service.','','tests/test_deployment_guide.py'],
+['deploy','deploy/k8s/jobs/check.yaml','A Job that checks settings and secrets with the new image, before a deployment.','','tests/test_deployment_guide.py'],
+['deploy','deploy/k8s/jobs/restore-database.yaml','A Job that puts the hub’s database back, with the earlier image.','','tests/cluster/test_cluster.py'],
 ['deploy','deploy/k8s/rbac.yaml','What the hub may do in its namespace: pods and volume claims, but no deleting of volumes.','','tests/cluster/test_cluster.py',1],
 ['deploy','deploy/k8s/network-policies.yaml','Who may connect to the application and to sessions.','','tests/cluster/test_cluster.py',1],
 ['deploy','deploy/k8s/statsforge.toml','Example settings for a real installation.','','tests/test_deployment_guide.py'],
@@ -707,6 +716,7 @@ const FIX=[
 ['Starting up','The hub’s role needs USAGE and CREATE on an existing schema','The hub’s schema is missing, or its database user has no rights there.','Follow the database guide. The hub doesn’t create the schema itself.','',HU+'dburl.py'],
 ['Starting up','PostgreSQL didn’t start. See .dev/run/postgres.log.','The local database is damaged, or its port is taken.','Read the log. If local data doesn’t matter, start over.','pixi run reset',CL+'localdb.py'],
 ['Starting up','PostgreSQL won’t run as root.','You’re using the root account, often in a container.','Use a normal account.','',CL+'localdb.py'],
+['Starting up','The database was upgraded for a newer version, and this one can’t use it.','You went back to an earlier image, but the hub’s tables fit the newer one.','Stop the application, then run the restore job with the earlier image. The upgrade guide has the steps.','python -m statsforge_hub.database status',HU+'database.py'],
 ['Signing in','403 after signing in','No claim matches the pattern. There may be none, or the prefix, spelling or capital letters differ.','Compare the person’s claims with <code>entitlements_pattern</code>. On your computer, look in <code>.dev/users.json</code>.','grep entitlements statsforge.toml',HU+'claims.py'],
 ['Signing in','Your teams aren’t set up yet.','The claim is fine, but that team isn’t in <code>statsforge.toml</code>.','Add the organization and team, then restart.','grep "^\\[organizations" statsforge.toml',HU+'hooks.py'],
 ['Signing in','The sign-in service isn’t answering','The hub can’t reach the IdP. Running sessions continue.','Check the network, the certificate, and <code>server_url</code> under <code>[oidc]</code>.','grep server_url statsforge.toml',HU+'auth.py'],
@@ -755,7 +765,8 @@ const CMD=[
 ['SAS programs and packs',[['pixi run statsforge scan examples/sas-programs --report scan.md','Reports what a folder of SAS programs uses.'],['pixi run statsforge pack list','Lists the packs, and whether each is turned on.'],['pixi run statsforge foundry new risk-modeling xgboost','Makes a pack.'],['pixi run statsforge foundry build risk-modeling','Installs it and checks that a session can start in it.'],['pixi run statsforge pack add risk-modeling --org commercial-banking','Turns it on, and allows it for one organization.']]],
 ['A test cluster on your Mac',[['colima start statsforge --kubernetes --cpu 6 --memory 12 --disk 60','Starts a small Linux machine with Docker and Kubernetes.'],['pixi run cluster-up','Builds the image and installs everything.'],['pixi run cluster-check','Tries to cross from one team to another.'],['pixi run cluster-open','Opens it at 127.0.0.1:8000. Stop <code>pixi run dev</code> first.'],['pixi run cluster-down','Removes it from the cluster.']]],
 ['Look inside your local copy',[['lsof -nP -iTCP -sTCP:LISTEN | grep 127.0.0.1','Lists the programs that wait for connections, with their ports.'],['PGPASSWORD=$(cat .dev/run/password_postgres) .pixi/envs/postgres17/bin/psql -h 127.0.0.1 -p 5433 -U postgres statsforge','Opens the local database.'],['cat .dev/users.json','Shows the made-up users and their claims. Edit it to change someone’s access.']]],
-['On Kubernetes',[['kubectl logs deployment/statsforge -c hub --tail=50','Reads the end of the hub’s log. The other containers are <code>gateway</code>, <code>packages</code> and <code>proxy</code>.'],['kubectl get pods -l statsforge.dev/component=session','Lists the running sessions.'],['kubectl rollout restart deployment/statsforge','Restarts the application. Sessions keep running.']]]];
+['Upgrade a platform folder',[['pixi exec -s statsforge statsforge upgrade','Moves the folder to the newest version. Git shows what changed.'],['pixi run statsforge check','Looks for mistakes in the settings. Add <code>hub --connect</code> to try the database and sign-in too.']]],
+['On Kubernetes',[['kubectl exec deployment/statsforge -c hub -- python -m statsforge_hub.database status','Shows whether the last upgrade changed the hub’s database, and whether it can be put back.'],['kubectl logs deployment/statsforge -c hub --tail=50','Reads the end of the hub’s log. The other containers are <code>gateway</code>, <code>packages</code> and <code>proxy</code>.'],['kubectl get pods -l statsforge.dev/component=session','Lists the running sessions.'],['kubectl rollout restart deployment/statsforge','Restarts the application. Sessions keep running.']]]];
 const PORT=[
 ['8000','Proxy','Browsers','<code>[hub] bind_url</code>, <code>public_url</code>'],['8001','Proxy, for instructions','The hub only','<code>[hub] proxy_api_port</code>'],['8081','Hub','The proxy, gateways and sessions','<code>[hub] internal_port</code>'],['8082','Data gateway','Sessions','<code>[data] port</code>, <code>url</code>'],['8083','Package gateway','Sessions','<code>[package_gateway] port</code>, <code>url</code>'],['8888','Session','The proxy and hub, on Kubernetes. On your computer the port is random.','Fixed'],['8090','Test IdP','Browsers and the hub, on your computer only','<code>[oidc] server_url</code>'],['5433','Local PostgreSQL','The hub and data gateway, on your computer only','The three database addresses'],['5432','Managed PostgreSQL','The hub and data gateway','The three database addresses']];
 const CONF=[

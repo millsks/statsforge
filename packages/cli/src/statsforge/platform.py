@@ -1,6 +1,8 @@
-"""Make the folder that describes someone's own platform."""
+"""Make the folder that describes someone's own platform, and move it to a newer version."""
 
+import os
 import re
+import subprocess
 from importlib import metadata
 from importlib.resources import files
 from pathlib import Path
@@ -55,6 +57,51 @@ def create(folder: Path, channels: list[str]) -> Path:
         "# Installed software, and local data and passwords\n.pixi\n.dev\n", encoding="utf-8"
     )
     return folder
+
+
+def upgrade(root: Path) -> list[str]:
+    """Move a platform folder to the version of this command, and lock it. Returns what changed.
+
+    Only what Statsforge put there is touched. Settings, packs, channels and added packages stay as they are.
+    """
+    file, (pixi, _), version = root / "pixi.toml", _template(), metadata.version("statsforge")
+    before = file.read_text(encoding="utf-8")
+    manifest, new = tomlkit.parse(before), tomlkit.parse(pixi.read_text("utf-8").replace("{version}", f"=={version}"))
+    features = manifest.get("feature", {})
+    pin = str(features.get("app", {}).get("dependencies", {}).get("statsforge-hub", ""))
+    if not pin.startswith("=="):
+        raise ProjectError("This isn't a folder that `statsforge init` made, so there is nothing to upgrade.")
+    if _numbers(pin) > _numbers(version):
+        raise ProjectError(f"This folder is on {pin.strip('=')}, which is newer than this command, {version}.")
+
+    changes = []
+
+    def change(table, name, value, where):
+        old = table.get(name)
+        if old != value:
+            table[name] = value
+            changes.append(f"{name}: {old or 'not there'} to {value}{where}")
+
+    change(manifest["workspace"], "requires-pixi", str(new["workspace"]["requires-pixi"]), "")
+    for feature in ("app", "session", "local"):
+        ours = features.setdefault(feature, tomlkit.table()).setdefault("dependencies", tomlkit.table())
+        for name, wanted in new["feature"][feature]["dependencies"].items():
+            change(ours, name, str(wanted), f", in {feature}")
+    recipe, latest = root / "Containerfile", pixi.with_name("Containerfile").read_bytes()
+    if recipe.exists() and recipe.read_bytes() != latest:
+        (root / "Containerfile.new").write_bytes(latest)
+        changes.append("Containerfile.new: this version's recipe. Compare it with yours, then delete one of them.")
+    if tomlkit.dumps(manifest) != before:
+        file.write_text(tomlkit.dumps(manifest), encoding="utf-8")
+        environment = {name: value for name, value in os.environ.items() if not name.startswith(("PIXI_", "CONDA_"))}
+        if subprocess.run(["pixi", "lock", "--manifest-path", str(file)], env=environment).returncode:
+            file.write_text(before, encoding="utf-8")
+            raise ProjectError("Pixi couldn't lock the new versions, so pixi.toml is back to how it was.")
+    return changes
+
+
+def _numbers(version: str) -> tuple[int, ...]:
+    return tuple(int(number) for number in re.findall(r"\d+", version)[:3])
 
 
 def _sources(channels: list[str]) -> dict[str, str]:

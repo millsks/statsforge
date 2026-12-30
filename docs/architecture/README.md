@@ -243,4 +243,4 @@ Images use UBI 9 for the operating system only. Python and every package come fr
 2. **Team sessions are secure.** Two teams sign in through OIDC, and tests prove neither can reach the other's sessions or tables. *Done locally; not yet on Kubernetes.*
 3. **SAS files open.** A session reads real datasets and catalogs from a read-only NFS share. *Reading works; NFS isn't tested.*
 4. **Packs install.** A pack can be created, built and allowed per organization. *Done locally.*
-5. **Both targets deploy.** The command line installs a release on OpenShift and on one Linux host.
+5. **Both targets deploy.** A company's pipeline installs a release on OpenShift, and the command line helps with checks and upgrades. It also runs on one Linux host.

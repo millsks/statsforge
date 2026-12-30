@@ -112,3 +112,27 @@ def test_the_hub_gets_no_more_than_it_uses():
     allowed = {resource for rule in manifests("rbac.yaml")["Role"]["rules"] for resource in rule["resources"]}
     assert allowed == {"pods", "persistentvolumeclaims", "events"}
     assert manifests("rbac.yaml")["Role"]["kind"] == "Role"  # never a ClusterRole
+
+
+def test_the_jobs_match_the_application():
+    """Each part of the check has that container's own secrets and command, and the same security settings."""
+    volumes = {volume["name"]: volume for volume in POD["volumes"]}
+    check = manifests("jobs/check.yaml")["Job"]["spec"]["template"]["spec"]
+    assert [container["name"] for container in check["containers"]] == ["hub", "gateway", "packages"]
+    assert [one for one in check["volumes"] if "secret" in str(one)] == [
+        volumes[name] for name in ("hub-secrets", "gateway-secrets", "packages-secrets", "source-secrets")
+    ]
+    restore = manifests("jobs/restore-database.yaml")["Job"]["spec"]["template"]["spec"]
+    guide = (ROOT / "docs" / "guides" / "upgrade.md").read_text(encoding="utf-8")
+    for pod in (check, restore):
+        assert pod["automountServiceAccountToken"] is False
+        for container in pod["containers"]:
+            assert container["securityContext"] == CONTAINERS["hub"]["securityContext"]
+            assert container["image"] == CONTAINERS["hub"]["image"]
+            assert " ".join(container["command"]).removesuffix(" restore") in guide
+    for container in check["containers"]:
+        secrets = {mount["name"] for mount in container["volumeMounts"] if "secrets" in mount["name"]}
+        wanted = {
+            mount["name"] for mount in CONTAINERS[container["name"]]["volumeMounts"] if "secrets" in mount["name"]
+        }
+        assert secrets == wanted

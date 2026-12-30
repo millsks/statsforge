@@ -1,11 +1,12 @@
 import re
+import subprocess
 import tomllib
 from importlib import metadata
 from pathlib import Path
 
 import pytest
 from statsforge.main import main
-from statsforge.platform import create
+from statsforge.platform import create, upgrade
 from statsforge.project import ProjectError, find_root, list_packs, new_pack
 from statsforge_hub.settings import load_settings
 
@@ -104,3 +105,103 @@ def test_every_package_has_one_version():
     assert len(projects) == 5 and len({project["version"] for project in projects}) == 1
     pins = [item for project in projects for item in project.get("dependencies", []) if item.startswith("statsforge")]
     assert pins and all(pin.endswith(f"=={projects[0]['version']}") for pin in pins)
+
+
+def older(folder):
+    """A folder from an earlier version, with changes of its own."""
+    text = (folder / "pixi.toml").read_text(encoding="utf-8")
+    text = text.replace(f"=={metadata.version('statsforge')}", "==0.0.9").replace(
+        'jupyterlab = "4.*"', 'jupyterlab = "3.*"'
+    )
+    text = text.replace('polars = "*"', 'polars = "1.30.*"').replace('pixi-kernel = "*"\n', "")
+    text = text.replace('ipykernel = "*"', 'ipykernel = "*"\nour-tools = "2.*"')
+    (folder / "pixi.toml").write_text(text, encoding="utf-8")
+    return text
+
+
+@pytest.fixture
+def pixi(monkeypatch):
+    """Stands in for `pixi lock`, which needs the network. It records its calls, and can fail."""
+    calls = []
+
+    def run(command, **options):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, run.code)
+
+    run.code, run.calls = 0, calls
+    monkeypatch.setattr("statsforge.platform.subprocess.run", run)
+    return run
+
+
+def test_an_upgrade_changes_only_what_statsforge_added(tmp_path, pixi, monkeypatch, capsys):
+    folder, version = create(tmp_path / "platform", ["https://conda.example.com/ours"]), metadata.version("statsforge")
+    older(folder)
+    settings = (folder / "statsforge.toml").read_bytes()
+    monkeypatch.chdir(folder)
+    assert main(["upgrade"]) == 0
+    said = capsys.readouterr().out
+    assert f"statsforge-hub: ==0.0.9 to =={version}, in app" in said and "jupyterlab: 3.* to 4.*, in session" in said
+    manifest = read(folder / "pixi.toml")
+    features = manifest["feature"]
+    assert {f"=={version}"} == {
+        value
+        for feature in features.values()
+        for name, value in feature.get("dependencies", {}).items()
+        if name.startswith("statsforge")
+    }
+    assert features["session"]["dependencies"]["our-tools"] == "2.*"
+    assert features["session"]["dependencies"]["pixi-kernel"] == "*"  # new in this version
+    assert features["data-science"]["dependencies"]["polars"] == "1.30.*"
+    assert manifest["workspace"]["channels"] == ["https://conda.example.com/ours"]
+    assert (folder / "statsforge.toml").read_bytes() == settings
+    assert "# The application" in (folder / "pixi.toml").read_text(encoding="utf-8")  # comments stay
+    assert pixi.calls == [["pixi", "lock", "--manifest-path", str(folder / "pixi.toml")]]
+    assert not (folder / "Containerfile.new").exists()
+
+    assert main(["upgrade"]) == 0
+    assert "Already on" in capsys.readouterr().out and len(pixi.calls) == 1
+
+
+def test_a_changed_recipe_is_kept_beside_the_new_one(tmp_path, pixi):
+    folder = create(tmp_path / "platform", [])
+    latest = (folder / "Containerfile").read_bytes()
+    (folder / "Containerfile").write_bytes(b"# ours\n")
+    assert "Containerfile.new" in upgrade(folder)[0]
+    assert (folder / "Containerfile").read_bytes() == b"# ours\n"
+    assert (folder / "Containerfile.new").read_bytes() == latest
+
+
+def test_a_failed_upgrade_leaves_the_folder_alone(tmp_path, pixi):
+    folder = create(tmp_path / "platform", [])
+    text = older(folder)
+    pixi.code = 1
+    with pytest.raises(ProjectError, match="back to how it was"):
+        upgrade(folder)
+    assert (folder / "pixi.toml").read_text(encoding="utf-8") == text
+
+
+def test_an_upgrade_doesnt_go_backward_or_touch_the_repository(tmp_path, pixi):
+    folder = create(tmp_path / "platform", [])
+    text = (folder / "pixi.toml").read_text(encoding="utf-8")
+    (folder / "pixi.toml").write_text(text.replace(f"=={metadata.version('statsforge')}", "==99.0.0"), encoding="utf-8")
+    with pytest.raises(ProjectError, match=re.escape("on 99.0.0, which is newer")):
+        upgrade(folder)
+    with pytest.raises(ProjectError, match="nothing to upgrade"):
+        upgrade(ROOT)
+    assert not pixi.calls
+
+
+def test_check_finds_mistakes_in_a_platform(tmp_path, monkeypatch, capsys):
+    folder = create(tmp_path / "platform", [])
+    monkeypatch.chdir(folder)
+    for name in ("STATSFORGE_SETTINGS", "STATSFORGE_SECRETS", "STATSFORGE_SOURCE_SECRETS"):
+        monkeypatch.setenv(name, "")  # so that what the command sets is undone afterwards
+        monkeypatch.delenv(name)
+    assert main(["check"]) == 0
+    assert "No problems found" in capsys.readouterr().out
+    secrets = folder / ".dev" / "secrets" / "packages"
+    secrets.mkdir(parents=True)
+    assert main(["check", "packages"]) == 1
+    assert "gateway-token" in capsys.readouterr().err
+    (secrets / "gateway-token").write_text("x")
+    assert main(["check", "packages"]) == 0

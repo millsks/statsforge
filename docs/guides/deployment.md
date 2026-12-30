@@ -20,7 +20,7 @@ CI installs that example into a small Kubernetes and checks it. It hasn't run on
 
 PostgreSQL 17 and your identity provider are outside the chart.
 
-**Keep one replica, and turn the autoscaler off.** JupyterHub supports only one running hub. Use the `Recreate` strategy, so an upgrade never runs two. Sessions keep running during an upgrade, but people can't reach them until the new pod is ready. The number of sessions grows by the hub starting more pods, not by adding replicas.
+**Keep one replica, and turn the autoscaler off.** JupyterHub supports only one running hub. Use the `Recreate` strategy, so an upgrade never runs two. Sessions keep running during an upgrade, but people can't reach them until the new pod is ready. [Upgrade, and go back](upgrade.md) has two Jobs that your pipeline can run around it. The number of sessions grows by the hub starting more pods, not by adding replicas.
 
 ## Containers
 
