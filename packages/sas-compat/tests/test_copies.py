@@ -76,6 +76,7 @@ def test_nothing_differs_from_the_original(library, monkeypatch, originals_read,
     reads = [
         dataset.read,
         lambda: dataset.read(labels=False),
+        lambda: dataset.read(special_missing=True),
         lambda: dataset.read(columns=[column.upper() for column in some]),
         dataset.head,
         lambda: dataset.head(2),
@@ -222,3 +223,17 @@ def test_copies_need_a_session_and_a_sas_file(library, monkeypatch):
     with pytest.raises(DataError, match="session"):
         lib("s")[dataset.name].convert()
     assert lib("s")[dataset.name].read()["N"].tolist() == [1]
+
+
+@pytest.mark.parametrize("pieces", [10_000, 6, 1])
+def test_special_missing_values_are_kept_or_reported(library, monkeypatch, pieces):
+    monkeypatch.setattr(copies, "FIRST", pieces)
+    dataset = put(library, "special_missing.sas7bdat")
+    for _ in range(2):  # from the SAS file, then from a copy
+        with pytest.warns(UserWarning, match=r"x \(\.A, \.H, \.Z\)\. To keep them"):
+            assert dataset.read()["x"].isna().sum() == 3
+        frame = dataset.read(special_missing=True)
+        assert list(frame) == ["x", "x_missing"]
+        assert frame["x_missing"].tolist() == ["", "", "", "", "", "A", "H", "Z"]
+        assert seen(lambda: dataset.head(5))[1] == []  # none in these rows
+        dataset.convert()

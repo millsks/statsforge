@@ -28,9 +28,7 @@ def codes(tmp_path, monkeypatch):
 
     made = {}
     # The function hides the module of the same name, so find the module by its full name.
-    monkeypatch.setattr(
-        sys.modules["statsforge_sas.compare"], "read_sas_file", lambda path, special_missing: made[path]
-    )
+    monkeypatch.setattr(sys.modules["statsforge_sas.compare"], "read_sas_file", lambda path: made[path])
     return make
 
 

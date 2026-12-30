@@ -174,7 +174,7 @@ def test_unreadable_catalog_doesnt_block_the_data(survey, tmp_path):
 
 def test_special_missing_values(sample):
     path = sample("special_missing.sas7bdat")
-    found = read_sas_file(path, special_missing=True)
+    found = read_sas_file(path)
     assert found.codes["x"].tolist() == ["", "", "", "", "", "A", "H", "Z"]
     assert found.frame["x"].isna().tolist() == [False] * 5 + [True] * 3
     assert compare(path, path).matches

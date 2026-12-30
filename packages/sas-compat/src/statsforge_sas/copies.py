@@ -18,10 +18,11 @@ from .database import DataError
 from .files import SasFile, find_names, finish, read_stored
 
 KEY = b"statsforge"
-VERSION = 1  # raise this if the way copies are written changes, and old ones are made again
+VERSION = 2  # raise this if the way copies are written changes, and old ones are made again
 FIRST = 10_000  # rows to read before the size of a row is known
 PIECE = 128 << 20  # bytes in memory at a time, roughly
 ROWS_IN_GROUP = 200_000
+CODES = "special missing values of "  # the name of an extra column, for those that have any
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,13 @@ class Copies:
             for folder in (self.folder.parent, self.folder):
                 with suppress(OSError):  # someone else on the team may own it
                     folder.chmod(0o775)
-            about = _write(source, new, encoding)
+            coded: set[str] = set()
+            while True:
+                try:
+                    about = _write(source, new, encoding, coded)
+                    break
+                except _MoreCodes as found:  # start again, because a file's columns are fixed from the start
+                    coded |= found.names
             os.replace(new, self._path(source))  # so nobody ever sees part of a copy
         except (PermissionError, OSError) as error:
             raise CantSave(f"The copy can't be saved in the team folder: {error.strerror or error}.") from error
@@ -77,6 +84,12 @@ class Copies:
         except OSError as error:
             raise CantSave(f"The copy can't be removed from the team folder: {error.strerror}.") from error
         return True
+
+
+class _MoreCodes(Exception):
+    def __init__(self, names):
+        super().__init__()
+        self.names = names
 
 
 class CantSave(DataError):
@@ -104,18 +117,22 @@ class Copy:
     def read(self, columns=None, rows=0, catalog=None):
         """The same as reading the original."""
         names = find_names(self.about["labels"], columns, self.source.name) if columns is not None else None
+        coded = [name for name in self.about["coded"] if names is None or name in names]
+        wanted = None if names is None else [*names, *(CODES + name for name in coded)]
         with pq.ParquetFile(self.path) as file:
             if rows:
-                batches = file.iter_batches(batch_size=rows, columns=names)
+                batches = file.iter_batches(batch_size=rows, columns=wanted)
                 table = pa.Table.from_batches(
-                    [batch for batch, _ in zip(batches, (1,), strict=False)], self._schema(file, names)
+                    [batch for batch, _ in zip(batches, (1,), strict=False)], self._schema(file, wanted)
                 )
             else:
-                table = file.read(columns=names)
+                table = file.read(columns=wanted)
         frame = table.to_pandas()
+        codes = {name: frame.pop(CODES + name).to_numpy(object) for name in coded}
         if names is not None:
             frame = frame[names]
-        result = SasFile(frame, self.about["labels"], self.about["formats"])
+        codes = {name: found for name, found in codes.items() if (found != "").any()}
+        result = SasFile(frame, self.about["labels"], self.about["formats"], codes)
         return finish(self.source, result, catalog, self.about["file_encoding"])
 
     def _schema(self, file, names):
@@ -131,12 +148,16 @@ def _state(source: Path) -> list:
     return [source.name, found.st_size, found.st_mtime_ns]
 
 
-def _write(source: Path, new: Path, encoding) -> dict:
+def _write(source: Path, new: Path, encoding, coded: set) -> dict:
     before, done, rows = _state(source), 0, FIRST
     writer = None
     try:
         while True:
             piece, file_encoding = read_stored(source, encoding=encoding, rows=rows, skip=done)
+            if more := set(piece.codes) - coded:
+                raise _MoreCodes(more)
+            for name in sorted(coded):
+                piece.frame[CODES + name] = piece.codes.get(name, "")
             if writer is None:
                 schema = _schema(piece)
                 about = {
@@ -146,6 +167,7 @@ def _write(source: Path, new: Path, encoding) -> dict:
                     "file_encoding": file_encoding,
                     "labels": piece.labels,
                     "formats": piece.formats,
+                    "coded": sorted(coded),
                 }
                 writer = pq.ParquetWriter(new, schema, compression="zstd")
             table = pa.Table.from_pandas(piece.frame, preserve_index=False).cast(schema)

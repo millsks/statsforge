@@ -1,5 +1,6 @@
 import json
 import os
+import warnings
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import pandas as pd
 
 from .copies import CantSave, Copies
 from .database import DataError
-from .files import DATASET, OTHER_FILES, TRANSPORT, read_sas_file
+from .files import DATASET, OTHER_FILES, TRANSPORT, SasFile, read_sas_file
 
 
 @dataclass(frozen=True)
@@ -21,7 +22,24 @@ class Dataset:
     def _is_parquet(self) -> bool:
         return self.path.suffix.lower() == ".parquet"
 
-    def _read(self, labels: bool, encoding: str | None, **options) -> pd.DataFrame:
+    def _read(self, labels: bool, encoding: str | None, special_missing: bool = False, **options) -> pd.DataFrame:
+        found = self._find(labels, encoding, **options)
+        if found.codes and not special_missing:
+            used = {name: sorted(set(codes) - {""}) for name, codes in found.codes.items()}
+            listed = ", ".join(f"{name} (.{', .'.join(codes)})" for name, codes in used.items())
+            warnings.warn(
+                f"{self.path.name} has special missing values, which became ordinary missing values: {listed}. "
+                "To keep them in columns of their own, use read(special_missing=True).",
+                stacklevel=3,
+            )
+        frame = found.frame
+        for name, codes in found.codes.items() if special_missing else ():
+            if (extra := f"{name}_missing") in frame:
+                raise DataError(f"{self.path.name} already has a column called {extra}.")
+            frame.insert(frame.columns.get_loc(name) + 1, extra, codes)
+        return frame
+
+    def _find(self, labels: bool, encoding: str | None, **options) -> SasFile:
         catalog = self.catalog if labels and self.path.suffix.lower() == DATASET else None
         copy = self.copies.find(self.path, encoding)
         if copy and not copy.current:
@@ -30,8 +48,8 @@ class Dataset:
             except CantSave:  # readers can't write to the team folder
                 encoding, copy = copy.about["encoding"], None
         if copy:
-            return copy.read(catalog=catalog, **options).frame
-        return read_sas_file(self.path, catalog=catalog, encoding=encoding, **options).frame
+            return copy.read(catalog=catalog, **options)
+        return read_sas_file(self.path, catalog=catalog, encoding=encoding, **options)
 
     def head(self, rows: int = 5, labels: bool = True, encoding: str | None = None) -> pd.DataFrame:
         if self._is_parquet:
@@ -46,6 +64,7 @@ class Dataset:
         labels: bool = True,
         encoding: str | None = None,
         original: bool = False,
+        special_missing: bool = False,
     ) -> pd.DataFrame:
         """Read the data.
 
@@ -53,11 +72,13 @@ class Dataset:
             Use False for the stored values.
         encoding: the text's real encoding, for a file that is marked with the wrong one.
         original: read the SAS file itself, even if ``convert`` made a copy.
+        special_missing: keep which special missing value each one was. For a column ``score``, that adds a column
+            ``score_missing`` that holds ``A`` for .A, or ``_`` for ._, and is empty otherwise.
         """
         if self._is_parquet:
             return pd.read_parquet(self.path, columns=columns)
         source = replace(self, copies=Copies(None)) if original else self
-        return source._read(labels, encoding, columns=columns)
+        return source._read(labels, encoding, special_missing, columns=columns)
 
     def convert(self, encoding: str | None = None) -> int:
         """Keep a copy in the team folder that is much faster to read. Returns the number of rows.
