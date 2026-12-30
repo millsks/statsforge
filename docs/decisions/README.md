@@ -22,6 +22,8 @@ Statuses: **decided**, **proposed** (recommended, not confirmed) and **open** (n
 | Data sources | SAS files on shared drives, databases, warehouses and object storage |
 | Object storage | S3-compatible, with NetApp StorageGRID first. The data gateway holds one key and gives each library its own folder, so sessions never hold one. |
 | Limits inside a team | The data gateway hides rows and columns of database tables, based on claims, without extra database roles. SAS files that need such limits are loaded into PostgreSQL first, because sessions read files directly and nothing can filter them on the way. See [Limit rows and columns](../guides/data-rules.md). |
+| Reports | Described once, then saved as Excel, HTML, PDF, Word or PowerPoint. Excel comes first, because people use it most. |
+| PowerPoint | One table on each slide. A long table continues on the next slides, and a table that would need too many slides stops with a message. Teams can save their own PowerPoint template with their report style. Charts are supported too. |
 | Shared drives | Access is granted per team. SAS drives are mounted read-only, and results are saved to team storage or PostgreSQL. This protects the original data, and Python can't write `.sas7bdat` files that SAS can open. |
 | SAS programs | Python equivalents only. Existing SAS code is converted, not executed. |
 | Database | One PostgreSQL 17 database, with an app schema and one or more schemas per team. DuckDB is an optional tool in packs. No Redis. |
@@ -31,6 +33,7 @@ Statuses: **decided**, **proposed** (recommended, not confirmed) and **open** (n
 
 | Area | Proposal | Why |
 | --- | --- | --- |
+| Charts in reports | Described once, like tables. In Excel and PowerPoint they are the program's own charts. HTML, PDF and Word get a picture with a text description. | People can edit a real chart, and it follows their template. A picture can't be changed. |
 | Windows developers | WSL 2 for the whole app, and a native environment for everything except the hub | JupyterHub doesn't run on Windows, and WSL matches production |
 
 ## Open
