@@ -206,7 +206,7 @@ import os, socket, time
 from pathlib import Path
 from statsforge_sas import jobs, lib
 print("home", sorted(os.listdir("/work/home")))
-print("tables", "Alerts" in list(lib("warehouse")), Path("/var/run/secrets/kubernetes.io").exists())
+print("tables", "alerts" in list(lib("warehouse")), Path("/var/run/secrets/kubernetes.io").exists())
 Path("/work/team/from-a-job.txt").write_text("written")
 socket.setdefaulttimeout(4)
 print("reaches", socket.socket().connect_ex((os.environ["TARGET"], 8888)) == 0)
@@ -522,10 +522,12 @@ dbutil.downgrade(url, scripts.get_revision(scripts.get_current_head()).down_revi
 
 def job(name, works=True):
     """Run one of deploy/k8s/jobs, and return what it printed."""
-    cluster.apply(
-        "configmap statsforge-job-settings",
-        *(f"--from-file={HERE / 'overlay' / file}" for file in ("statsforge.toml", "database-ca.crt")),
-    )
+    # The made-up sign-in answers only inside the application's pod, so the check can't try the accounts for jobs.
+    lines = (HERE / "overlay" / "statsforge.toml").read_text().splitlines()
+    settings = cluster.SECRETS / "statsforge.toml"
+    settings.write_text("\n".join(line for line in lines if not line.startswith("jobs.")))
+    files = (settings, HERE / "overlay" / "database-ca.crt")
+    cluster.apply("configmap statsforge-job-settings", *(f"--from-file={file}" for file in files))
     cluster.kubectl("delete", "job", name, "--ignore-not-found")
     cluster.kubectl(
         "apply", "-f", cluster.ROOT / "deploy" / "k8s" / "jobs" / f"{name.removeprefix('statsforge-')}.yaml"

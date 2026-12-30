@@ -18,6 +18,7 @@ from .jobs import SERVER, JobError, check_schedule, claims_in, may_see, next_tim
 from .launch import has_write_role
 
 SCOPE = "access:servers!server="
+HIDDEN = "This run could see data that is hidden from you, so its log and output are too."
 MOST_CODE, MOST_LOG, MOST_OUTPUT, MOST_PARAMETERS = 5 << 20, 1 << 20, 20 << 20, 64 << 10
 
 
@@ -246,15 +247,16 @@ class Run(_Handler):
     def get(self, run_id, part=None):
         _, team, groups = self.person(write=False)
         run = self._find(team, run_id)
-        if not may_see(run, groups):
-            raise web.HTTPError(403, "This run could see data that is hidden from you, so its log and output are too.")
+        hidden = "" if may_see(run, groups) else HIDDEN
         if part == "output":
+            if hidden:
+                raise web.HTTPError(403, hidden)
             if not run["output"]:
                 raise web.HTTPError(404, "This run has no output. Only notebooks do, once they have ended.")
             self.set_header("Content-Type", "application/x-ipynb+json")
             self.finish(run["output"])
             return
-        self.answer(_shown_run(run) | {"log": run["log"]})
+        self.answer(_shown_run(run) | {"log": "" if hidden else run["log"], "hidden": hidden})
 
     async def delete(self, run_id, part=None):
         """Stop it. Anyone in the team may, readers too, because stopping something wrong shouldn't have to wait."""

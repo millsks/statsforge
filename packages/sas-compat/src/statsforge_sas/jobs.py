@@ -213,7 +213,7 @@ def runs(name: str | None = None):
 def log(run_id: str) -> None:
     """Print what a run wrote, and why it ended if it didn't succeed."""
     found = _ask("GET", f"runs/{quote(run_id, safe='')}").json()
-    print(found["log"].rstrip("\n"))
+    print(found["hidden"] or found["log"].rstrip("\n"))
     print(f"[{found['state']}] {found['reason']}".rstrip())
 
 

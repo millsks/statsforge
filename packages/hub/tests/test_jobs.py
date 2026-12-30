@@ -8,8 +8,11 @@ import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-import jwt
 import pytest
+
+pytest.importorskip("cronsim", reason="The hub doesn't run here")
+
+import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from statsforge_hub import jobs
 from statsforge_hub.claims import EntitlementRules
