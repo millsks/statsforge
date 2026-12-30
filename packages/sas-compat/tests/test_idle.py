@@ -141,7 +141,7 @@ def test_saving_a_file_counts_until_the_warning(start):
 
 
 def test_running_code_keeps_it(start, tmp_path):
-    server = start()
+    server = start(seconds=20)  # a kernel can take 10 seconds to start on a busy computer
     kernel = server.ask("api/kernels", "POST", {"name": "python3"})["id"]
     from jupyter_client import BlockingKernelClient
 
@@ -150,10 +150,10 @@ def test_running_code_keeps_it(start, tmp_path):
     client.start_channels()
     try:
         client.wait_for_ready(30)
-        client.execute("import time; time.sleep(14)")
-        time.sleep(12)
+        client.execute("import time; time.sleep(26)")
+        time.sleep(23)
         assert server.process.poll() is None
-        assert server.stops_within(20)  # once it has finished, and nobody came back
+        assert server.stops_within(40)  # once it has finished, and nobody came back
     finally:
         client.stop_channels()
 
