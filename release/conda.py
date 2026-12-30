@@ -26,6 +26,8 @@ IMPORTS = {
     "statsforge-gateway": ["statsforge_gateway.server", "statsforge_gateway.packages"],
     "statsforge-spawners": ["statsforge_spawners.kubernetes", "statsforge_spawners.local"],
 }
+# conda-forge's names, where they differ. This one leaves out the parts for desktop windows.
+CONDA = {"matplotlib": "matplotlib-base"}
 SCAN = ["statsforge --version", "statsforge init platform", 'echo "proc sort data=a; by id; run;" > example.sas']
 
 
@@ -39,7 +41,7 @@ def projects() -> dict[str, dict]:
 def _requirement(text: str) -> str:
     # A marker only says where the hub doesn't run. These packages are the same file everywhere.
     name, limits = re.fullmatch(r"([A-Za-z0-9._-]+)(.*)", text.split(";")[0].strip()).groups()
-    return f"{name.lower()} {limits}".strip()
+    return f"{CONDA.get(name.lower(), name.lower())} {limits}".strip()
 
 
 def recipe(source: dict) -> dict:

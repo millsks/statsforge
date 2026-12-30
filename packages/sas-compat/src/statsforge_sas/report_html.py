@@ -1,16 +1,19 @@
 """Reports as HTML: one file that needs nothing else, and works with a screen reader."""
 
 import base64
+from dataclasses import replace
 from html import escape
 from pathlib import Path
 
 from .report import Table
+from .report_chart import MOST_LISTED, Chart, picture
 
 CSS = """
 .sf-report{{color:#1c2830;background:#fff;font:15px/1.45 "{font}",Arial,sans-serif;padding:24px}}
 .sf-report{{max-width:1200px;margin:auto}}
 .sf-report .sf-logo{{max-height:56px;max-width:240px;margin-bottom:12px}}
-.sf-report .sf-title{{font-size:26px;line-height:1.2;margin:0 0 4px;font-weight:700;color:inherit}}
+.sf-report .sf-title+.sf-subtitle{{margin-top:-10px}}
+.sf-report .sf-title{{font-size:26px;line-height:1.2;margin:0 0 14px;font-weight:700;color:inherit}}
 .sf-report .sf-subtitle{{font-size:17px;margin:0 0 18px;color:#48545b}}
 .sf-report .sf-text{{max-width:75ch;margin:0 0 16px}}
 .sf-report .sf-scroll{{overflow-x:auto;margin:0 0 26px}}
@@ -26,6 +29,10 @@ CSS = """
 .sf-report .sf-short{{white-space:nowrap}}
 .sf-report .sf-subtotal>*{{font-weight:700;background:#f5f4f0}}
 .sf-report .sf-total>*{{font-weight:700;border-top:2px solid {color};border-bottom:2px solid {color}}}
+.sf-report .sf-heading{{font-size:18px;line-height:1.3;margin:0 0 6px;font-weight:700;color:inherit}}
+.sf-report .sf-chart{{margin:0 0 26px;max-width:800px}}
+.sf-report .sf-chart img{{display:block;width:100%;height:auto;background:#fff}}
+.sf-report summary{{cursor:pointer;font-size:14px;margin:4px 0 8px}}
 .sf-report .sf-notes{{font-size:13px;color:#48545b;margin:0 0 4px}}
 @media print{{
 .sf-report{{padding:0}}
@@ -64,10 +71,31 @@ def _body(report, most: int | None, level: int) -> str:
     for _, part in report.parts:
         if isinstance(part, Table):
             made += _table(part, most, report.title)
+        elif isinstance(part, Chart):
+            made += _chart(part, style, most, level + 1)
         else:
             made.append(f'<p class="sf-text">{escape(part.text)}</p>')
     made += [f'<p class="sf-notes">{escape(note)}</p>' for note in report.all_footnotes]
     return "\n".join([*made, "</div>\n"])
+
+
+def _chart(chart: Chart, style, most: int | None, level: int) -> list[str]:
+    drawn = base64.b64encode(picture(chart, style)).decode()
+    made = ['<div class="sf-chart">']
+    if chart.title:
+        made.append(f'<h{level} class="sf-heading">{escape(chart.title)}</h{level}>')
+    made.append(f'<img src="data:image/svg+xml;base64,{drawn}" alt="{escape(chart.description)}">')
+    if chart.note:
+        made.append(f'<p class="sf-notes">{escape(chart.note)}</p>')
+    table = chart.table()
+    if chart.kind != "scatter" or len(table.kinds) <= MOST_LISTED:
+        name = f"Numbers in the chart{f': {chart.title}' if chart.title else ''}"
+        made += [
+            "<details><summary>Show the numbers</summary>",
+            *_table(replace(table, title=""), most, name),
+            "</details>",
+        ]
+    return [*made, "</div>"]
 
 
 def _table(table: Table, most: int | None, title: str) -> list[str]:

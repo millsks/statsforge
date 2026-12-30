@@ -1,6 +1,6 @@
 # Make reports
 
-Describe a report once, then save it as Excel or HTML. PDF, Word, PowerPoint and charts are planned, in [issue 46](https://github.com/millsks/statsforge/issues/46).
+Describe a report once, then save it as Excel or HTML. PDF, Word and PowerPoint are planned, in [issue 46](https://github.com/millsks/statsforge/issues/46).
 
 ```python
 from statsforge_sas.report import Report
@@ -45,6 +45,39 @@ report.save("activity.html")
 - **`percent` is a share of the whole table's sum.**
 - **Formats decide the groups, as in SAS.** With `formats={"opened": "yyq6."}`, dates are grouped by quarter. [Value formats](formats.md#put-words-in-place-of-values) work too, and groups keep the order of the values.
 - **Missing groups are shown.** SAS leaves those rows out unless you ask for them, which is easy to overlook. Use `missing=None` for the same totals as SAS.
+
+## Add a chart
+
+```python
+report.chart(
+    table,
+    "bar",
+    x="region",
+    y="amount",
+    by="segment",
+    title="Amount by region",
+    formats={"amount": "dollar14."},
+    labels={"amount": "Amount", "region": "Region"},
+)
+```
+
+| Kind | Good for |
+| --- | --- |
+| `column` | Comparing a few groups |
+| `bar` | Groups with long names, because it lies on its side |
+| `line` | Change over time. Dates are spaced by the calendar. |
+| `pie` | Shares of a whole, with up to eight parts |
+| `scatter` | How two numbers relate. It shows every row. |
+
+- **Charts add up the data themselves.** Use `statistic="mean"` or any other from `summary`, or leave out `y` to count rows.
+- **`by` splits a chart into colors,** and `stacked=True` puts them on top of each other. A chart can have up to eight.
+- **`largest_first=True`** orders the groups by size.
+- **In Excel, a chart is one of Excel's own.** Its numbers are on the sheet **Chart data**. Change one, and the chart follows.
+- **In HTML, a chart is a picture.** Its numbers are in a table that opens below it.
+
+Each chart gets a short description for people who can't see it, with the highest and lowest values. Write your own with `description="..."` if the point is something else.
+
+To use your company's colors, set `chart_colors=["#...", "#..."]` in the [style](#use-your-teams-style). Give as many as your charts use, or the usual ones are used instead. Those were picked so that people with color blindness can tell neighbors apart. A chart with one color uses the style's main color.
 
 ## Show rows as they are
 
@@ -93,7 +126,7 @@ Text on the color is black or white, whichever is easier to read.
 
 ## Accessibility
 
-HTML reports have real headings for rows and columns, a title, and a description for the logo. An automatic check with axe found no problems. Nobody has tried them with a screen reader yet.
+HTML reports have real headings for rows and columns, a title, and a description for the logo. Charts have a description and a table of their numbers. An automatic check with axe found no problems. Nobody has tried them with a screen reader yet.
 
 ## Before you replace a SAS report
 

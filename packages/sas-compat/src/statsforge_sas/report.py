@@ -11,6 +11,7 @@ all the rows, and not of the lines above it.
 
 import json
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Callable
@@ -49,14 +50,12 @@ class Style:
     logo: str = ""
     logo_text: str = ""  # read aloud in place of the logo
     footnotes: tuple[str, ...] = ()  # on every report, after its own
+    chart_colors: tuple[str, ...] = ()  # for charts with several colors, in order
 
     def __post_init__(self):
-        try:
-            if len(self.color) != 7 or self.color[0] != "#":
-                raise ValueError
-            int(self.color[1:], 16)
-        except TypeError, ValueError:
-            raise ValueError("Write the color as # and six hexadecimal digits, such as #1f3440.") from None
+        for color in (self.color, *self.chart_colors):
+            if not isinstance(color, str) or not re.fullmatch("#[0-9a-fA-F]{6}", color):
+                raise ValueError(f"Write the color {color!r} as # and six hexadecimal digits, such as #1f3440.")
         if not self.font.replace(" ", "").replace("-", "").isalnum():
             raise ValueError("Give the name of one font, such as Arial.")
         if self.logo and Path(self.logo).suffix.lower() not in (".png", ".jpg", ".jpeg"):
@@ -64,6 +63,7 @@ class Style:
         if self.logo and not self.logo_text:
             raise ValueError("Say what the logo shows with logo_text, for people who can't see it.")
         object.__setattr__(self, "footnotes", tuple(self.footnotes))
+        object.__setattr__(self, "chart_colors", tuple(self.chart_colors))
 
     @property
     def on_color(self) -> str:
@@ -211,7 +211,7 @@ class Text:
 
 @dataclass
 class Report:
-    """A report. Add tables and text, look at it in a notebook, then ``save`` it."""
+    """A report. Add tables, charts and text, look at it in a notebook, then ``save`` it."""
 
     title: str
     subtitle: str = ""
@@ -224,11 +224,48 @@ class Report:
         if isinstance(self.footnotes, str):
             self.footnotes = [self.footnotes]
         self.style = self.style or team_style()
-        self.parts: list[tuple[str, Table | Text]] = []  # the name of a sheet, and what goes on it
+        self.parts: list = []  # the name of a sheet, and what goes on it
 
     @property
     def all_footnotes(self) -> list[str]:
         return [*self.footnotes, *self.style.footnotes]
+
+    def chart(
+        self,
+        data: pd.DataFrame,
+        kind: str,
+        x: str,
+        y: str = "",
+        *,
+        by: str = "",
+        statistic: str = "sum",
+        stacked: bool = False,
+        largest_first: bool = False,
+        title: str = "",
+        description: str = "",
+        formats: dict | None = None,
+        labels: dict | None = None,
+        missing: str | None = MISSING,
+        sheet: str = "",
+    ):
+        """Add a chart. In Excel it's one of Excel's own, so people can change it.
+
+        kind: column, bar, line, pie or scatter. A bar chart lies on its side, which suits long names.
+        x, y: the column to group by, and the one to work out. Without ``y``, it counts rows. A scatter chart shows
+            every row, and both have to hold numbers.
+        by: a column that splits the chart into several colors.
+        statistic: what to work out for ``y``, as in ``summary``.
+        largest_first: order the groups by size, and not by their own values.
+        description: what the chart shows, for people who can't see it. One is written from the numbers otherwise.
+        formats, labels, missing: as in ``summary``.
+        """
+        from .report_chart import make_chart
+
+        options = {"by": by, "statistic": statistic, "stacked": stacked, "largest_first": largest_first}
+        options |= {"title": title, "description": description, "missing": missing}
+        chart = make_chart(data, kind, x, y, formats=_lower(formats), labels=_lower(labels), **options)
+        self.parts.append((sheet or title or self._sheet, chart))
+        return self
 
     def text(self, text: str, sheet: str = ""):
         """Add a paragraph."""
@@ -301,87 +338,19 @@ class Report:
         subtotals: add a line after each group of the first ``rows`` columns.
         missing: what to call the group of rows whose value is missing. None leaves those rows out, as SAS does.
         """
-        rows = find_columns(data, rows) if len(rows) else []
-        columns = find_columns(data, columns) if len(columns) else []
-        if set(rows) & set(columns):
-            raise ValueError("A column can be in rows or in columns, not both.")
-        wanted = [
-            (find_columns(data, name)[0], one)
-            for name, found in (values or {}).items()
-            for one in ([found] if isinstance(found, str) else found)
-        ]
-        if not wanted and not count:
-            raise ValueError("Say what to work out with values, or give a heading for the number of rows with count.")
-        for name, one in wanted:
-            if one not in STATISTICS:
-                raise ValueError(f"{one!r} isn't one of {', '.join(STATISTICS)}.")
-            if one != "n":
-                _numbers(data, name)
-        formats, labels = _lower(formats), _lower(labels)
-        keys = {name: _Group(data[name], formats.get(str(name).lower()), missing) for name in [*rows, *columns]}
-        work = pd.DataFrame(
-            {f"key{place}": keys[name].codes for place, name in enumerate(keys)}, index=range(len(data))
+        table = summarize(
+            data,
+            rows,
+            values,
+            columns=columns,
+            count=count,
+            title=title,
+            formats=formats,
+            labels=labels,
+            subtotals=subtotals,
+            total=total,
+            missing=missing,
         )
-        for place, name in enumerate(dict.fromkeys(name for name, _ in wanted)):
-            work[f"value{place}"] = data[name].to_numpy()
-        kept = (work[[f"key{place}" for place in range(len(keys))]] >= 0).all(axis=1)
-        work = work[kept]
-
-        down = [f"key{place}" for place in range(len(rows))]
-        across = [f"key{place + len(rows)}" for place in range(len(columns))]
-        source = {name: f"value{place}" for place, name in enumerate(dict.fromkeys(name for name, _ in wanted))}
-        whole = {
-            column: work[column].sum(min_count=1) for name, column in source.items() if (name, "percent") in wanted
-        }
-
-        # Lines: the first ``size`` keys of the group, and what kind of line it is.
-        lines = (
-            [(tuple(key), "data") for key in _distinct(work, down)] if rows else [((), "total")] if len(work) else []
-        )
-        if subtotals and len(rows) > 1:
-            lines = _with_subtotals(lines, len(rows))
-        if total and rows and lines:
-            lines.append(((), "total"))
-        sides = [tuple(key) for key in _distinct(work, across)] if columns else [()]
-        if columns and total:
-            sides.append(())
-
-        found: dict[tuple, pd.DataFrame] = {}
-        for size in {len(key) for key, _ in lines}:
-            for side in {len(key) for key in sides}:
-                by = [*down[:size], *across[:side]]
-                found[size, side] = _statistics(work, by, source, wanted, whole, bool(count))
-
-        depth = len(columns) + (2 if wanted else 1)  # a statistic has its column's name above it
-        made = [
-            Column(
-                [
-                    labels.get(str(name).lower()) or str(name),
-                    *[None] * (depth - 1),
-                ],
-                [
-                    keys[name].names[key[place]] if len(key) > place else _line_name(place, key, kind, keys, rows)
-                    for key, kind in lines
-                ],
-                names_row=True,
-            )
-            for place, name in enumerate(rows)
-        ]
-        for side in sides:
-            top = [keys[name].names[side[place]] for place, name in enumerate(columns)] if side else []
-            top = top or (["Total", *[None] * (len(columns) - 1)] if columns else [])
-            cells = ([((None, None), count, "comma12.")] if count else []) + [
-                ((name, one), *_look(name, one, formats, labels)) for name, one in wanted
-            ]
-            for which, heading, kind in cells:
-                below = heading if isinstance(heading, list) else [heading, *([None] if wanted else [])]
-                results = [found[len(key), len(side)].get(which, {}).get((*key, *side)) for key, _ in lines]
-                made.append(Column([*top, *below], [None if value != value else value for value in results], kind))
-        table = Table(made, [kind for _, kind in lines], title, max(0, len(rows) - 1))
-        for line in reversed(range(1, table.depth)):
-            if all(column.headings[line] is None for column in made):
-                for column in made:
-                    del column.headings[line]
         self.parts.append((sheet or title or self._sheet, table))
         return self
 
@@ -416,6 +385,86 @@ def _to_html(report, file):
 
 
 # --- Working out a summary -----------------------------------------------------------
+
+
+def summarize(data, rows, values, *, columns, count, title, formats, labels, subtotals, total, missing) -> Table:
+    """The table for ``Report.summary``."""
+    rows = find_columns(data, rows) if len(rows) else []
+    columns = find_columns(data, columns) if len(columns) else []
+    if set(rows) & set(columns):
+        raise ValueError("A column can be in rows or in columns, not both.")
+    wanted = [
+        (find_columns(data, name)[0], one)
+        for name, found in (values or {}).items()
+        for one in ([found] if isinstance(found, str) else found)
+    ]
+    if not wanted and not count:
+        raise ValueError("Say what to work out with values, or give a heading for the number of rows with count.")
+    for name, one in wanted:
+        if one not in STATISTICS:
+            raise ValueError(f"{one!r} isn't one of {', '.join(STATISTICS)}.")
+        if one != "n":
+            _numbers(data, name)
+    formats, labels = _lower(formats), _lower(labels)
+    keys = {name: _Group(data[name], formats.get(str(name).lower()), missing) for name in [*rows, *columns]}
+    work = pd.DataFrame({f"key{place}": keys[name].codes for place, name in enumerate(keys)}, index=range(len(data)))
+    for place, name in enumerate(dict.fromkeys(name for name, _ in wanted)):
+        work[f"value{place}"] = data[name].to_numpy()
+    kept = (work[[f"key{place}" for place in range(len(keys))]] >= 0).all(axis=1)
+    work = work[kept]
+
+    down = [f"key{place}" for place in range(len(rows))]
+    across = [f"key{place + len(rows)}" for place in range(len(columns))]
+    source = {name: f"value{place}" for place, name in enumerate(dict.fromkeys(name for name, _ in wanted))}
+    whole = {column: work[column].sum(min_count=1) for name, column in source.items() if (name, "percent") in wanted}
+
+    # Lines: the first ``size`` keys of the group, and what kind of line it is.
+    lines = [(tuple(key), "data") for key in _distinct(work, down)] if rows else [((), "total")] if len(work) else []
+    if subtotals and len(rows) > 1:
+        lines = _with_subtotals(lines, len(rows))
+    if total and rows and lines:
+        lines.append(((), "total"))
+    sides = [tuple(key) for key in _distinct(work, across)] if columns else [()]
+    if columns and total:
+        sides.append(())
+
+    found: dict[tuple, pd.DataFrame] = {}
+    for size in {len(key) for key, _ in lines}:
+        for side in {len(key) for key in sides}:
+            by = [*down[:size], *across[:side]]
+            found[size, side] = _statistics(work, by, source, wanted, whole, bool(count))
+
+    depth = len(columns) + (2 if wanted else 1)  # a statistic has its column's name above it
+    made = [
+        Column(
+            [
+                labels.get(str(name).lower()) or str(name),
+                *[None] * (depth - 1),
+            ],
+            [
+                keys[name].names[key[place]] if len(key) > place else _line_name(place, key, kind, keys, rows)
+                for key, kind in lines
+            ],
+            names_row=True,
+        )
+        for place, name in enumerate(rows)
+    ]
+    for side in sides:
+        top = [keys[name].names[side[place]] for place, name in enumerate(columns)] if side else []
+        top = top or (["Total", *[None] * (len(columns) - 1)] if columns else [])
+        cells = ([((None, None), count, "comma12.")] if count else []) + [
+            ((name, one), *_look(name, one, formats, labels)) for name, one in wanted
+        ]
+        for which, heading, kind in cells:
+            below = heading if isinstance(heading, list) else [heading, *([None] if wanted else [])]
+            results = [found[len(key), len(side)].get(which, {}).get((*key, *side)) for key, _ in lines]
+            made.append(Column([*top, *below], [None if value != value else value for value in results], kind))
+    table = Table(made, [kind for _, kind in lines], title, max(0, len(rows) - 1))
+    for line in reversed(range(1, table.depth)):
+        if all(column.headings[line] is None for column in made):
+            for column in made:
+                del column.headings[line]
+    return table
 
 
 class _Group:

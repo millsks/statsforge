@@ -9,6 +9,7 @@ import xlsxwriter
 from .database import DataError
 from .formats import ValueFormat, _parse
 from .report import Column, Table, _text
+from .report_chart import INK, Chart
 
 MOST_ROWS, MOST_COLUMNS, LONGEST = 1_048_576, 16_384, 32_767
 EXACT = 10**15  # Excel keeps 15 digits, so longer whole numbers such as account numbers go in as text
@@ -80,6 +81,7 @@ class _Book:
         self.book = xlsxwriter.Workbook(file, options)
         self.book.set_properties({"title": report.title, "subject": report.subtitle})
         self._looks, self._names = {}, set()
+        self.charts: list[tuple[Chart, int]] = []  # with the row on the last sheet where its numbers start
 
     def look(self, **options):
         key = tuple(sorted(options.items()))
@@ -106,13 +108,17 @@ def write(report, file):
     for name, part in report.parts:
         sheets.setdefault(name, []).append(part)
     try:
+        charts = any(isinstance(part, Chart) for _, part in report.parts)
+        numbers = book.name("Chart data") if charts else ""
         for name, parts in sheets.items():
-            _sheet(book, book.name(name or report.title), parts)
+            _sheet(book, book.name(name or report.title), parts, numbers)
+        if charts:
+            _numbers_sheet(book, numbers)
     finally:
         book.book.close()
 
 
-def _sheet(book: _Book, name: str, parts: list):
+def _sheet(book: _Book, name: str, parts: list, numbers: str):
     report, style = book.report, book.style
     sheet = book.book.add_worksheet(name)
     sheet.hide_gridlines(2)
@@ -125,6 +131,7 @@ def _sheet(book: _Book, name: str, parts: list):
             options |= dict.fromkeys(("x_scale", "y_scale"), min(1, 56 / size[1], 240 / size[0]))
         sheet.insert_image(0, 0, style.logo, options)
         row = 1
+    sheet.set_row(row, 24)  # said outright, so that charts below are placed right
     _text_cell(sheet, row, 0, report.title, book.look(bold=True, font_size=16))
     row += 1
     if report.subtitle:
@@ -133,7 +140,11 @@ def _sheet(book: _Book, name: str, parts: list):
     row += 1
     tables = [part for part in parts if isinstance(part, Table)]
     wide = max((len(table.columns) for table in tables), default=1)
+    drawn = any(isinstance(part, Chart) for part in parts)
     for part in parts:
+        if isinstance(part, Chart):
+            row = _place_chart(book, sheet, part, row, numbers)
+            continue
         if not isinstance(part, Table):
             _text_cell(sheet, row, 0, part.text, book.look())
             row += 2
@@ -143,7 +154,7 @@ def _sheet(book: _Book, name: str, parts: list):
             row += 1
         first = row
         row = _table(book, sheet, part, row, widths)
-        if len(tables) == 1:
+        if len(tables) == 1 and not drawn:
             sheet.freeze_panes(first + part.depth, sum(column.names_row for column in part.columns))
             sheet.repeat_rows(first, first + part.depth - 1)
             if part.depth == 1 and "total" not in part.kinds and part.kinds:  # sorting would move a total
@@ -158,6 +169,112 @@ def _sheet(book: _Book, name: str, parts: list):
         sheet.set_landscape()
     sheet.fit_to_pages(1, 0)
     sheet.set_footer("&L&F&RPage &P of &N")
+
+
+def _place_chart(book, sheet, chart: Chart, row: int, numbers: str) -> int:
+    if chart.title:
+        sheet.set_row(row, 18)
+        _text_cell(sheet, row, 0, chart.title, book.look(bold=True, font_size=12))
+        row += 1
+    start = book.charts[-1][1] + _size(book.charts[-1][0]) if book.charts else 2
+    book.charts.append((chart, start))
+    high = min(900, 26 * len(chart.groups) * (1 if chart.stacked else len(chart.series)) + 110)
+    size = {"width": 720, "height": max(360, high) if chart.kind == "bar" else 360}
+    drawn = _draw(book, chart, start + 2, numbers)
+    drawn.set_size(size)
+    sheet.insert_chart(row, 0, drawn, {"description": chart.description, "object_position": 2})
+    row += size["height"] // 20 + 1
+    if chart.note:
+        _text_cell(sheet, row, 0, chart.note, book.look(font_size=9, font_color="#48545b"))
+        row += 1
+    return row + 1
+
+
+def _size(chart: Chart) -> int:
+    """How many rows the chart's numbers take on their sheet: a title, a heading, the rows and a gap."""
+    return len(chart.table().kinds) + 3
+
+
+def _numbers_sheet(book, name: str):
+    sheet, widths = book.book.add_worksheet(name), {}
+    sheet.hide_gridlines(2)
+    _text_cell(sheet, 0, 0, "The charts are drawn from these numbers. Change one, and its chart changes.", book.look())
+    for number, (chart, start) in enumerate(book.charts, start=1):
+        _text_cell(sheet, start, 0, chart.title or f"Chart {number}", book.look(bold=True, font_size=12))
+        _table(book, sheet, chart.table(), start + 1, widths)
+    for place, width in widths.items():
+        sheet.set_column(place, place, min(60, width + 2))
+
+
+def _draw(book, chart: Chart, first: int, numbers: str):
+    """One of Excel's own charts. ``first`` is the row where its numbers start."""
+    options = {"type": chart.kind} | ({"subtype": "stacked"} if chart.stacked else {})
+    made, colors = book.book.add_chart(options), chart.colors(book.style)
+    font, last = {"name": book.style.font, "size": 9, "color": INK}, first + len(chart.groups) - 1
+    code = number_format(chart.y_format) or "General"
+    offset = 1 if chart.kind == "scatter" and len(chart.series) > 1 else 0
+    for place, (one, color) in enumerate(zip(chart.series, colors, strict=False)):
+        about: dict = {"name": one.name}
+        if chart.kind == "scatter":
+            last = first + len(one.values) - 1
+            if not one.values:
+                continue
+            about["categories"] = [numbers, first, offset, last, offset]
+            about["values"] = [numbers, first, offset + 1, last, offset + 1]
+            about["marker"] = {"type": "circle", "size": 6, "fill": {"color": color}, "border": {"color": "white"}}
+            first = last + 1
+        else:
+            about["categories"] = [numbers, first, 0, last, 0]
+            about["values"] = [numbers, first, place + 1, last, place + 1]
+            if chart.kind == "line":
+                about["line"] = {"color": color, "width": 2}
+                if len(chart.groups) <= 40:
+                    fill = {"color": color}
+                    about["marker"] = {"type": "circle", "size": 5, "fill": fill, "border": fill}
+            elif chart.kind == "pie":
+                about["points"] = [{"fill": {"color": each}, "border": {"color": "white"}} for each in colors]
+                about["data_labels"] = {"percentage": True, "num_format": "0%", "font": font, "position": "outside_end"}
+            else:
+                about["fill"], about["border"] = {"color": color}, {"color": "white"}
+                about["gap"], about["overlap"] = 40, 100 if chart.stacked else 0
+                if len(chart.series) == 1 and len(chart.groups) <= 12:
+                    about["data_labels"] = {"value": True, "num_format": code, "font": font}
+        made.add_series(about)
+    made.set_title({"none": True})
+    made.set_chartarea({"border": {"none": True}})
+    made.show_blanks_as("gap")
+    several = len(chart.series) > 1 or chart.kind == "pie"
+    made.set_legend(
+        {"position": "right" if chart.kind == "pie" else "top", "font": font} if several else {"none": True}
+    )
+    if chart.kind != "pie":
+        name_font = font | {"bold": False}
+        along = {"name": chart.x_name, "name_font": name_font, "num_font": font, "label_position": "low"}
+        up = {"name": chart.y_name, "name_font": name_font, "num_font": font, "num_format": code}
+        up |= {
+            "major_gridlines": {"visible": True, "line": {"color": "#d5d8d6", "width": 0.75}},
+            "line": {"none": True},
+        }
+        if chart.kind in ("column", "bar"):  # a bar that doesn't start at zero misleads
+            present = [value for one in chart.series for value in one.values if value is not None]
+            up |= ({"min": 0} if min(present) >= 0 else {}) | (
+                {"max": 0} if max(present) <= 0 and min(present) < 0 else {}
+            )
+        if chart.over_time:
+            along |= {"date_axis": True, "num_format": "mmm yyyy" if _long(chart) else "d mmm yyyy"}
+        if chart.kind == "scatter":
+            along |= {"num_format": number_format(chart.x_format) or "General"}
+        if chart.kind == "bar":  # the first group goes at the top, and the numbers stay at the bottom
+            made.set_x_axis(up | {"label_position": "high"})
+            made.set_y_axis(along | {"reverse": True})
+        else:
+            made.set_x_axis(along)
+            made.set_y_axis(up)
+    return made
+
+
+def _long(chart: Chart) -> bool:
+    return (chart.groups[-1] - chart.groups[0]).days > 120
 
 
 def _table(book, sheet, table: Table, row: int, widths: dict) -> int:
