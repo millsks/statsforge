@@ -35,6 +35,8 @@ The hardest thing a program uses sets its effort. The report lists every reason.
 
 A PROC that the scanner doesn't know counts as moderate. The effort helps you plan and choose a first program. It isn't a time estimate: a long program made of easy steps can still take a while.
 
+To start on one, see [Convert SAS programs](convert-sas-programs.md).
+
 ## Before you share a report
 
 A report contains the names of program files and their folders, PROCs, macros and formats. It doesn't contain data values, comments, titles, passwords, server names or file locations from inside the programs. File and macro names can still say something about your business, so read the report first.

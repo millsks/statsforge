@@ -351,3 +351,30 @@ def test_intervals_with_missing_dates_and_columns():
             assert (ds.intck(interval, start, ds.intnx(interval, start, steps, alignment)) == steps).all()
     with pytest.raises(ValueError, match="supported"):
         ds.intck("weekday", days, days)
+
+
+def test_round_to_sends_halves_away_from_zero():
+    def rounded(values, *unit):
+        return ds.round_to(pd.Series(values), *unit).tolist()
+
+    assert rounded([0.5, 1.5, 2.5, -2.5, 2.4999, 0]) == [1, 2, 3, -3, 2, 0]
+    assert rounded([1.005, 2.675, 1234.565, 0.285, 1.0049], 0.01) == [1.01, 2.68, 1234.57, 0.29, 1]
+    assert rounded([14, 15, -15], 10) == [10, 20, -20]
+    assert rounded([1.02, 1.03, 1.075], 0.05) == [1, 1.05, 1.1]
+    assert rounded([4, 5], 3) == [3, 6]
+    assert rounded([7.5, None])[0] == 8
+    assert np.isnan(rounded([7.5, None])[1])
+    whole = ds.round_to(pd.Series([3, 4], index=[7, 8], name="n"))
+    assert (whole.name, whole.index.tolist()) == ("n", [7, 8])
+    with pytest.raises(TypeError, match="numbers"):
+        rounded(["a"])
+    with pytest.raises(ValueError, match="above zero"):
+        rounded([1], 0)
+
+
+def test_round_to_agrees_with_exact_decimals():
+    from decimal import ROUND_HALF_UP, Decimal
+
+    numbers = [f"{whole}.{part:03}" for whole in (0, 7, 1234, 999999, 48271934) for part in range(0, 1000, 5)]
+    expected = [float(Decimal(number).quantize(Decimal("0.01"), ROUND_HALF_UP)) for number in numbers]
+    assert ds.round_to(pd.Series(map(float, numbers)), 0.01).tolist() == expected

@@ -1,6 +1,6 @@
 # Convert DATA steps
 
-Some DATA step habits have no direct match in pandas, and the obvious replacement gives wrong numbers without an error. These helpers keep SAS's rules. They work on whole tables, so they're fast.
+Some DATA step habits have no direct match in pandas, and the obvious replacement gives wrong numbers without an error. These helpers keep SAS's rules. They work on whole tables, so they're fast. For everyday steps, PROC SQL and other PROCs, start with [Convert SAS programs](convert-sas-programs.md).
 
 ```python
 from statsforge_sas import datastep as ds
@@ -22,6 +22,7 @@ from statsforge_sas import datastep as ds
 | `if type = 'D' then x = lag(amount);` | `ds.lag(t["amount"], when=t["type"] == "D")` | `shift` gives the row before, not the last row where LAG ran |
 | `array q{4} q1-q4;` | `ds.columns(t, "q1-q4")` | |
 | `sum(of q1-q4)`, and `mean`, `min`, `max`, `n`, `nmiss` | `ds.row_sum(t[ds.columns(t, "q1-q4")])`, and so on | `sum` gives 0 when everything is missing |
+| `round(amount, 0.01)` | `ds.round_to(t["amount"], 0.01)` | `round` sends halves to the even number, so 2.5 becomes 2 |
 | `if score < 600` | `ds.holds(t["score"], "<", 600)` | A missing score is less than 600 in SAS, but not in pandas |
 | `intnx('month', d, 1, 'same')` | `ds.intnx("month", t["d"], 1, "same")` | |
 | `intck('month', a, b)` | `ds.intck("month", t["a"], t["b"])` | Dividing days by 30 counts something else |

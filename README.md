@@ -86,6 +86,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Package sources](docs/guides/package-sources.md): private channels, passwords and who can use them
 - [Packs](docs/guides/packs.md): make your own
 - [Scan SAS programs](docs/guides/scan-sas-programs.md): find out what your programs use and how hard they are to move
+- [Convert SAS programs](docs/guides/convert-sas-programs.md): common SAS code beside Python that does the same, and the differences that change results
 - [Convert DATA steps](docs/guides/data-step.md): merges, retained values, lags and dates that follow SAS's rules
 - [Use SAS formats](docs/guides/formats.md): how numbers and dates look, words in place of codes, and formats from PROC FORMAT
 - [Make reports](docs/guides/reports.md): grouped tables with totals, saved as Excel, HTML, PDF, PowerPoint or Word
