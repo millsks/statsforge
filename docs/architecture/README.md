@@ -54,7 +54,7 @@ flowchart TB
 
 | Part | Code | Job |
 | --- | --- | --- |
-| Hub | [`packages/hub`](../../packages/hub) | Sign-in, team membership, launch rules |
+| Hub | [`packages/hub`](../../packages/hub) | Sign-in, team membership, launch rules, scheduled jobs |
 | Spawners | [`packages/spawners`](../../packages/spawners) | Start sessions locally or on Kubernetes |
 | Data gateway | [`packages/gateway`](../../packages/gateway) | The only part that can sign in to the database for team data |
 | Package gateway | [`packages/gateway`](../../packages/gateway) | Fetches packages for people's projects. The only part that can sign in to private sources with the shared account. |
@@ -71,10 +71,7 @@ flowchart TB
 - A PostgreSQL connector and S3-compatible object storage
 - Packs for data science, data engineering and visualization
 - [SAS-style procedures](../guides/procedures.md), reports and a data viewer
-
-**Later**
-
-- Scheduled jobs
+- [Scheduled jobs](../guides/jobs.md)
 
 **Not planned**
 
@@ -121,6 +118,14 @@ Lines of business separated by a regulatory information barrier should each get 
 ### Removing access
 
 The hub rechecks claims before every launch, and every five minutes by default for everyone with a running session, even an idle one. When a team is gone from the claims, its running sessions stop. So do sessions that can write when their user becomes a reader. If the IdP can't be reached, they keep running and the hub keeps trying, but nothing new starts. This depends on the IdP returning current groups from its userinfo endpoint, not a copy saved at sign-in.
+
+### Scheduled jobs
+
+Nobody is signed in when a [job](../guides/jobs.md) runs, so each team has an account of its own at the IdP. The hub signs in as that account, keeps only the entitlements for that team, and starts the run as one of the account's sessions. From there everything is as for a person: the same launch rules, the same checks in the data gateway, and the same recheck that stops it when access is gone.
+
+- The account's client secret stays with the hub.
+- Nobody can sign in with an account's name, and only the scheduler can start its sessions.
+- A job can't create or change jobs.
 
 ## Data
 
@@ -219,7 +224,7 @@ The application is one image and one Kubernetes Deployment. Its pod runs four co
 | Container | Holds |
 | --- | --- |
 | Proxy | The route token |
-| Hub | IdP and app schema credentials, and the Kubernetes token |
+| Hub | IdP and app schema credentials, the secrets of teams' job accounts, and the Kubernetes token |
 | Data gateway | The two database roles for team data |
 | Package gateway | The passwords for shared package sources |
 

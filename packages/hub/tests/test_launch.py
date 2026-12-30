@@ -267,3 +267,27 @@ def test_object_storage_libraries(tmp_path):
 def test_wrong_object_storage_settings_stop_the_hub(tmp_path, change):
     with pytest.raises(SettingsError, match="object.storage|like a folder"):
         with_storage(tmp_path, **change)
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ("jobs = {}", "client_id"),
+        ('jobs.client_id = ""', "client_id"),
+        ('jobs = { client_id = "a", secret = "b" }', "use only"),
+        ('jobs = { client_id = "a", max_running = 0 }', "positive"),
+        ('jobs = { client_id = "a", max_running = 1.5 }', "whole"),
+        ('jobs = { client_id = "a", max_hours = -1 }', "positive"),
+        ("jobs = true", "use only"),
+        ('jobs.client_id = "statsforge-dev-credit-jobs"', "client_id of its own"),
+        ('jobs.client_id = "statsforge-dev"', "people sign in with"),
+    ],
+)
+def test_a_teams_job_account_has_to_make_sense(tmp_path, line, message):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    before = 'jobs.client_id = "statsforge-dev-fraud-jobs"'
+    assert before in text
+    (tmp_path / "statsforge.toml").write_text(text.replace(before, line), encoding="utf-8")
+    (tmp_path / "packs").symlink_to(ROOT / "packs")
+    with pytest.raises(SettingsError, match=message):
+        load_settings(tmp_path / "statsforge.toml")

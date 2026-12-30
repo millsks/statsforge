@@ -19,8 +19,11 @@ def session_arguments(projects: dict | None) -> list[str]:
     return [*_ARGUMENTS, *(() if projects else ("--KernelSpecManager.allowed_kernelspecs=python3",))]
 
 
-def time_limits(team) -> dict[str, str]:
-    """Tells the session when to stop, so that it can warn people first."""
+def time_limits(launch) -> dict[str, str]:
+    """Tells the session when to stop, so that it can warn people first. A job stops itself when it has ended."""
+    if launch.job:
+        return {"STATSFORGE_JOB": launch.job}
+    team = launch.team
     limits = {"STATSFORGE_IDLE_HOURS": str(team.idle_hours)}
     if team.max_hours:
         limits["STATSFORGE_STOP_AT"] = str(int(time.time() + team.max_hours * 3600))

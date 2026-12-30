@@ -43,6 +43,8 @@ packs = ["data-science"]
 title = "Fraud Analytics"
 libraries.fraud = { kind = "sas", claim = "sas-fraud" }
 libraries.warehouse = { kind = "postgres", schema = "fraud" }
+# To let the team schedule jobs, give it a client of its own at your identity provider. See docs/guides/jobs.md.
+# jobs.client_id = "statsforge-fraud-jobs"
 
 # New projects start with these sources, by the names below.
 [projects]

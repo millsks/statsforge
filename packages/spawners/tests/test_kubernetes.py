@@ -299,3 +299,14 @@ def test_a_folder_that_cannot_be_made_is_explained(monkeypatch):
 
 def test_the_hub_never_deletes_a_folder():
     assert TeamKubeSpawner.delete_pvc is False
+
+
+def test_a_job_starts_with_an_empty_home_and_no_idle_limit():
+    settings = pod_settings(dataclasses.replace(make(user="job:retail-banking:fraud-analytics"), job="ab12"), {})
+    home = next(volume for volume in settings["volumes"] if volume["name"] == "home")
+    assert home == {"name": "home", "emptyDir": {"sizeLimit": "10Gi"}} and settings["storage_pvc_ensure"] is False
+    assert settings["environment"]["STATSFORGE_JOB"] == "ab12"
+    assert "STATSFORGE_IDLE_HOURS" not in settings["environment"]
+    # The network rules find it by this, as they do any other session.
+    assert settings["extra_labels"]["statsforge.dev/component"] == "session"
+    assert settings["extra_labels"]["statsforge.dev/job-run"] == "ab12"

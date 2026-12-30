@@ -200,6 +200,60 @@ print(team_packages()[["package", "published_by"]].values.tolist())
 """
 
 
+JOBS = "from statsforge_sas import jobs\n"
+A_JOB = """
+import os, socket, time
+from pathlib import Path
+from statsforge_sas import jobs, lib
+print("home", sorted(os.listdir("/work/home")))
+print("tables", "Alerts" in list(lib("warehouse")), Path("/var/run/secrets/kubernetes.io").exists())
+Path("/work/team/from-a-job.txt").write_text("written")
+socket.setdefaulttimeout(4)
+print("reaches", socket.socket().connect_ex((os.environ["TARGET"], 8888)) == 0)
+time.sleep(jobs.parameters()["wait"])
+"""
+
+
+def make_job(session, name, wait, target):
+    code = A_JOB.replace('os.environ["TARGET"]', repr(target))
+    made = JOBS + f"open('/tmp/{name}.py', 'w').write({code!r})\n"
+    made += f"jobs.create({name!r}, '/tmp/{name}.py', parameters={{'wait': {wait}}})\nprint(jobs.run({name!r}))"
+    worked, printed = python(session.name, made)
+    assert worked, printed
+    return printed.split()[-1]
+
+
+def ended(session, run, seconds=180):
+    for _ in range(seconds // 3):
+        worked, printed = python(session.name, JOBS + f"jobs.log({run!r})")
+        if worked and printed.strip().splitlines()[-1].startswith(("[succeeded]", "[failed]", "[stopped]")):
+            return printed
+        time.sleep(3)
+    pytest.fail(printed)
+
+
+def test_a_job_runs_as_its_team_in_a_pod_of_its_own(sessions):
+    ana, ben = sessions["ana"], sessions["ben"]
+    assert execute(ana.name, "sh", "-c", "echo mine > /work/home/private.txt")[0]
+    run = make_job(ana, "nightly", 20, ben.address)
+
+    def pods():
+        return get("pods", "-l", f"statsforge.dev/job-run={run}")["items"]
+
+    assert soon(pods, 90)
+    (pod,) = pods()
+    volumes = {volume["name"]: volume for volume in pod["spec"]["volumes"]}
+    assert "emptyDir" in volumes["home"]
+    assert volumes["team"]["persistentVolumeClaim"]["claimName"] == "team-retail-banking--fraud-analytics"
+    said = ended(ana, run)
+    assert "[succeeded]" in said and "tables True False" in said and "reaches False" in said
+    assert "private.txt" not in said
+    assert execute(ana.name, "cat", "/work/team/from-a-job.txt")[1] == "written"
+    # Another team can't see it, and its pod goes.
+    assert "No such run" in python(ben.name, JOBS + f"jobs.log({run!r})")[1]
+    assert soon(lambda: not pods(), 90)
+
+
 def test_teams_publish_packages(sessions):
     worked, printed = python(sessions["ana"].name, PUBLISH)  # an earlier check may have published it already
     assert worked and "readers can't" not in printed and printed.endswith("[['tiny', 'ana']]\n")
@@ -494,6 +548,9 @@ def test_sessions_outlive_the_hub(sessions, tunnel, url):
     worked, printed = python(pod["metadata"]["name"], AN_EARLIER_DATABASE, container="hub")
     assert worked, printed
     assert "from an earlier version" in job("statsforge-check")
+    run = make_job(sessions["ana"], "long", 90, sessions["fay"].address)
+    state = JOBS + "print(jobs.runs('long')['state'][0])"
+    assert soon(lambda: "running" in python(sessions["ana"].name, state)[1], 90)
     tunnel[0].close()
     cluster.kubectl("rollout", "restart", "deployment/statsforge")
     cluster.kubectl("rollout", "status", "deployment/statsforge", "--timeout=300s")
@@ -508,6 +565,9 @@ def test_sessions_outlive_the_hub(sessions, tunnel, url):
     assert {sessions["ana"].name, sessions["fay"].name} <= names
     tunnel[0] = contextlib.ExitStack()
     tunnel[0].enter_context(cluster.forwarded())
+
+    # The job didn't notice, or waited to tell the new hub.
+    assert "[succeeded]" in ended(sessions["ana"], run)
 
     browser, _ = steps.sign_in(url, "ana")
     base = f"{url}/user/ana/"

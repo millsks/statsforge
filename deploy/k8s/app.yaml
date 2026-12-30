@@ -87,6 +87,7 @@ spec:
           env:
             - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
             - { name: STATSFORGE_RUN_DIR, value: /run/statsforge }
+            - { name: STATSFORGE_JOB_SECRETS, value: /etc/statsforge-jobs }
             - { name: STATSFORGE_CERTIFICATES, value: /etc/statsforge-certificates }
           ports:
             - { name: hub, containerPort: 8081 }
@@ -99,6 +100,7 @@ spec:
           volumeMounts:
             - { name: settings, mountPath: /etc/statsforge }
             - { name: hub-secrets, mountPath: /etc/statsforge-secrets, readOnly: true }
+            - { name: job-secrets, mountPath: /etc/statsforge-jobs, readOnly: true }
             - { name: certificates, mountPath: /etc/statsforge-certificates, subPath: hub, readOnly: true }
             - { name: run, mountPath: /run/statsforge }
             - { name: hub-tmp, mountPath: /tmp }
@@ -167,6 +169,9 @@ spec:
               - secret:
                   name: statsforge-internal
                   items: [{ key: proxy-token, path: proxy-token }, { key: gateway-token, path: gateway-token }]
+        # One key per team that schedules jobs, named <organization>--<team>. Changes apply without a restart.
+        - name: job-secrets
+          secret: { secretName: statsforge-jobs, optional: true }
         - name: gateway-secrets
           projected:
             sources:

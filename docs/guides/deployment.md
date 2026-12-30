@@ -12,7 +12,7 @@ CI installs that example into a small Kubernetes and checks it. It hasn't run on
 | Service | 2. One gives sessions their names. | You |
 | Route or Ingress, with TLS | 1 | You |
 | ConfigMap with `statsforge.toml` | 1 | You |
-| Secrets | 4, plus 1 for shared package sources and 1 for your own web certificate, if you use them | You, or your vault |
+| Secrets | 4, plus 1 each for shared package sources, teams' job accounts and your own web certificate, if you use them | You, or your vault |
 | ServiceAccount, Role and RoleBinding | 1 of each | You |
 | NetworkPolicy | 2 | You |
 | Claim for each SAS drive | 1 each | You |
@@ -61,6 +61,7 @@ Keep the name of the `hub` container. The hub uses it to find the image that ses
 | `STATSFORGE_RUN_DIR` | hub | A folder it can write to, `/run/statsforge` |
 | `STATSFORGE_CERTIFICATES` | hub, gateway, packages | `/etc/statsforge-certificates` |
 | `STATSFORGE_HUB_API_URL` | gateway, packages | `https://127.0.0.1:8081/hub/api` |
+| `STATSFORGE_JOB_SECRETS` | hub | `/etc/statsforge-jobs` |
 | `STATSFORGE_SOURCE_SECRETS` | packages | `/etc/statsforge-sources` |
 | `CONFIGPROXY_AUTH_TOKEN` | proxy | From the Secret `statsforge-internal`, key `proxy-token` |
 
@@ -71,6 +72,7 @@ Keep the name of the `hub` container. The hub uses it to find the image that ses
 | `/etc/statsforge` | hub, gateway, packages | The ConfigMap with `statsforge.toml` |
 | `/etc/statsforge-secrets` | hub, gateway, packages | Only that container's [secret files](secrets.md) |
 | `/etc/statsforge-certificates` | proxy, hub, gateway, packages | Only that container's [certificate and key](encryption.md) |
+| `/etc/statsforge-jobs` | hub | The client secrets of teams' [job accounts](jobs.md#set-up-a-teams-job-account), if you have any |
 | `/etc/statsforge-sources` | packages | Passwords for [shared package sources](package-sources.md), if you have any |
 | `/run/statsforge` | hub | An empty folder |
 | `/tmp` | proxy, hub, gateway, packages | An empty folder. The gateway needs the most room, for large tables. |
@@ -201,10 +203,11 @@ With the defaults, 20 sessions reserve 5 CPUs and 20 GB, and may together use up
 
 Sessions that nobody uses stop by themselves after 4 hours. [When sessions stop](sessions.md) explains how to change that.
 
-The quota also has to allow one pod for each session, one claim for each person and team, and one more pod for the application. These settings cap the number of sessions:
+The quota also has to allow one pod for each session and each running [job](jobs.md), one claim for each person and team, and one more pod for the application. These settings cap the number of sessions:
 
 | Setting | Default |
 | --- | --- |
 | `hub.sessions_per_user` | 4 named sessions for each person, plus the main one |
 | `max_sessions` for a team | 5 |
 | `max_sessions` for an organization | 20 |
+| `jobs.max_running` for a team | 2 jobs at the same time, on top of its sessions |

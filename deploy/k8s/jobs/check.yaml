@@ -22,6 +22,7 @@ spec:
           command: [python, -m, statsforge_hub.check, hub, --connect]
           env:
             - { name: STATSFORGE_AUTHORITIES, value: /etc/statsforge-certificates }
+            - { name: STATSFORGE_JOB_SECRETS, value: /etc/statsforge-jobs }
             - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
           resources: &small
             requests: { cpu: 100m, memory: 256Mi }
@@ -33,6 +34,7 @@ spec:
           volumeMounts:
             - { name: settings, mountPath: /etc/statsforge }
             - { name: hub-secrets, mountPath: /etc/statsforge-secrets, readOnly: true }
+            - { name: job-secrets, mountPath: /etc/statsforge-jobs, readOnly: true }
             - { name: authorities, mountPath: /etc/statsforge-certificates, readOnly: true }
             - { name: hub-tmp, mountPath: /tmp }
         - name: gateway
@@ -69,6 +71,8 @@ spec:
               - secret:
                   name: statsforge-internal
                   items: [{ key: proxy-token, path: proxy-token }, { key: gateway-token, path: gateway-token }]
+        - name: job-secrets
+          secret: { secretName: statsforge-jobs, optional: true }
         - name: gateway-secrets
           projected:
             sources:

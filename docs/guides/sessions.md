@@ -9,7 +9,7 @@ A session holds memory from start to stop, so Statsforge stops the ones that nob
 | Its owner leaves the team, or may no longer write | `hub.recheck_access_seconds` | Checked every 5 minutes |
 | Its owner stops it, under **File > Hub Control Panel** | | |
 
-Signing out doesn't stop a session. A long calculation can carry on without a browser.
+Signing out doesn't stop a session. A long calculation can carry on without a browser. For work that should run without you, or again and again, [make a job](jobs.md).
 
 ## Set the times
 

@@ -1,5 +1,7 @@
-"""Runs when JupyterLab starts: signs Pixi in to the package gateway, stops the session when it goes
-unused, and answers the data viewer."""
+"""Runs when JupyterLab starts: signs Pixi in to the package gateway, stops the session when it goes unused, and
+answers the data viewer. In a session for a scheduled job, it runs the job instead."""
+
+import os
 
 from . import logo
 from .sources import write_credentials
@@ -15,6 +17,14 @@ def _link_jupyter_server_extension(server):
 
 
 def _load_jupyter_server_extension(server):
+    if os.environ.get("STATSFORGE_JOB"):
+        try:
+            write_credentials()
+        finally:
+            from .job_runner import start
+
+            start(server)
+        return
     from .idle import watch  # it needs Jupyter Server, which people's own projects may not have
 
     watch(server)

@@ -1,5 +1,7 @@
 """Mistakes that `python -m statsforge_hub.check` finds before a deployment."""
 
+import asyncio
+import json
 import re
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -9,7 +11,10 @@ import pytest
 
 pytest.importorskip("jupyterhub", reason="JupyterHub doesn't run here")
 
+from statsforge import devidp
 from statsforge_hub import check
+from tornado import httpserver
+from tornado.testing import bind_unused_port
 
 ROOT = Path(__file__).parents[3]
 KEY = "ab" * 32
@@ -125,3 +130,47 @@ def test_connections(place, hub_database_url, sign_in_service, capsys):
     assert "the sign-in service" in said and "nobody" in said and "2 to fix" not in said
     assert check.main(["gateway", "--connect"]) == 1
     assert "the read role" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("grants", "secret", "message"),
+    [
+        (["statsforge:retail-banking:fraud-analytics:member"], devidp.JOBS_SECRET, ""),
+        (["statsforge:retail-banking:other:member"], devidp.JOBS_SECRET, "no entitlement for the team"),
+        ([], "wrong", "refused the team's job account"),
+    ],
+)
+def test_the_account_that_a_teams_jobs_use(place, monkeypatch, capsys, grants, secret, message):
+    """The check signs in as the scheduler would."""
+    port, loop, ready = [], asyncio.new_event_loop(), threading.Event()
+    (place / "users.json").write_text(json.dumps({"client:fraud-jobs": grants}))
+
+    def serve():
+        asyncio.set_event_loop(loop)
+
+        async def begin():
+            socket, number = bind_unused_port()
+            httpserver.HTTPServer(devidp.make_app("http://x", place / "users.json")).add_socket(socket)
+            port.append(number)
+            ready.set()
+
+        loop.run_until_complete(begin())
+        loop.run_forever()
+
+    threading.Thread(target=serve, daemon=True).start()
+    assert ready.wait(10)
+    change(place, r"^server_url = .*", f'server_url = "http://127.0.0.1:{port[0]}"')
+    change(place, r"^# jobs.client_id = .*", 'jobs.client_id = "fraud-jobs"')
+    monkeypatch.setenv("STATSFORGE_JOB_SECRETS", str(place / "jobs"))
+    assert check.main(["hub"]) == 1
+    assert "retail-banking--fraud-analytics" in capsys.readouterr().err
+    (place / "jobs").mkdir()
+    (place / "jobs" / "retail-banking--fraud-analytics").write_text(secret)
+    assert check.main(["hub"]) == 0
+    check.main(["hub", "--connect"])  # there is no database here, which is another problem
+    loop.call_soon_threadsafe(loop.stop)
+    said = capsys.readouterr()
+    if message:
+        assert "the job account of retail-banking/fraud-analytics: " in said.err and message in said.err
+    else:
+        assert "Checked the job account of retail-banking/fraud-analytics" in said.out

@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import time
 from pathlib import Path
 
 from jupyterhub.spawner import SimpleLocalProcessSpawner
@@ -24,6 +25,14 @@ def _link(link: Path, target: Path):
         link.symlink_to(target)
 
 
+def _forget_old(*folders: Path):
+    """What jobs left behind. Kubernetes does this by itself, because the folder goes with the pod."""
+    for folder in folders:
+        for old in folder.glob("*"):
+            if time.time() - old.lstat().st_mtime > 7 * 24 * 3600:
+                shutil.rmtree(old, ignore_errors=True)
+
+
 class LocalTeamSpawner(HasCertificate, RemembersAccess, SimpleLocalProcessSpawner):
     data_dir = Unicode(config=True, help="Where development homes and team folders live.")
     environments_dir = Unicode(config=True, help="Folder that holds the Pixi environments.")
@@ -38,13 +47,17 @@ class LocalTeamSpawner(HasCertificate, RemembersAccess, SimpleLocalProcessSpawne
             error.jupyterhub_message = message
             raise error
 
-        root = data / "sessions" / launch.user_slug / launch.team_slug
+        root = data / "sessions" / launch.user_slug / (launch.job or launch.team_slug)
         root.mkdir(parents=True, exist_ok=True)
-        _link(root / "home", data / "homes" / launch.user_slug)
+        if launch.job:
+            _forget_old(data / "job-homes", root.parent)
+        # A job always starts with an empty home, so nothing is left over from another run.
+        homes = data / "job-homes" / launch.job if launch.job else data / "homes" / launch.user_slug
+        _link(root / "home", homes)
         _link(root / "team", data / "teams" / launch.team_slug)
 
         starters = settings.dev.get("starter_files")
-        for file in sorted((settings.path.parent / starters).glob("*")) if starters else ():
+        for file in sorted((settings.path.parent / starters).glob("*")) if starters and not launch.job else ():
             if not (root / "home" / file.name).exists():
                 shutil.copy(file, root / "home")
 
@@ -68,7 +81,7 @@ class LocalTeamSpawner(HasCertificate, RemembersAccess, SimpleLocalProcessSpawne
             "STATSFORGE_TEAM": launch.team.key,
             "STATSFORGE_TEAM_FOLDER": str(root / "team"),
             "STATSFORGE_PACK": launch.pack.name,
-            **time_limits(launch.team),
+            **time_limits(launch),
             "STATSFORGE_LIBRARIES": json.dumps(libraries),
             "STATSFORGE_DATA_URL": settings.data.get("url", ""),
             "STATSFORGE_PROJECTS": json.dumps(projects),
