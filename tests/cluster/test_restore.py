@@ -192,4 +192,4 @@ def test_the_database_goes_away_for_a_while():
         assert steps.sign_in(URL, "ben")[1].ok
         # So that all of this can run again.
         steps.stop_all(URL, "ana")
-        cluster.kubectl(*SQL, "psql", "-U", "postgres", "-d", "statsforge", "-c", "DROP TABLE fraud.kept")
+        cluster.kubectl(*SQL, "psql", "-U", "postgres", "-d", "statsforge", "-c", "DROP TABLE IF EXISTS fraud.kept")
