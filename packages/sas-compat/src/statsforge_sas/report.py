@@ -1,4 +1,4 @@
-"""Finished reports: describe one once, then save it as Excel or HTML.
+"""Finished reports: describe one once, then save it as Excel, HTML or PowerPoint.
 
 >>> from statsforge_sas.report import Report
 >>> report = Report("Customer activity, 2026", footnotes=["Made-up data"])
@@ -51,6 +51,9 @@ class Style:
     logo_text: str = ""  # read aloud in place of the logo
     footnotes: tuple[str, ...] = ()  # on every report, after its own
     chart_colors: tuple[str, ...] = ()  # for charts with several colors, in order
+    template: str = ""  # a PowerPoint file to make slides from, with its own colors and fonts
+    title_layout: str = ""  # the names of its layouts, if the ones that are picked aren't right
+    content_layout: str = ""
 
     def __post_init__(self):
         for color in (self.color, *self.chart_colors):
@@ -60,6 +63,8 @@ class Style:
             raise ValueError("Give the name of one font, such as Arial.")
         if self.logo and Path(self.logo).suffix.lower() not in (".png", ".jpg", ".jpeg"):
             raise ValueError("The logo has to be a PNG or JPEG file.")
+        if self.template and Path(self.template).suffix.lower() not in (".pptx", ".potx"):
+            raise ValueError("The template has to be a PowerPoint file that ends in .pptx or .potx.")
         if self.logo and not self.logo_text:
             raise ValueError("Say what the logo shows with logo_text, for people who can't see it.")
         object.__setattr__(self, "footnotes", tuple(self.footnotes))
@@ -67,11 +72,15 @@ class Style:
 
     @property
     def on_color(self) -> str:
-        """Black or white, whichever is easier to read on the color."""
-        parts = [int(self.color[place : place + 2], 16) / 255 for place in (1, 3, 5)]
-        red, green, blue = (part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts)
-        light = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-        return "#ffffff" if 1.05 / (light + 0.05) >= (light + 0.05) / 0.05 else "#000000"
+        return readable_on(self.color)
+
+
+def readable_on(color: str) -> str:
+    """Black or white, whichever is easier to read on a color such as #1f3440."""
+    parts = [int(color[place : place + 2], 16) / 255 for place in (1, 3, 5)]
+    red, green, blue = (part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts)
+    light = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    return "#ffffff" if 1.05 / (light + 0.05) >= (light + 0.05) / 0.05 else "#000000"
 
 
 def _style_folder() -> Path | None:
@@ -80,7 +89,7 @@ def _style_folder() -> Path | None:
 
 
 def save_style(style: Style):
-    """Use this style for every report that the team makes from now on. The logo is copied too."""
+    """Use this style for every report that the team makes from now on. The logo and the template are copied too."""
     folder = _style_folder()
     if folder is None:
         raise DataError("The style is saved in the team folder, so this only works in a Statsforge session.")
@@ -91,6 +100,11 @@ def save_style(style: Style):
             if Path(style.logo).resolve() != kept.resolve():
                 shutil.copyfile(style.logo, kept)
             style = replace(style, logo=kept.name)
+        if style.template:
+            kept = folder / f"template{Path(style.template).suffix.lower()}"
+            if Path(style.template).resolve() != kept.resolve():
+                shutil.copyfile(style.template, kept)
+            style = replace(style, template=kept.name)
         with _finished(folder / "style.json") as new:
             Path(new).write_text(json.dumps(asdict(style), indent=2, ensure_ascii=False), encoding="utf-8")
     except OSError as error:
@@ -104,8 +118,9 @@ def team_style() -> Style:
         about = json.loads((folder / "style.json").read_text(encoding="utf-8")) if folder else {}
     except FileNotFoundError:
         return Style()
-    if about.get("logo"):
-        about["logo"] = str(folder / about["logo"])
+    for name in ("logo", "template"):
+        if about.get(name):
+            about[name] = str(folder / about[name])
     return Style(**about)
 
 
@@ -355,13 +370,13 @@ class Report:
         return self
 
     def save(self, file: str | Path) -> Path:
-        """Save the report. The end of the name decides what it is: .xlsx or .html."""
+        """Save the report. The end of the name decides what it is: .xlsx, .html or .pptx."""
         file = Path(file)
         if not self.parts:
             raise ValueError("The report is empty. Add a table first.")
-        writers: dict[str, Callable] = {".xlsx": _to_excel, ".html": _to_html}
+        writers: dict[str, Callable] = {".xlsx": _to_excel, ".html": _to_html, ".pptx": _to_powerpoint}
         if file.suffix.lower() not in writers:
-            raise ValueError(f"The name has to end in {' or '.join(writers)}.")
+            raise ValueError(f"The name has to end in one of {', '.join(writers)}.")
         with _finished(file) as new:
             writers[file.suffix.lower()](self, new)
         return file
@@ -374,6 +389,12 @@ class Report:
 
 def _to_excel(report, file):
     from .report_excel import write
+
+    write(report, file)
+
+
+def _to_powerpoint(report, file):
+    from .report_powerpoint import write
 
     write(report, file)
 

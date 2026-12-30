@@ -15,6 +15,7 @@ dependencies = [
     "pandas",
     "pyarrow",
     "pyreadstat",
+    "python-pptx",
     "requests",
     "xlsxwriter",
 ]

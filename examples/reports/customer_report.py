@@ -97,5 +97,5 @@ def make_report(table: pd.DataFrame) -> Report:
 if __name__ == "__main__":
     folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     finished = make_report(make_data())
-    for name in ("customer_report.xlsx", "customer_report.html"):
+    for name in ("customer_report.xlsx", "customer_report.html", "customer_report.pptx"):
         print("Saved", finished.save(folder / name))
