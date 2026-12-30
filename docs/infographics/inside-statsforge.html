@@ -383,7 +383,7 @@ unless = ["APP_SF_ACCOUNTS"]
 mask = { account_number = "last4" }
 hide = ["ssn"]</code></pre>
 <p style="margin-top:14px">A rule applies unless a claim lifts it. So a missing claim shows less, never more.</p></div>
-<div><h2>What isn’t protected</h2><ul><li><b>SAS files.</b> A session reads them straight from the drive, so rules can’t filter them. Load files that need limits into PostgreSQL.</li><li><b>Object storage.</b> Data rules cover database tables only.</li><li><b>Outgoing connections.</b> A session can reach anything the cluster allows. <a href="https://github.com/millsks/statsforge/issues/34">Issue 34</a>.</li><li><b>Traffic inside the cluster.</b> It’s plain HTTP, tokens included. <a href="https://github.com/millsks/statsforge/issues/35">Issue 35</a>.</li><li><b>One shared database role.</b> If the gateway’s checks had a bug, the database wouldn’t stop it. That’s why this code is small and heavily tested.</li></ul></div>
+<div><h2>What isn’t protected</h2><ul><li><b>SAS files.</b> A session reads them straight from the drive, so rules can’t filter them. Load files that need limits into PostgreSQL.</li><li><b>Object storage.</b> Data rules cover database tables only.</li><li><b>DNS and downloads.</b> A session can’t connect to outside addresses on Kubernetes. But someone could hide small amounts of data in name lookups, or download a file through the browser.</li><li><b>Traffic inside the cluster.</b> It’s plain HTTP, tokens included. <a href="https://github.com/millsks/statsforge/issues/35">Issue 35</a>.</li><li><b>One shared database role.</b> If the gateway’s checks had a bug, the database wouldn’t stop it. That’s why this code is small and heavily tested.</li></ul></div>
 </div></div>
 <div class="band tint"><div class="in">
 <h2>Which program holds which secret</h2><p>Secrets are files, one for each secret, in a folder that only one program can see. A missing file stops that program at once, with a message that names it.</p>
@@ -654,8 +654,9 @@ const FILES=[
 ['deploy','deploy/k8s/jobs/check.yaml','A Job that checks settings and secrets with the new image, before a deployment.','','tests/test_deployment_guide.py'],
 ['deploy','deploy/k8s/jobs/restore-database.yaml','A Job that puts the hub’s database back, with the earlier image.','','tests/cluster/test_cluster.py'],
 ['deploy','tests/cluster/test_restore.py','Deletes the namespace and restores it, loses the hub’s records, and cuts off the database.','','.github/workflows/ci.yml'],
+['deploy','deploy/k8s/optional/app-egress.yaml','Optional limits on where the application itself may connect.','','tests/cluster/test_cluster.py'],
 ['deploy','deploy/k8s/rbac.yaml','What the hub may do in its namespace: pods and volume claims, but no deleting of volumes.','','tests/cluster/test_cluster.py',1],
-['deploy','deploy/k8s/network-policies.yaml','Who may connect to the application and to sessions.','','tests/cluster/test_cluster.py',1],
+['deploy','deploy/k8s/network-policies.yaml','Who may connect to the application and to sessions, and where sessions may connect.','','tests/cluster/test_cluster.py',1],
 ['deploy','deploy/k8s/statsforge.toml','Example settings for a real installation.','','tests/test_deployment_guide.py'],
 ['deploy','packages/cli/src/statsforge/template/Containerfile','The recipe for the company’s image, on UBI 9.','','deploy/images/smoke.sh'],
 ['deploy','release/prepare.py','Sets the version, writes the changelog and tries the package.','','.github/workflows/release.yml'],
@@ -668,6 +669,7 @@ const ATT=[
 ['Guess hidden rows','A filter is built to fail on a hidden value','The rule’s filter always runs first',GW+'rules.py'],
 ['Copy a token out of a session','The token is used from somewhere else','It gives that person’s own access only, and ends with the session',GW+'access.py'],
 ['Connect to another session, on Kubernetes','Code in one pod calls another pod','A network policy accepts only the application','deploy/k8s/network-policies.yaml'],
+['Send data to an outside site, on Kubernetes','Code in a notebook posts a table to a web address','A network policy lets sessions reach only the application and DNS','deploy/k8s/network-policies.yaml'],
 ['Find a password in the session','Code reads the environment and files','There’s none to find. Only the gateways have them.',SP+'kubernetes.py'],
 ['Send the package password elsewhere','A repository redirects to another server','The password isn’t sent along',GW+'packages.py']];
 const SEC=[
@@ -758,6 +760,7 @@ const FIX=[
 ['Packages','Only members of a team can publish its packages, and readers can’t.','The person is a reader.','Ask a member to publish it, or have the role changed.','',GW+'packages.py'],
 ['Packages','Only packages without compiled code can be published for now.','The package holds compiled code, which depends on the kind of computer.','Publish Python code only.','',GW+'team_packages.py'],
 ['Packages','No package source \'…\' for this team.','The source is limited to other teams, or the name is wrong.','See which ones this team can use, in a notebook.','from statsforge_sas import package_sources; package_sources()',GW+'packages.py'],
+['Packages','Connection refused','On Kubernetes, sessions can’t reach outside addresses. A project or some code names one.','Use an approved source. An administrator can allow more for one team, as the network rules guide explains.','from statsforge_sas import package_sources; package_sources()','deploy/k8s/network-policies.yaml'],
 ['Packages','Pixi shows only 403','A personal token is missing or has expired.','Save a new one. It asks for the token.','from statsforge_sas import save_token; save_token("licensed")',GW+'packages.py'],
 ['Packages','The source \'…\' refused the gateway.','The shared account’s password is wrong or has expired.','Replace its file. No restart is needed.','kubectl logs deployment/statsforge -c packages --tail=50',GW+'packages.py'],
 ['Packages','The package source isn’t answering.','The gateway can’t reach the repository.','Check the address and the company proxy.','curl -s http://127.0.0.1:8083/health',GW+'packages.py'],

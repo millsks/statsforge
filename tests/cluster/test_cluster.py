@@ -230,6 +230,67 @@ def test_a_session_reaches_only_the_ports_it_needs(sessions, hub):
     assert not connects(ana.name, address, 8090)
 
 
+OUTSIDE = [("postgres", 5432), ("kubernetes.default.svc", 443), ("1.1.1.1", 443)]
+
+
+def test_a_session_connects_only_to_the_application(sessions, hub):
+    for host, port in OUTSIDE:
+        # The hub can, so there is something to reach.
+        assert connects(hub["metadata"]["name"], host, port, container="hub"), host
+        assert not connects(sessions["ana"].name, host, port), host
+
+
+def policy(name, labels, egress):
+    about = {"podSelector": {"matchLabels": labels}, "policyTypes": ["Egress"], "egress": egress}
+    made = {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": {"name": name}, "spec": about}
+    cluster.kubectl("apply", "-f", "-", input=json.dumps(made))
+
+
+def soon(check, seconds=30):
+    """Network rules take a moment."""
+    for _ in range(seconds):
+        if check():
+            return True
+        time.sleep(1)
+    return False
+
+
+def test_an_administrator_can_allow_more_for_one_team(sessions):
+    labels = {"statsforge.dev/component": "session", "statsforge.dev/team": "fraud-analytics"}
+    to = {"to": [{"podSelector": {"matchLabels": {"app": "postgres"}}}], "ports": [{"port": 5432}]}
+    policy("more-for-fraud", labels, [to])
+    try:
+        assert soon(lambda: connects(sessions["ana"].name, "postgres", 5432))
+        assert not connects(sessions["ben"].name, "postgres", 5432)
+        assert not connects(sessions["ana"].name, "1.1.1.1", 443)
+    finally:
+        cluster.kubectl("delete", "networkpolicy", "more-for-fraud")
+    assert soon(lambda: not connects(sessions["ana"].name, "postgres", 5432))
+
+
+def test_the_application_works_with_the_optional_limits(sessions, hub, url):
+    """deploy/k8s/optional/app-egress.yaml, with this cluster's addresses in place of the examples."""
+    yaml = pytest.importorskip("yaml")
+    limits = yaml.safe_load((cluster.ROOT / "deploy/k8s/optional/app-egress.yaml").read_text(encoding="utf-8"))
+    dns, session_pods, api, database, _ = limits["spec"]["egress"]
+    slices = json.loads(cluster.kubectl("get", "endpointslices", "-n", "default", "-o", "json"))["items"]
+    addresses = [end["addresses"][0] for one in slices for end in one["endpoints"]]
+    api["to"] = [{"ipBlock": {"cidr": f"{address}/32"}} for address in addresses]
+    database["to"] = [{"podSelector": {"matchLabels": {"app": "postgres"}}}]
+    policy("app-egress", limits["spec"]["podSelector"]["matchLabels"], [dns, session_pods, api, database])
+    try:
+        assert soon(lambda: not connects(hub["metadata"]["name"], "1.1.1.1", 443, container="hub"))
+        # Signing in and starting a session need the database, the Kubernetes API and the session's own port.
+        cam = Session(url, "cam", CREDIT)
+        assert cam.works()
+        read = "from statsforge_sas import lib; print(len(lib('warehouse')['accounts'].read()) > 0)"
+        assert python(cam.name, read) == (True, "True\n")
+        steps.stop_all(url, "cam")
+        assert gone(cam)
+    finally:
+        cluster.kubectl("delete", "networkpolicy", "app-egress")
+
+
 def test_a_session_has_no_cluster_rights_or_shared_passwords(sessions):
     for session in sessions.values():
         assert not execute(session.name, "ls", "/var/run/secrets/kubernetes.io/serviceaccount/token")[0]

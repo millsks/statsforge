@@ -150,7 +150,14 @@ The class has to support ReadWriteMany, because several sessions use a folder at
 | Pods labeled `statsforge.dev/component: app` | 8081, 8082, 8083 | The application and sessions |
 | Pods labeled `statsforge.dev/component: session` | 8888 | The application |
 
-The hub labels session pods itself. Put the `app` label on the Deployment's pod. **Without these rules, one session can connect to another.** [Processes and ports](processes-and-ports.md) lists outgoing connections and firewall rules.
+Sessions may connect only to:
+
+| To | Ports |
+| --- | --- |
+| Pods labeled `statsforge.dev/component: app` | 8081, 8082, 8083 |
+| The cluster's DNS, in `kube-system` or `openshift-dns` | 53 and 5353, UDP and TCP |
+
+The hub labels session pods itself. Put the `app` label on the Deployment's pod. **Without these rules, one session can connect to another, and send data anywhere.** [Control where Statsforge can connect](network-rules.md) explains how to allow more. [Processes and ports](processes-and-ports.md) lists firewall rules to request.
 
 ## Size the namespace
 

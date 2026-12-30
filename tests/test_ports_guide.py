@@ -55,7 +55,8 @@ def test_the_application_pod_and_service():
 
 
 def test_the_network_policies():
-    policies = {policy["metadata"]["name"]: policy["spec"]["ingress"] for policy in manifests("network-policies.yaml")}
+    specs = {policy["metadata"]["name"]: policy["spec"] for policy in manifests("network-policies.yaml")}
+    policies = {name: spec["ingress"] for name, spec in specs.items()}
     allowed = {name: [[port["port"] for port in rule["ports"]] for rule in rules] for name, rules in policies.items()}
     assert allowed == {
         "sessions": [[PORTS["Session"]]],
@@ -63,3 +64,19 @@ def test_the_network_policies():
     }
     assert "from" not in policies["app"][0]  # the web port is the only one open to everyone
     assert all("from" in rule for rule in (policies["app"][1], policies["sessions"][0]))
+
+    # Sessions connect only to the application and DNS. An empty rule or one without "to" would allow everything.
+    assert specs["sessions"]["policyTypes"] == ["Ingress", "Egress"]
+    application, dns = specs["sessions"]["egress"]
+    assert application["to"] == [{"podSelector": {"matchLabels": {"statsforge.dev/component": "app"}}}]
+    assert [port["port"] for port in application["ports"]] == allowed["app"][1]
+    assert set(dns["to"][0]) == {"namespaceSelector"}
+    assert {port["port"] for port in dns["ports"]} == {53, 5353}
+
+
+def test_the_optional_limits_name_what_the_application_uses():
+    (policy,) = manifests("optional/app-egress.yaml")
+    rules = policy["spec"]["egress"]
+    assert all(rule["to"] and rule["ports"] for rule in rules)
+    ports = {port["port"] for rule in rules for port in rule["ports"]}
+    assert ports == {53, 5353, PORTS["Session"], 6443, 5432, 443}
