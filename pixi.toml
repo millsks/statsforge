@@ -99,6 +99,8 @@ plotly = "*"
 [feature.dev.dependencies]
 openpyxl = "*"  # tests read the workbooks with another program than the one that writes them
 psutil = "*"
+python-duckdb = "*"  # for the SQL in the conversion guide
+scipy = "*"
 pypdf = "*"  # reads the PDF reports
 pytest = "*"
 ruff = "*"

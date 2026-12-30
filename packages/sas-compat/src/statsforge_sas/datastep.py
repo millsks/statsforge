@@ -377,6 +377,23 @@ def holds(left, operator: str, right) -> pd.Series:
     return pd.Series(tests[operator.lower()], index=index)
 
 
+def round_to(values, unit: float = 1) -> pd.Series:
+    """ROUND: the nearest multiple of ``unit``, with halves away from zero, so 2.5 becomes 3 and -2.5 becomes -3.
+
+    Python and pandas give 2 and -2. As in SAS, a number that is a half apart from how computers store it, such as
+    1.005, counts as a half.
+    """
+    if not unit > 0:
+        raise ValueError("The unit is a number above zero, such as 0.01.")
+    values = _numbers(_series(values)).astype("float64")
+    units = values.abs() / unit
+    whole = np.floor(units + 0.5 + units.clip(lower=1) * 1e-13)
+    # Dividing by 100 is exact to the last digit, and multiplying by 0.01 isn't.
+    each = round(1 / unit)
+    result = whole / each if unit < 1 and abs(each * unit - 1) < 1e-12 else whole * unit
+    return np.sign(values) * result
+
+
 # --- Dates and times ----------------------------------------------------------
 
 
