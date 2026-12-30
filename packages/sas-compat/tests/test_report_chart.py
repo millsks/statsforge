@@ -208,3 +208,15 @@ def test_long_charts(tmp_path):
     text = report.save(tmp_path / "a.html").read_text(encoding="utf-8")
     assert text.count("<details>") == 3  # 2,000 points would be too many to list
     report.save(tmp_path / "a.xlsx")
+
+
+def test_characters_that_a_file_cant_hold_are_left_out(tmp_path):
+    odd = pd.DataFrame({"na\x07me": ["a\x07b", "c"], "amount": [1, 2]})
+    report = (
+        Report("ti\x07tle").table(odd, title="ta\x07ble").chart(odd, "column", "na\x07me", "amount", title="ch\x07art")
+    )
+    with zipfile.ZipFile(report.save(tmp_path / "report.xlsx")) as file:
+        for name in file.namelist():
+            if name.endswith((".xml", ".rels")):
+                ElementTree.fromstring(file.read(name))  # noqa: S314
+    assert "\x07" not in report.save(tmp_path / "report.html").read_text(encoding="utf-8")

@@ -9,13 +9,14 @@ Every total is worked out from the data itself, never from other totals. So the 
 all the rows, and not of the lines above it.
 """
 
+import copy
 import json
 import os
 import re
 import shutil
 import tempfile
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from datetime import datetime, time
 from pathlib import Path
 
@@ -378,13 +379,27 @@ class Report:
         if file.suffix.lower() not in writers:
             raise ValueError(f"The name has to end in one of {', '.join(writers)}.")
         with _finished(file) as new:
-            writers[file.suffix.lower()](self, new)
+            writers[file.suffix.lower()](_storable(self), new)
         return file
 
     def _repr_html_(self) -> str:
         from .report_html import notebook
 
         return notebook(self, IN_NOTEBOOK)
+
+
+def _storable(thing):
+    """The same without characters that files can't hold, such as a bell. Excel would call the file damaged."""
+    if isinstance(thing, str):
+        return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", thing)
+    if isinstance(thing, list | tuple):
+        return type(thing)(map(_storable, thing))
+    if is_dataclass(thing) and type(thing).__module__.startswith("statsforge_sas.report"):
+        made = copy.copy(thing)
+        for name, value in vars(thing).items():
+            object.__setattr__(made, name, _storable(value))
+        return made
+    return thing
 
 
 def _to_excel(report, file):

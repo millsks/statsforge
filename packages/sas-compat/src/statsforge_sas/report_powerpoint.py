@@ -60,8 +60,8 @@ def write(report, file):
     for slide in deck.slides.slides:  # so that a screen reader says the footer and the slide's number last
         for holder in [one for one in slide.placeholders if one.placeholder_format.type in SMALL]:
             slide.shapes._spTree.append(holder._element)
-    deck.slides.core_properties.title = report.title
-    deck.slides.core_properties.subject = report.subtitle
+    deck.slides.core_properties.title = report.title[:255]
+    deck.slides.core_properties.subject = report.subtitle[:255]
     deck.slides.core_properties.author = ""
     deck.slides.save(file)
 
@@ -253,19 +253,22 @@ class _Deck:
         drawn = frame.chart
         _keep_text(drawn)
         self._look(chart, drawn)
+        for number in drawn._chartSpace.iter(qn("c:axId"), qn("c:crossAx")):  # the library makes some negative
+            number.set("val", number.get("val").lstrip("-"))
 
     def _look(self, chart: Chart, drawn):
         drawn.has_title = False
         drawn.font.size = Pt(12)
         several = len(chart.series) > 1 or chart.kind == "pie"
         drawn.has_legend = several
+        stacked = chart.stacked and len(chart.series) > 1
         if several:
             drawn.legend.position = XL_LEGEND_POSITION.RIGHT if chart.kind == "pie" else XL_LEGEND_POSITION.TOP
             drawn.legend.include_in_layout = False
         plot, code = drawn.plots[0], number_format(chart.y_format) or "General"
         plot.vary_by_categories = chart.kind == "pie"
         if chart.kind in ("column", "bar"):
-            plot.gap_width, plot.overlap = 40, 100 if chart.stacked else 0
+            plot.gap_width, plot.overlap = 40, 100 if stacked else 0
         few = chart.kind in ("column", "bar") and len(chart.series) == 1 and len(chart.groups) <= 12
         if few or chart.kind == "pie":
             plot.has_data_labels = True
@@ -300,6 +303,8 @@ class _Deck:
                 else (max(1, days // 7), "days")
             )
             step = etree.Element(qn("c:majorUnit"), val=str(every[0]))
+            for old in along._element.findall(qn("c:baseTimeUnit")):  # PowerPoint can't open a chart that has two
+                along._element.remove(old)
             along._element.find(qn("c:lblOffset")).addnext(unit)
             unit.addnext(step)
             step.addnext(etree.Element(qn("c:majorTimeUnit"), val=every[1]))
@@ -679,10 +684,10 @@ def _chart_data(chart: Chart):
     data.categories = [one.date() if isinstance(one, datetime) else one for one in chart.groups]
     for one in chart.series:
         data.add_series(one.name, one.values)
-    few = len(chart.groups) <= 40
+    few, stacked = len(chart.groups) <= 40, chart.stacked and len(chart.series) > 1
     kinds = {
-        "column": XL_CHART_TYPE.COLUMN_STACKED if chart.stacked else XL_CHART_TYPE.COLUMN_CLUSTERED,
-        "bar": XL_CHART_TYPE.BAR_STACKED if chart.stacked else XL_CHART_TYPE.BAR_CLUSTERED,
+        "column": XL_CHART_TYPE.COLUMN_STACKED if stacked else XL_CHART_TYPE.COLUMN_CLUSTERED,
+        "bar": XL_CHART_TYPE.BAR_STACKED if stacked else XL_CHART_TYPE.BAR_CLUSTERED,
         "line": XL_CHART_TYPE.LINE_MARKERS if few else XL_CHART_TYPE.LINE,
         "pie": XL_CHART_TYPE.PIE,
     }
