@@ -55,6 +55,7 @@ A program succeeds if it ends normally. A notebook succeeds if every cell does. 
 | It is still running when it's due again | The next run waits for it. If another run is already waiting, the new one is skipped and listed as skipped. |
 | The team already runs as many as it may | Waits for a place |
 | Statsforge restarts while it runs | On Kubernetes, it goes on, and reports how it went afterward |
+| Statsforge restarts while it reads or saves a table | Tries again for 5 minutes. A save that was cut off halfway isn't repeated, so that no rows are added twice, and the job fails. |
 | The sign-in service or the hub isn't answering at the start | Tries again for an hour, then fails |
 | The clocks change | Runs once that night, not twice and not never |
 

@@ -1,11 +1,16 @@
 """What runs inside a job's session. The hub's part is played by a function."""
 
 import base64
+import io
 import json
+import socket
 import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from statsforge_sas import job_runner, jobs
+from statsforge_sas import database, job_runner, jobs
 
 if sys.platform == "win32":
     pytest.skip("sessions don't run on Windows", allow_module_level=True)
@@ -111,3 +116,72 @@ def test_a_job_says_what_it_is():
         jobs.approve("daily")
     with pytest.raises(jobs.JobError, match="only work in a Statsforge session"):
         jobs.runs()
+
+
+class Gateway:
+    """Hangs up, or says that the hub is away, before it works."""
+
+    def __init__(self, *answers):
+        self.answers, self.saved, gateway = list(answers), [], self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                answer = gateway.answers.pop(0) if gateway.answers else "works"
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if answer == "hangs up":
+                    return self.connection.close()
+                gateway.saved.append((answer, body))
+                message = {"works": {"tables": ["a"], "rows": 1}, "away": {"message": database.HUB_AWAY + "."}}
+                self.send_response({"works": 200, "away": 503}.get(answer, 400))
+                self.end_headers()
+                self.wfile.write(json.dumps(message.get(answer, {"message": answer})).encode())
+
+            do_PUT = do_GET
+
+            def log_message(self, *arguments):
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+def test_a_job_waits_for_its_data_while_statsforge_restarts(monkeypatch):
+    monkeypatch.setattr(database.time, "sleep", lambda seconds: None)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    def ask(*answers, method="GET", job=True):
+        gateway = Gateway(*answers)
+        monkeypatch.setenv("STATSFORGE_DATA_URL", f"http://127.0.0.1:{gateway.server.server_port}")
+        monkeypatch.setenv("STATSFORGE_JOB", "1") if job else monkeypatch.delenv("STATSFORGE_JOB", raising=False)
+        try:
+            options = {"data": io.BytesIO(b"rows")} if method == "PUT" else {}
+            return database.DatabaseLibrary("warehouse")._call(method, "a", **options).json()["rows"], gateway
+        finally:
+            gateway.server.shutdown()
+            gateway.server.server_close()
+
+    assert ask("hangs up", "away", "hangs up")[0] == 1
+    # A save starts from the beginning again, but not if it may have worked already.
+    assert ask("away", method="PUT")[1].saved == [("away", b"rows"), ("works", b"rows")]
+    with pytest.raises(database.DataError, match="gateway isn't answering"):
+        ask("hangs up", method="PUT")
+    # Other refusals are final, and people hear about it right away.
+    with pytest.raises(database.DataError, match="no such column"):
+        ask("no such column")
+    with pytest.raises(database.DataError, match="hub isn't answering"):
+        ask("away", job=False)
+
+
+def test_a_save_that_never_arrived_is_tried_again(monkeypatch):
+    waits = []
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("STATSFORGE_DATA_URL", f"http://127.0.0.1:{port}")
+    monkeypatch.setenv("STATSFORGE_JOB", "1")
+    monkeypatch.setattr(database, "JOBS_WAIT", 0.2)
+    monkeypatch.setattr(database.time, "sleep", lambda seconds, sleep=time.sleep: (waits.append(1), sleep(0.05)))
+    with pytest.raises(database.DataError, match="gateway isn't answering"):
+        database.DatabaseLibrary("warehouse")._call("PUT", "a", data=io.BytesIO(b"rows"))
+    assert waits
