@@ -108,12 +108,20 @@ class HubClient:
         self._cache[key] = (time.monotonic() + self.cache_seconds, caller)
         return caller
 
+    async def _recognizes_us(self) -> bool:
+        """Without its database, the hub refuses every token. If it refuses ours too, the person's may be fine."""
+        try:
+            await self._get("/user", self._token)
+        except HTTPClientError, OSError:
+            return False
+        return True
+
     async def _ask(self, token: str) -> Caller:
         try:
             # Asking with the session's own token also makes the hub recheck claims when they are due.
             identity = await self._get("/user", token)
         except HTTPClientError as error:
-            if error.code in (401, 403):
+            if error.code in (401, 403) and await self._recognizes_us():
                 raise AccessDenied(401, "Your sign-in has expired. Open the hub, then start again.") from None
             raise AccessDenied(503, "The hub isn't answering. Try again shortly.") from None
         except OSError:

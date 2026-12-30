@@ -82,16 +82,17 @@ def test_libraries_belong_to_teams():
 
 
 @pytest.mark.parametrize(
-    ("answers", "accepted", "asked"),
+    ("answers", "refused", "asked"),
     [
-        ([200, 200], True, 2),
-        ([403, 200, 200], True, 3),  # the hub's database connection was cut, so it refused by mistake
-        ([200, 500, 200], True, 3),
-        ([403, 403], False, 2),
-        ([599], False, 1),
+        ([200, 200], None, 2),
+        ([403, 200, 200], None, 3),  # the hub's database connection was cut, so it refused by mistake
+        ([200, 500, 200], None, 3),
+        ([403, 403, 200], 401, 3),  # the last one is the gateway's own token
+        ([403, 403, 403, 403], 503, 4),  # without its database, the hub refuses every token
+        ([599], 503, 1),
     ],
 )
-def test_a_refusal_has_to_be_repeated(monkeypatch, answers, accepted, asked):
+def test_a_refusal_has_to_be_repeated(monkeypatch, answers, refused, asked):
     calls = []
 
     class Client:
@@ -105,9 +106,10 @@ def test_a_refusal_has_to_be_repeated(monkeypatch, answers, accepted, asked):
 
     monkeypatch.setattr("statsforge_gateway.access.AsyncHTTPClient", Client)
     hub = HubClient("http://hub/hub/api", "gateway")
-    if accepted:
+    if refused is None:
         assert asyncio.run(hub.caller("session")).username == "ana"
     else:
-        with pytest.raises(AccessDenied):
+        with pytest.raises(AccessDenied) as denied:
             asyncio.run(hub.caller("session"))
+        assert denied.value.status == refused
     assert len(calls) == asked

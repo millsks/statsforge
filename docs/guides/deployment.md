@@ -140,6 +140,7 @@ The class has to support ReadWriteMany, because several sessions use a folder at
 - **To make a folder bigger,** change the claim itself, if its class allows that. The settings only matter when a claim is made.
 - **Removing a team or a person keeps their files.** The hub has no right to delete claims, so an administrator does that when the files are no longer needed. A team that gets a new name also gets a new, empty folder.
 - **Deleting the namespace deletes the claims.** Whether the files go too depends on the class's reclaim policy, so choose one with `Retain` if you can.
+- **Back them up.** [Back up, and recover](backup.md) lists what to include.
 
 ## Network rules
 

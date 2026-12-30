@@ -446,6 +446,8 @@ statsforge.gateway INFO audit {"event": "write-refused",
 <h3 class="gap">From release to a running platform</h3>
 <ul class="flow"><li>statsforge upgrade<small>the platform folder</small></li><li>Image<small>your pipeline</small></li><li>Check job<small>new image, old one still runs</small></li><li>Deploy<small>your chart</small></li><li>Hub starts<small>copies, then upgrades its tables</small></li></ul>
 <p>JupyterHub upgrades its own tables when it starts, and an earlier version can’t use them afterward. So <code>database.py</code> copies them first. To go back, stop the application and run the restore job with the earlier image. The <a href="https://github.com/millsks/statsforge/blob/main/docs/guides/upgrade.md">upgrade guide</a> has the steps, and says what you lose.</p>
+<h3 class="gap">When something is lost</h3>
+<p>Statsforge makes no backups. Your company’s own tools copy the database and the claims, and the <a href="https://github.com/millsks/statsforge/blob/main/docs/guides/backup.md">backup guide</a> lists what they have to include. The hub’s own records matter least: without them, people sign in again, and running sessions have to be stopped. <code>tests/cluster/test_restore.py</code> deletes a whole namespace and gets everything back from copies.</p>
 <h3 class="gap">Some tests read the guides</h3>
 <p>Tests compare the ports, secrets and deployment guides with the code. If you change a port or a secret, the test fails until the guide matches. Another test runs every Python block in the conversion guide, and compares what it prints with what the guide shows. This page is checked too: every file and function it names has to exist.</p>
 </div></div>
@@ -514,6 +516,7 @@ const CAN=[
 ['Add packages','Anyone can make a project with its own packages, from approved sources.','projects.py, packages.py'],
 ['Free up memory','Unused sessions stop after a warning. The default is four hours.','idle.py, recheck.py'],
 ['Upgrade and go back','Commands update a platform folder, check settings and secrets, and put the hub’s database back. Your pipeline does the installing.','platform.py, check.py, database.py'],
+['Recover from a loss','A guide lists what your backups have to include. CI restores everything into an empty namespace.','<a href="'+GH+'docs/guides/backup.md">Guide</a>, test_restore.py'],
 ['Run on Kubernetes','One namespace, one image, four containers, and a pod for each session.','deploy/k8s, kubernetes.py']];
 const PLAN=[[24,'PROC-style procedures'],[47,'Menus and forms that write the Python'],[48,'A first draft of Python from SAS code'],[26,'Scheduled jobs'],[50,'Other databases and warehouses'],[54,'Shared results for people who don’t write code'],[56,'Model registration and monitoring'],[59,'An admin page'],[20,'Running on a server without Kubernetes']];
 const STOPS=['proxy','hub','data','pack','session','pg','idp'];
@@ -650,6 +653,7 @@ const FILES=[
 ['deploy','deploy/k8s/app.yaml','The Deployment with four containers, and the Service.','','tests/test_deployment_guide.py'],
 ['deploy','deploy/k8s/jobs/check.yaml','A Job that checks settings and secrets with the new image, before a deployment.','','tests/test_deployment_guide.py'],
 ['deploy','deploy/k8s/jobs/restore-database.yaml','A Job that puts the hub’s database back, with the earlier image.','','tests/cluster/test_cluster.py'],
+['deploy','tests/cluster/test_restore.py','Deletes the namespace and restores it, loses the hub’s records, and cuts off the database.','','.github/workflows/ci.yml'],
 ['deploy','deploy/k8s/rbac.yaml','What the hub may do in its namespace: pods and volume claims, but no deleting of volumes.','','tests/cluster/test_cluster.py',1],
 ['deploy','deploy/k8s/network-policies.yaml','Who may connect to the application and to sessions.','','tests/cluster/test_cluster.py',1],
 ['deploy','deploy/k8s/statsforge.toml','Example settings for a real installation.','','tests/test_deployment_guide.py'],
@@ -732,7 +736,7 @@ const FIX=[
 ['Reading data','Your access shows only part of \'…\'','A data rule hides rows or columns. This isn’t an error.','Look at <code>rules</code> in the audit line for that read. A claim can lift the rule.','kubectl logs deployment/statsforge -c gateway | grep audit',GW+'rules.py'],
 ['Reading data','A data rule for this table is out of date.','A column that a rule names was renamed or removed. The rule refuses rather than guess.','Fix the rule and restart. The gateway’s log names the rule and the column.','kubectl logs deployment/statsforge -c gateway | grep "Data rule"',GW+'rules.py'],
 ['Reading data','The data gateway isn’t answering.','The gateway stopped, or the session can’t reach its address.','Ask it directly. A healthy one answers {"ok": true}.','curl -s http://127.0.0.1:8082/health',SA+'database.py'],
-['Reading data','The hub isn’t answering. Try again shortly.','The gateway can’t reach the hub, often during a restart.','Wait a moment. If it lasts, check the hub.','curl -s -o /dev/null -w "%{http_code}\\n" http://127.0.0.1:8000/hub/health',GW+'access.py'],
+['Reading data','The hub isn’t answering. Try again shortly.','The gateway can’t reach the hub, often during a restart. Or the hub can’t reach its own database.','Wait a moment. If it lasts, check the hub, then PostgreSQL. The hub’s own health check stays green without its database.','curl -s -o /dev/null -w "%{http_code}\\n" http://127.0.0.1:8000/hub/health',GW+'access.py'],
 ['Reading data','That took too long and was stopped.','The query passed <code>statement_seconds</code>, which is 300 by default.','Ask for fewer columns, add a filter, or use <code>totals()</code>.','',GW+'database.py'],
 ['Reading data','That result is too large.','It’s bigger than <code>max_transfer_mb</code>, which is 2,048 by default.','Choose fewer columns or add a filter.','',GW+'database.py'],
 ['Reading data','The Statsforge database role doesn’t have permission for that.','The read or write role has no grant on that schema.','Ask your database team for the grants in the database guide.','',GW+'database.py'],
