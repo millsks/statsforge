@@ -7,6 +7,7 @@ from pathlib import Path
 import openpyxl
 import pytest
 from pptx import Presentation
+from pypdf import PdfReader
 
 ROOT = Path(__file__).parents[1]
 
@@ -28,6 +29,7 @@ def test_the_example_report(tmp_path):
     assert [name for name in bands if name in {"Refused", "Unknown", "Below 600", "600 to 719", "720 and above"}] == [
         *["Refused", "Unknown", "Below 600", "600 to 719", "720 and above"]
     ]
+    assert "Below 600" in PdfReader(report.save(tmp_path / "report.pdf")).pages[0].extract_text()
     slides = Presentation(report.save(tmp_path / "report.pptx")).slides
     assert [slide.shapes.title.text_frame.text for slide in slides][-1] == "By month"
     assert "Southern" in report.save(tmp_path / "report.html").read_text(encoding="utf-8")
@@ -50,4 +52,6 @@ def test_the_guides_code_runs(tmp_path, monkeypatch):
     deck.save(tmp_path / "our-template.pptx")
     for block in code:
         exec(block, names)  # noqa: S102
-    assert {"activity.xlsx", "activity.html", "activity.pptx"} <= {file.name for file in tmp_path.iterdir()}
+    assert {"activity.xlsx", "activity.html", "activity.pdf", "activity.pptx"} <= {
+        file.name for file in tmp_path.iterdir()
+    }

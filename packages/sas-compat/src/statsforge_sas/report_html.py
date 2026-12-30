@@ -79,26 +79,35 @@ def _body(report, most: int | None, level: int) -> str:
     return "\n".join([*made, "</div>\n"])
 
 
-def _chart(chart: Chart, style, most: int | None, level: int) -> list[str]:
+def figure(chart: Chart, style, level: int) -> list[str]:
+    """The heading, picture and note of a chart."""
     drawn = base64.b64encode(picture(chart, style)).decode()
-    made = ['<div class="sf-chart">']
+    made = []
     if chart.title:
         made.append(f'<h{level} class="sf-heading">{escape(chart.title)}</h{level}>')
     made.append(f'<img src="data:image/svg+xml;base64,{drawn}" alt="{escape(chart.description)}">')
     if chart.note:
         made.append(f'<p class="sf-notes">{escape(chart.note)}</p>')
+    return made
+
+
+def numbers(chart: Chart) -> tuple[Table, str] | None:
+    """The numbers in a chart as a table, and a name for it. None if there are too many to read."""
     table = chart.table()
-    if chart.kind != "scatter" or len(table.kinds) <= MOST_LISTED:
-        name = f"Numbers in the chart{f': {chart.title}' if chart.title else ''}"
-        made += [
-            "<details><summary>Show the numbers</summary>",
-            *_table(replace(table, title=""), most, name),
-            "</details>",
-        ]
+    if chart.kind == "scatter" and len(table.kinds) > MOST_LISTED:
+        return None
+    return replace(table, title=""), f"Numbers in the chart{f': {chart.title}' if chart.title else ''}"
+
+
+def _chart(chart: Chart, style, most: int | None, level: int) -> list[str]:
+    made = ['<div class="sf-chart">', *figure(chart, style, level)]
+    if found := numbers(chart):
+        made += ["<details><summary>Show the numbers</summary>", *_table(found[0], most, found[1]), "</details>"]
     return [*made, "</div>"]
 
 
-def _table(table: Table, most: int | None, title: str) -> list[str]:
+def _table(table: Table, most: int | None, title: str, name: str = "", tops=()) -> list[str]:
+    """``name`` is for finding the rows later, and ``tops`` are the rows that say again which group they're in."""
     rows = len(table.kinds) if most is None else min(most, len(table.kinds))
     named = f"<caption>{escape(table.title)}</caption>" if table.title else ""
     region = f' role="region" tabindex="0" aria-label="{escape(table.title or title)}"'
@@ -115,6 +124,12 @@ def _table(table: Table, most: int | None, title: str) -> list[str]:
     made.append("</thead><tbody>")
     shown = [column.shown for column in table.columns]
     runs = [_runs(table, shown, place) for place in range(table.groups)]
+    for place, run in enumerate(runs):
+        for row in sorted(tops):
+            if not run[row]:
+                start = next(before for before in range(row, -1, -1) if run[before])
+                run[row], run[start] = start + run[start] - row, row - start
+                shown[place][row] = shown[place][start]
     for row in range(rows):
         cells, place = [], 0
         while place < len(table.columns):
@@ -135,7 +150,10 @@ def _table(table: Table, most: int | None, title: str) -> list[str]:
                 cells.append(f"<td{_class('sf-number' if numbers[place] else '')}>{text}</td>")
             place += 1
         kind = table.kinds[row]
-        made.append(f"<tr{_class('' if kind == 'data' else f'sf-{kind}')}>{''.join(cells)}</tr>")
+        found = f' id="{name}-{row}"' if name else ""
+        made.append(f"<tr{found}{_class('' if kind == 'data' else f'sf-{kind}')}>{''.join(cells)}</tr>")
+    if not table.kinds:
+        made.append(f'<tr><td colspan="{len(table.columns)}">No rows</td></tr>')
     made.append("</tbody></table>")
     if rows < len(table.kinds):
         made.append(

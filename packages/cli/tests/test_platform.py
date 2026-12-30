@@ -82,6 +82,7 @@ def test_the_platform_matches_what_this_repository_runs():
         "xlsxwriter",
         "matplotlib-base",
         "python-pptx",
+        "weasyprint",
     }  # statsforge-sas asks for these itself
     assert {name: version for name, version in session.items() if name != "statsforge-sas"} == {
         name: version for name, version in ours["feature"]["session"]["dependencies"].items() if name not in supplied

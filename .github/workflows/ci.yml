@@ -119,6 +119,7 @@ jobs:
           STATSFORGE_ALL_PACKS: "1"
       - run: pixi run -e browser playwright install chromium-headless-shell
       - run: pixi run check-charts
+      - run: pixi run check-pdf
       # This pack has an older pandas than the others.
       - run: pixi run -e check-data-engineering pytest packages/sas-compat
 

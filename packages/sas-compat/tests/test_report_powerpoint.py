@@ -16,7 +16,8 @@ from pptx.oxml.ns import qn
 from pptx.util import Pt
 from statsforge_sas.database import DataError
 from statsforge_sas.report import Report, Style, save_style, team_style
-from statsforge_sas.report_powerpoint import _length, _lines, _split
+from statsforge_sas.report_fit import length, lines
+from statsforge_sas.report_powerpoint import _split
 
 
 @pytest.fixture(autouse=True)
@@ -228,11 +229,11 @@ def test_an_empty_table_has_its_headings(sales, tmp_path):
 
 
 def test_measuring_text():
-    assert _length("WWW", 10) > _length("iii", 10)
-    assert _lines("one two", 12, Pt(500)) == 1
-    exact = _length("one", 12)
-    assert _lines("one", 12, Pt(exact + 1)) == 1 and _lines("one one", 12, Pt(exact + 1)) == 2
-    assert _lines("x" * 100, 12, Pt(100)) > 5
+    assert length("WWW", 10) > length("iii", 10)
+    assert lines("one two", 12, Pt(500)) == 1
+    exact = length("one", 12)
+    assert lines("one", 12, Pt(exact + 1)) == 1 and lines("one one", 12, Pt(exact + 1)) == 2
+    assert lines("x" * 100, 12, Pt(100)) > 5
     assert _split("one two three", 12, Pt(500), 1) == ["one two three"]
 
 
