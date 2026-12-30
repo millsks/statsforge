@@ -1,6 +1,7 @@
 """JupyterHub configuration, driven by the file in STATSFORGE_SETTINGS."""
 
 import os
+from base64 import b64encode
 from pathlib import Path
 
 from statsforge_hub.auth import StatsforgeAuthenticator
@@ -43,6 +44,15 @@ check_schema(c.JupyterHub.db_url, hub["db_schema"])
 c.JupyterHub.allow_named_servers = True
 c.JupyterHub.named_server_limit_per_user = hub.get("sessions_per_user", 4)
 c.JupyterHub.cleanup_servers = hub.get("stop_sessions_on_exit", False)
+
+# The logo and colors
+here = Path(__file__).parent
+c.JupyterHub.template_paths = [str(here / "templates")]
+c.JupyterHub.logo_file = str(here / "logo" / "statsforge-logo.svg")
+c.JupyterHub.template_vars = {
+    name: b64encode((here / "logo" / f"{name.replace('_', '-')}.svg").read_bytes()).decode()
+    for name in ("statsforge_logo", "statsforge_logo_dark", "statsforge_icon")
+}
 
 # Sign-in
 c.JupyterHub.authenticator_class = StatsforgeAuthenticator

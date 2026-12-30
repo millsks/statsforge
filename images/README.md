@@ -41,9 +41,20 @@ The SVG files are the originals. When one changes, export its PNG and JPEG again
 
 ## In the application
 
-The application still shows Jupyter's logo. [Issue 66](https://github.com/millsks/statsforge/issues/66) will change it to this design:
-
 - **In a notebook:** the anvil mark, in the top-left corner
 - **Everywhere else:** the full logo, including the loading, sign-in and team pages
+- **In the browser's tab:** the icon, with a dot while code is running
+
+These are copies, because each one is part of a package. Copy a file again when its original changes. A test compares them.
+
+| Copy | Used by |
+| --- | --- |
+| `packages/sas-compat/jupyter/logo/static` | JupyterLab's corner and loading screen |
+| `packages/sas-compat/src/statsforge_sas/static` | The browser's tab in a session, made from the icon |
+| `packages/hub/src/statsforge_hub/logo` | The sign-in and team pages |
+
+JupyterLab's About window still shows Jupyter's logo, because Statsforge is built on it. If someone installs `statsforge-sas` in their own JupyterLab, nothing changes there.
+
+This mockup came first:
 
 ![Mockup of the logo in a notebook, on the loading screen and on the team page](mockups/application.png)
