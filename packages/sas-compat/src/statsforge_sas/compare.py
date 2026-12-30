@@ -215,7 +215,7 @@ def _load(source) -> _Source:
             return _Source(pd.read_parquet(path), description=description)
         if suffix not in (DATASET, TRANSPORT):
             raise ValueError("Files have to end in .sas7bdat, .xpt or .parquet.")
-        found = read_sas_file(path, special_missing=True)
+        found = read_sas_file(path)
         if suffix == TRANSPORT:
             note = f"{path.name} is a transport file, so special missing values such as .A look like ordinary ones."
             return _Source(found.frame, description=description, note=note)

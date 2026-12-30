@@ -17,6 +17,7 @@ Everyone on the team can read everything in these files. To hide some rows or co
 | `columns=["ID", "BALANCE"]` | Reads only these columns, in this order. This is faster for wide files. |
 | `labels=False` | Keeps stored values instead of their labels |
 | `encoding="windows-1252"` | Reads text correctly when the file is marked with the wrong encoding |
+| `special_missing=True` | Keeps [special missing values](#missing-values) in columns of their own |
 | `original=True` | Reads the SAS file even if there is a [faster copy](#make-large-files-fast) |
 
 Use `.head()` for the first few rows, and `.labels` for the column descriptions.
@@ -83,7 +84,9 @@ If the folder has a `formats.sas7bcat` file, coded values are replaced with thei
 
 ## Missing values
 
-Special missing values, `.A` to `.Z` and `._`, become ordinary missing values. [Comparing with SAS](compare-with-sas.md) tells you when that happens.
+Special missing values, `.A` to `.Z` and `._`, become ordinary missing values, and a warning names the columns. To keep them, use `read(special_missing=True)`. For a column `score`, that adds a column `score_missing` with the letter.
+
+Transport files (`.xpt`) lose the difference without a warning.
 
 ## If a file can't be read
 

@@ -73,18 +73,14 @@ class SasFile:
     codes: dict = field(default_factory=dict)  # column -> special missing values, such as "A" for .A
 
 
-def read_sas_file(
-    path, columns=None, rows=0, encoding=None, special_missing=False, catalog=None, names_only=False
-) -> SasFile:
+def read_sas_file(path, columns=None, rows=0, encoding=None, catalog=None, names_only=False) -> SasFile:
     """Read a .sas7bdat or .xpt file. ``rows=0`` means all of them."""
     path = Path(path)
-    result, file_encoding = read_stored(path, columns, rows, 0, encoding, special_missing, names_only)
+    result, file_encoding = read_stored(path, columns, rows, 0, encoding, names_only)
     return result if names_only else finish(path, result, catalog, file_encoding)
 
 
-def read_stored(
-    path: Path, columns=None, rows=0, skip=0, encoding=None, special_missing=False, names_only=False
-) -> tuple[SasFile, str]:
+def read_stored(path: Path, columns=None, rows=0, skip=0, encoding=None, names_only=False) -> tuple[SasFile, str]:
     """The values as SAS stores them, so dates are still numbers. Also returns the file's encoding."""
     transport = path.suffix.lower() == TRANSPORT
     stored = _check(path, transport)
@@ -98,7 +94,7 @@ def read_stored(
     }
     if columns is not None:
         options["usecols"] = _find_columns(path, columns, encoding, ours)
-    if special_missing and not transport:
+    if not transport and not names_only:
         options["user_missing"] = True
     frame, about = _call(path, transport, options)
     labels, formats = dict(about.column_names_to_labels), dict(about.original_variable_types)
