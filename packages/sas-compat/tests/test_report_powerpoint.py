@@ -285,6 +285,60 @@ def test_the_sheet_behind_a_chart_matches_every_reference(sales, tmp_path):
         assert checked
 
 
+# PowerPoint wants the parts of an axis in this order, each at most once. Otherwise it offers to repair the file,
+# and the chart is gone. LibreOffice and python-pptx don't mind, so nothing else here would notice.
+AXIS = """
+axId scaling delete axPos majorGridlines minorGridlines title numFmt majorTickMark minorTickMark
+tickLblPos spPr txPr crossAx crosses crossesAt crossBetween auto lblAlgn lblOffset noMultiLvlLbl
+baseTimeUnit majorUnit majorTimeUnit minorUnit minorTimeUnit dispUnits extLst
+""".split()
+REPEATED = {"ser", "pt", "axId", "valAx", "p", "r", "dPt"}
+
+
+@pytest.mark.parametrize("by", ["", "type"])
+@pytest.mark.parametrize(
+    ("kind", "x", "stacked"),
+    [
+        *[("column", "region", False), ("column", "region", True), ("bar", "region", False), ("bar", "region", True)],
+        *[("column", "day", False), ("line", "region", False), ("line", "day", False), ("scatter", "amount", False)],
+    ],
+)
+def test_powerpoint_can_open_the_chart(kind, x, stacked, by, sales, tmp_path):
+    report = Report("Charts")
+    report.chart(sales, kind, x=x, y="amount", by=by, stacked=stacked)
+    (chart,) = charts(saved(report, tmp_path))
+    for parent in chart._chartSpace.iter():
+        names = [str(child.tag).rpartition("}")[2] for child in parent]
+        once = [name for name in names if name not in REPEATED]
+        assert len(once) == len(set(once)), f"{parent.tag} has a part twice: {names}"
+        if str(parent.tag).endswith("Ax") and names:
+            assert names == sorted(names, key=AXIS.index)
+    for number in chart._chartSpace.iter(qn("c:axId"), qn("c:crossAx")):
+        assert int(number.get("val")) >= 0
+    # It refuses labels outside the end of a bar that others are stacked on.
+    if "Stacked" in str(chart._chartSpace.xpath("//c:grouping/@val")):
+        assert not chart._chartSpace.xpath("//c:dLblPos[@val='outEnd']")
+
+
+def test_one_set_of_bars_is_never_stacked(sales, tmp_path):
+    report = Report("Charts")
+    report.chart(sales, "column", x="region", y="amount", stacked=True)
+    (chart,) = charts(saved(report, tmp_path))
+    assert chart.chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED
+
+
+def test_characters_that_a_file_cant_hold_are_left_out(tmp_path):
+    odd = pd.DataFrame({"na\x07me": ["a\x07b", "c & <d>"], "amount": [1, 2]})
+    report = Report("Long title \x07 " * 40, "sub\x0btitle", footnotes=["no\x00te"])
+    report.table(odd, title="ta\x07ble")
+    report.chart(odd, "column", x="na\x07me", y="amount", title="ch\x07art")
+    report.text("wo\x1frds")
+    deck = saved(report, tmp_path)
+    assert [title(slide) for slide in deck.slides][1:3] == ["table", "chart"]
+    assert rows(tables(deck)[0])[1][0] == "ab"
+    assert list(charts(deck)[0].plots[0].categories) == ["ab", "c & <d>"]
+
+
 def test_text_never_becomes_a_formula(tmp_path):
     bad = pd.DataFrame({"name": ["=1+1", '=HYPERLINK("http://x")'], "amount": [1, 2]})
     report = Report("Charts")
