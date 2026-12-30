@@ -86,6 +86,7 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 - [Packs](docs/guides/packs.md): make your own
 - [Scan SAS programs](docs/guides/scan-sas-programs.md): find out what your programs use and how hard they are to move
 - [Convert DATA steps](docs/guides/data-step.md): merges, retained values, lags and dates that follow SAS's rules
+- [Use SAS formats](docs/guides/formats.md): how numbers and dates look, words in place of codes, and formats from PROC FORMAT
 - [Read SAS files](docs/guides/read-sas-files.md): what can be read, and how dates, labels and encodings work
 - [Compare results with SAS](docs/guides/compare-with-sas.md): check a rebuilt program against SAS output
 

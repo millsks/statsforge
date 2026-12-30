@@ -41,6 +41,9 @@ class Dataset:
 
     def _find(self, labels: bool, encoding: str | None, **options) -> SasFile:
         catalog = self.catalog if labels and self.path.suffix.lower() == DATASET else None
+        from .formats import team_formats  # it needs compare, which needs this file
+
+        words = team_formats() if labels else None
         copy = self.copies.find(self.path, encoding)
         if copy and not copy.current:
             try:
@@ -48,8 +51,8 @@ class Dataset:
             except CantSave:  # readers can't write to the team folder
                 encoding, copy = copy.about["encoding"], None
         if copy:
-            return copy.read(catalog=catalog, **options)
-        return read_sas_file(self.path, catalog=catalog, encoding=encoding, **options)
+            return copy.read(catalog=catalog, words=words, **options)
+        return read_sas_file(self.path, catalog=catalog, encoding=encoding, words=words, **options)
 
     def head(self, rows: int = 5, labels: bool = True, encoding: str | None = None) -> pd.DataFrame:
         if self._is_parquet:
@@ -68,7 +71,7 @@ class Dataset:
     ) -> pd.DataFrame:
         """Read the data.
 
-        labels: replace coded values with their labels from the library's format catalog.
+        labels: replace coded values with their labels, from the library's format catalog or the team's own formats.
             Use False for the stored values.
         encoding: the text's real encoding, for a file that is marked with the wrong one.
         original: read the SAS file itself, even if ``convert`` made a copy.
@@ -104,6 +107,15 @@ class Dataset:
             return {name: None for name in self.head(0).columns}
         copy = self.copies.find(self.path)
         return copy.labels if copy and copy.current else read_sas_file(self.path, names_only=True).labels
+
+    @property
+    def formats(self) -> dict[str, str]:
+        """Column names and their SAS formats, for columns that have one. Use them with ``format_table``."""
+        if self._is_parquet:
+            return {}
+        copy = self.copies.find(self.path)
+        found = copy.about["formats"] if copy and copy.current else read_sas_file(self.path, names_only=True).formats
+        return {name: kind for name, kind in found.items() if kind}
 
 
 class Library:

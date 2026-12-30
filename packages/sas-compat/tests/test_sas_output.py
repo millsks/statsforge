@@ -14,10 +14,16 @@ CHECKS = runpy.run_path(str(Path(__file__).parents[1] / "sas-checks" / "datastep
 SAVED = Path(__file__).parent / "sas-output"
 
 
-@pytest.mark.skipif(not SAVED.exists(), reason="nobody has run sas-checks/datastep.sas in SAS yet")
+@pytest.mark.skipif(not (SAVED / "datastep").exists(), reason="nobody has run the programs in sas-checks yet")
 def test_results_match_sas():
-    results = CHECKS["check"](SAVED)
+    results = CHECKS["check"](SAVED / "datastep")
     assert not [str(result) for result in results.values() if not result.matches]
+
+
+@pytest.mark.skipif(not (SAVED / "formats").exists(), reason="nobody has run the programs in sas-checks yet")
+def test_formats_match_sas():
+    formats = runpy.run_path(str(Path(__file__).parents[1] / "sas-checks" / "formats.py"))
+    assert formats["check"](SAVED / "formats") == []
 
 
 def inputs() -> dict:
