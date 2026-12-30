@@ -20,6 +20,7 @@ BASICS = (
     "python-docx",
     "python-pptx",
     "requests",
+    "scipy",
     "weasyprint",
     "xlsxwriter",
 )

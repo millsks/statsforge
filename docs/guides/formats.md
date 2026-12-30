@@ -98,7 +98,7 @@ Picture formats, informats and formats that give a value several labels are left
 
 | Kind | Formats |
 | --- | --- |
-| Numbers | `w.d`, `BEST`, `COMMA`, `COMMAX`, `DOLLAR`, `DOLLARX`, `PERCENT`, `PERCENTN`, `NEGPAREN`, `Z` |
+| Numbers | `w.d`, `BEST`, `COMMA`, `COMMAX`, `DOLLAR`, `DOLLARX`, `PERCENT`, `PERCENTN`, `PVALUE`, `NEGPAREN`, `Z` |
 | Dates | `DATE`, `MMDDYY`, `DDMMYY`, `YYMMDD`, `MONYY`, `YYMM`, `YYQ`, `YEAR`, `MONTH`, `DAY`, `QTR`, `WEEKDAY`, `MONNAME`, `DOWNAME`, `WORDDATE`, `WORDDATX`, `WEEKDATE`, `WEEKDATX`, `JULIAN`, `E8601DA`, `B8601DA` |
 | Dates with times, and times | `DATETIME`, `DTDATE`, `E8601DT`, `TIME`, `TOD`, `HHMM` |
 | Text | `$w.`, `$CHAR`, `$UPCASE` |

@@ -31,7 +31,7 @@ from pptx.util import Emu, Pt
 
 from .database import DataError
 from .report import Column, Style, Table, Text, readable_on
-from .report_chart import INK, Chart
+from .report_chart import INK, Chart, picture
 from .report_excel import _long, number_format
 from .report_fit import fit, lines, say_who_made_it
 from .report_html import _empty_after, _runs
@@ -246,6 +246,13 @@ class _Deck:
         made = self.slide(chart.title or self.report.title)
         below = self.notes(made, chart.note)
         left, top, width, height = self.area
+        if getattr(chart, "draw", None):
+            wide, tall = chart.size
+            scale = min(width / wide, (height - below) / tall)
+            size = int(wide * scale), int(tall * scale)
+            data = io.BytesIO(picture(chart, self.style, "png"))
+            _describe(made.shapes.add_picture(data, left + (width - size[0]) // 2, top, *size), chart.description)
+            return
         kind, data = _chart_data(chart)
         frame = made.shapes.add_chart(kind, left, top, width, height - below, data)
         _describe(frame, chart.description)
@@ -598,7 +605,14 @@ def _pages(table: Table, size, widths, room: int) -> list[range]:
 
 def _part(table: Table, rows: range) -> Table:
     columns = [
-        Column(one.headings, [one.values[row] for row in rows], one.format, one.names_row) for one in table.columns
+        Column(
+            one.headings,
+            [one.values[row] for row in rows],
+            one.format,
+            one.names_row,
+            one.row_formats and [one.row_formats[row] for row in rows],
+        )
+        for one in table.columns
     ]
     return Table(columns, [table.kinds[row] for row in rows], table.title, table.groups)
 

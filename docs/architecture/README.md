@@ -70,10 +70,11 @@ flowchart TB
 - Reading SAS datasets, format catalogs and transport files
 - A PostgreSQL connector and S3-compatible object storage
 - Packs for data science, data engineering and visualization
+- [SAS-style procedures](../guides/procedures.md), reports and a data viewer
 
 **Later**
 
-- PROC-style Python procedures, a data viewer and scheduled jobs
+- Scheduled jobs
 
 **Not planned**
 

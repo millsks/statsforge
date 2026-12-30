@@ -246,6 +246,8 @@ totals = totals.sort_values("total", ascending=False)
 
 ## PROC MEANS and SUMMARY
 
+For printed output like SAS's, use [`proc.means`](procedures.md#proc-means). To make a table for the next step, pandas is enough:
+
 ```sas
 proc means data=payments nway noprint;
   class type;
@@ -300,6 +302,8 @@ monthly
 ```
 
 ## PROC FREQ
+
+[`proc.freq`](procedures.md#proc-freq) gives the same tables and tests as SAS. In plain pandas:
 
 ```sas
 proc freq data=customers;
@@ -374,7 +378,8 @@ Without `correction=False`, a table of two rows and two columns gets the *contin
 | PROC REPORT, TABULATE and ODS | [Make reports](reports.md) |
 | PROC SGPLOT | [Charts in reports](reports.md), or the visualization [pack](packs.md) |
 | PROC COMPARE | [`compare`](compare-with-sas.md) |
-| PROC REG, GLM and LOGISTIC | statsmodels, in the data science [pack](packs.md) |
+| PROC UNIVARIATE, REG and LOGISTIC | [SAS-style procedures](procedures.md) |
+| PROC GLM | statsmodels, in the data science [pack](packs.md) |
 | Macros | [Functions in a team package](team-packages.md#replace-a-sas-macro) |
 
 ## Functions

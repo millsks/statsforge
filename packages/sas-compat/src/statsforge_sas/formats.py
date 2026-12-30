@@ -60,6 +60,12 @@ def _dollar(value, width, decimals):
     return "$" + _comma(value, width, decimals)
 
 
+def _pvalue(value, width, decimals):
+    """A chance, as SAS shows one: <.0001 for anything smaller."""
+    least = Decimal(1).scaleb(-(decimals or 4))
+    return f"<{str(least)[1:]}" if _exact(value) < least else _plain(value, width, decimals or 4)
+
+
 def _european(function):
     return lambda *inputs: function(*inputs).translate(str.maketrans(",.", ".,"))
 
@@ -119,6 +125,7 @@ NUMBERS: dict[str, tuple[int, Callable]] = {
     "NEGPAREN": (6, _negparen),
     "PERCENT": (6, _percent),
     "PERCENTN": (6, _percentn),
+    "PVALUE": (6, _pvalue),
     "Z": (1, _zeros),
 }
 

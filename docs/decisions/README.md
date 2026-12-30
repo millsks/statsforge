@@ -30,6 +30,7 @@ Statuses: **decided**, **proposed** (recommended, not confirmed) and **open** (n
 | Reports | Described once, then saved as Excel, HTML, PDF, Word or PowerPoint. Excel comes first, because people use it most. |
 | PowerPoint | One table on each slide. A long table continues on the next slides, and a table that would need too many slides stops with a message. Teams can save their own PowerPoint template with their report style. Charts are supported too. |
 | Charts in reports | Described once, like tables. In Excel and PowerPoint they are the program's own charts, so people can edit them. HTML, PDF and Word get a picture with a text description. |
+| Procedures | MEANS, FREQ, UNIVARIATE, REG and LOGISTIC come first, because the example programs use them. SAS users haven't confirmed that choice yet. They follow SAS's rules and names, and tests compare them with published results from SAS and NIST. They need only SciPy, so they work in every pack. See [SAS-style procedures](../guides/procedures.md). |
 | Shared drives | Access is granted per team. SAS drives are mounted read-only, and results are saved to team storage or PostgreSQL. This protects the original data, and Python can't write `.sas7bdat` files that SAS can open. |
 | SAS programs | Python equivalents only. Existing SAS code is converted, not executed. |
 | Database | One PostgreSQL 17 database, with an app schema and one or more schemas per team. DuckDB is an optional tool in packs. No Redis. |
