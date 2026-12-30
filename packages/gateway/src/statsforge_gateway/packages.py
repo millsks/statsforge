@@ -18,12 +18,13 @@ from pathlib import Path
 from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 
 import aiohttp
+from statsforge_hub.certificates import CertificateError
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import PACKAGES_PORT, Source, load_settings
 from tornado import web
 from yarl import URL
 
-from .access import AccessDenied, HubClient
+from .access import AccessDenied, HubClient, listen
 from .team_packages import MOST_BYTES, PackageError, TeamPackages, repodata
 
 log = logging.getLogger("statsforge.packages")
@@ -434,12 +435,12 @@ def make_client() -> aiohttp.ClientSession:
 async def serve():
     settings = load_settings(os.environ["STATSFORGE_SETTINGS"])
     options = settings.package_gateway
-    hub = HubClient(os.environ["STATSFORGE_HUB_API_URL"], SecretFiles.from_environment().get("gateway-token"))
+    hub = HubClient.from_environment(settings, SecretFiles.from_environment().get("gateway-token"))
     shared = SharedSecrets(Path(os.environ.get("STATSFORGE_SOURCE_SECRETS", "/etc/statsforge-sources")))
     shared.warn(settings)
     async with make_client() as client:
         app = make_app(settings, hub, shared, client)
-        app.listen(options.get("port", PACKAGES_PORT), address=options.get("listen", "127.0.0.1"))
+        listen(app, settings, options, PACKAGES_PORT)
         await asyncio.Event().wait()
 
 
@@ -447,7 +448,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     try:
         asyncio.run(serve())
-    except SecretError as error:
+    except (CertificateError, SecretError) as error:
         raise SystemExit(str(error)) from None
 
 

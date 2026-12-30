@@ -25,6 +25,7 @@ def load(path):
 
 
 cluster, steps = load(HERE / "cluster.py"), load(HERE.parent / "test_end_to_end.py")
+os.environ["REQUESTS_CA_BUNDLE"] = str(cluster.AUTHORITY)  # so signing in also checks the proxy's certificate
 
 
 def get(*what):
@@ -39,8 +40,15 @@ def execute(pod, *command, container=None):
     return done.returncode == 0, done.stdout + done.stderr
 
 
+# A session sets up its certificates as it starts. Notebooks get them from it, but `kubectl exec` doesn't.
+AS_A_NOTEBOOK = """
+import os
+os.environ.update(one.split("=", 1) for one in open("/proc/1/environ").read().split("\\0") if "=" in one)
+"""
+
+
 def python(pod, code, **options):
-    return execute(pod, "python", "-c", code, **options)
+    return execute(pod, "python", "-c", AS_A_NOTEBOOK + code, **options)
 
 
 def connects(pod, host, port, container=None):
@@ -78,7 +86,7 @@ def tunnel():
 
 @pytest.fixture(scope="module")
 def url(tunnel):
-    return "http://127.0.0.1:8000"
+    return "https://127.0.0.1:8000"
 
 
 def node_of(label):
@@ -230,6 +238,57 @@ def test_a_session_reaches_only_the_ports_it_needs(sessions, hub):
     assert not connects(ana.name, address, 8090)
 
 
+ANSWER = """
+import http.client, ssl, sys
+host, port, path, kind = {!r}, {}, {!r}, {!r}
+if kind == "plain":
+    connection = http.client.HTTPConnection(host, port, timeout=5)
+else:
+    context = ssl._create_unverified_context()
+    if kind != "anyone":
+        context.load_cert_chain(kind + "/tls.crt", kind + "/tls.key")
+    connection = http.client.HTTPSConnection(host, port, timeout=5, context=context)
+try:
+    connection.request("GET", path)
+    print(connection.getresponse().status)
+except (OSError, http.client.HTTPException) as error:
+    print("refused")
+"""
+
+
+def answer(pod, host, port, path, kind, container=None):
+    worked, printed = python(pod, ANSWER.format(host, port, path, kind), container=container)
+    assert worked, printed
+    return printed.strip()
+
+
+def test_connections_are_encrypted(sessions, hub):
+    """Plain HTTP gets no answer anywhere, and the hub and sessions answer only those with the right certificate."""
+    ana, ben, app = sessions["ana"].name, sessions["ben"].address, hub["metadata"]["name"]
+    own, parts = "/tmp/statsforge/pixi.tls", "/etc/statsforge-certificates"  # noqa: S108
+    for port, path in ((8081, "/hub/health"), (8082, "/health"), (8083, "/health")):
+        assert answer(ana, "statsforge", port, path, "plain") == "refused"
+    assert answer(app, "127.0.0.1", 8000, "/hub/health", "plain", "hub") == "refused"
+    assert answer(app, "127.0.0.1", 8001, "/api/routes", "plain", "hub") == "refused"
+    assert answer(app, "127.0.0.1", 8001, "/api/routes", "anyone", "hub") == "refused"
+    assert answer(ana, "statsforge", 8081, "/hub/health", "anyone") == "refused"
+    assert answer(ana, "statsforge", 8081, "/hub/health", own) == "200"
+    status = "/user/ben/api"
+    assert answer(app, ben, 8888, status, "plain", "hub") == "refused"
+    assert answer(app, ben, 8888, status, "anyone", "hub") == "refused"
+    assert answer(app, ben, 8888, status, parts, "hub") == "200"
+
+
+def test_the_hub_checks_the_databases_certificate(hub):
+    look = "import os; os.environ['PGSSLMODE'] = 'verify-full'; import psycopg2; psycopg2.connect({!r})"
+    address = "host=postgres dbname=statsforge user=statsforge_hub password=wrong"
+    ours = f"{address} sslrootcert=/etc/statsforge/database-ca.crt"
+    # With the right authority, only the password is wrong. With another, it doesn't get that far.
+    assert "password authentication failed" in python(hub["metadata"]["name"], look.format(ours), container="hub")[1]
+    other = f"{address} sslrootcert=/etc/statsforge-certificates/application-ca.crt"
+    assert "certificate verify failed" in python(hub["metadata"]["name"], look.format(other), container="hub")[1]
+
+
 OUTSIDE = [("postgres", 5432), ("kubernetes.default.svc", 443), ("1.1.1.1", 443)]
 
 
@@ -296,8 +355,9 @@ def test_a_session_has_no_cluster_rights_or_shared_passwords(sessions):
         assert not execute(session.name, "ls", "/var/run/secrets/kubernetes.io/serviceaccount/token")[0]
         assert not execute(session.name, "ls", "/etc/statsforge-secrets")[0]
         _, environment = execute(session.name, "env")
-        for file in (cluster.ROOT / ".dev" / "cluster-secrets").iterdir():
-            assert file.read_text() not in environment, file.name
+        for file in cluster.SECRETS.rglob("*"):
+            if file.is_file() and file.suffix != ".crt":  # a certificate is for showing to others
+                assert file.read_text().strip() not in environment, file.name
 
 
 @pytest.mark.parametrize(
@@ -408,7 +468,10 @@ dbutil.downgrade(url, scripts.get_revision(scripts.get_current_head()).down_revi
 
 def job(name, works=True):
     """Run one of deploy/k8s/jobs, and return what it printed."""
-    cluster.apply("configmap statsforge-job-settings", f"--from-file={HERE / 'overlay' / 'statsforge.toml'}")
+    cluster.apply(
+        "configmap statsforge-job-settings",
+        *(f"--from-file={HERE / 'overlay' / file}" for file in ("statsforge.toml", "database-ca.crt")),
+    )
     cluster.kubectl("delete", "job", name, "--ignore-not-found")
     cluster.kubectl(
         "apply", "-f", cluster.ROOT / "deploy" / "k8s" / "jobs" / f"{name.removeprefix('statsforge-')}.yaml"

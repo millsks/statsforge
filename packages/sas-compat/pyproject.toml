@@ -27,7 +27,7 @@ Homepage = "https://github.com/millsks/statsforge"
 Issues = "https://github.com/millsks/statsforge/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/statsforge_sas"]
+packages = ["src/statsforge_sas", "src/statsforge_session"]
 
 # Turns on the server extension, and adds the parts that run in the browser.
 [tool.hatch.build.targets.wheel.shared-data]

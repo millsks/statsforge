@@ -8,7 +8,9 @@ import pytest
 
 pytest.importorskip("kubespawner", reason="the spawners don't run on Windows")
 
+from cryptography import x509
 from kubernetes_asyncio.client.rest import ApiException
+from statsforge_hub import certificates
 from statsforge_hub.launch import Launch
 from statsforge_hub.settings import Pack, Team
 from statsforge_spawners.kubernetes import NoTeamFolder, TeamKubeSpawner, pod_settings
@@ -87,17 +89,23 @@ def without_image(launch):
 
 def test_a_pack_with_its_own_image_runs_from_it():
     settings = pod_settings(make(), {"image": "example.test/statsforge:1"})
-    assert (settings["image"], settings["cmd"]) == ("example.test/data-science:0.1.0", ["jupyterhub-singleuser"])
+    assert (settings["image"], settings["cmd"]) == (
+        "example.test/data-science:0.1.0",
+        ["python", "-m", "statsforge_session", "jupyterhub-singleuser"],
+    )
     assert "PATH" not in settings["environment"]
 
 
 def test_other_packs_run_from_the_application_image():
     settings = pod_settings(without_image(make()), {"image": "example.test/statsforge:1"})
     folder = "/app/.pixi/envs/data-science/bin"
-    assert (settings["image"], settings["cmd"]) == ("example.test/statsforge:1", [f"{folder}/jupyterhub-singleuser"])
+    assert (settings["image"], settings["cmd"]) == (
+        "example.test/statsforge:1",
+        [f"{folder}/python", "-m", "statsforge_session", f"{folder}/jupyterhub-singleuser"],
+    )
     assert settings["environment"]["PATH"].split(":")[0] == folder
     moved = pod_settings(without_image(make()), {"environments_dir": "/srv/envs/"})
-    assert moved["cmd"] == ["/srv/envs/data-science/bin/jupyterhub-singleuser"]
+    assert moved["cmd"][-1] == "/srv/envs/data-science/bin/jupyterhub-singleuser"
 
 
 def start_session(monkeypatch, tmp_path, containers, options=None, launch=None):
@@ -141,6 +149,44 @@ def test_the_hub_finds_its_own_image(monkeypatch, tmp_path):
     assert start_session(monkeypatch, tmp_path, {"main": ours}) == ((ours, ["registry"]), asked)
     with pytest.raises(RuntimeError, match=r"kubernetes\.image"):
         start_session(monkeypatch, tmp_path, {"main": ours, "mesh": "example.test/mesh:1"})
+
+
+def test_a_session_gets_its_own_name_and_certificate(monkeypatch, tmp_path):
+    """And the hub needs no Secret or Service for each one, so it doesn't need the right to make them."""
+    monkeypatch.setattr("kubespawner.spawner.load_config", lambda **_: None)
+    monkeypatch.setattr("kubespawner.spawner.shared_client", lambda *_: None)
+    certificates.make(tmp_path / "from")
+    known = SimpleNamespace(data={}, package_gateway={}, kubernetes={}, hub={"spawner": "kubernetes"})
+    certificates.issue(known, tmp_path / "from", tmp_path / "to")
+    monkeypatch.setenv("STATSFORGE_CERTIFICATES", str(tmp_path / "to" / "hub"))
+    during = []
+
+    async def started(spawner):
+        during.append(spawner.internal_ssl)
+        return "https://" + spawner.session_hosts()[0] + ":8888"
+
+    monkeypatch.setattr("kubespawner.KubeSpawner.start", started)
+    settings = SimpleNamespace(kubernetes={}, data={}, projects_for=lambda team: PROJECTS)
+    spawner = TeamKubeSpawner(_mock=True, namespace="statsforge", internal_ssl=True)
+    spawner.api = Storage()
+    names = set()
+    for _ in range(2):  # the hub keeps the spawner when someone starts their session again
+        spawner.apply_launch(make(), settings)
+        asyncio.run(spawner.create_certs())
+        address = asyncio.run(spawner.start())
+        host = address.removeprefix("https://").removesuffix(":8888")
+        assert host.startswith("fraud-analytics-") and host.endswith(".statsforge-sessions")
+        given = x509.load_pem_x509_certificate(spawner._certificate.encode())
+        listed = given.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        assert listed.get_values_for_type(x509.DNSName) == [host]
+        names.add(host)
+    assert during == [False, False] and spawner.internal_ssl and len(names) == 2
+
+    # After a restart, all the hub has is the pod.
+    fresh = TeamKubeSpawner(_mock=True, namespace="statsforge", internal_ssl=True)
+    port = {"name": "notebook-port", "containerPort": 8888}
+    spec = {**spawner.extra_pod_config, "containers": [{"ports": [port]}]}
+    assert fresh._get_pod_url({"spec": spec, "metadata": {"name": "x"}}) == address
 
 
 def test_a_named_image_needs_no_lookup(monkeypatch, tmp_path):

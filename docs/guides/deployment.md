@@ -9,10 +9,10 @@ CI installs that example into a small Kubernetes and checks it. It hasn't run on
 | Object | How many | Made by |
 | --- | --- | --- |
 | Deployment, with four containers from [one image](install.md#build-an-image) | 1, with 1 replica | You |
-| Service | 1 | You |
+| Service | 2. One gives sessions their names. | You |
 | Route or Ingress, with TLS | 1 | You |
 | ConfigMap with `statsforge.toml` | 1 | You |
-| Secrets | 3, plus 1 for shared package sources | You, or your vault |
+| Secrets | 4, plus 1 for shared package sources and 1 for your own web certificate, if you use them | You, or your vault |
 | ServiceAccount, Role and RoleBinding | 1 of each | You |
 | NetworkPolicy | 2 | You |
 | Claim for each SAS drive | 1 each | You |
@@ -29,7 +29,7 @@ All four use the same image. They are separate so that each one holds only its o
 | Container | Command | Port | Health check |
 | --- | --- | --- | --- |
 | `proxy` | See below | 8000 | Ready when the port accepts connections |
-| `hub` | `python -m statsforge_hub` | 8081 | Ready when `/hub/health` answers |
+| `hub` | `python -m statsforge_hub` | 8081 | Ready when the port accepts connections |
 | `gateway` | `python -m statsforge_gateway.server` | 8082 | Live while `/health` answers |
 | `packages` | `python -m statsforge_gateway.packages` | 8083 | Live while `/health` answers |
 
@@ -38,8 +38,18 @@ The gateways have no readiness check, so a problem in one of them doesn't stop p
 The proxy's command:
 
 ```
-configurable-http-proxy --ip=0.0.0.0 --port=8000 --api-ip=127.0.0.1 --api-port=8001 --default-target=http://127.0.0.1:8081 --error-target=http://127.0.0.1:8081/hub/error
+configurable-http-proxy --ip=0.0.0.0 --port=8000 --api-ip=127.0.0.1 --api-port=8001 --default-target=https://127.0.0.1:8081 --error-target=https://127.0.0.1:8081/hub/error --ssl-key=/etc/statsforge-certificates/web.key --ssl-cert=/etc/statsforge-certificates/web.crt --api-ssl-key=/etc/statsforge-certificates/tls.key --api-ssl-cert=/etc/statsforge-certificates/tls.crt --api-ssl-ca=/etc/statsforge-certificates/application-ca.crt --api-ssl-request-cert --api-ssl-reject-unauthorized --client-ssl-key=/etc/statsforge-certificates/tls.key --client-ssl-cert=/etc/statsforge-certificates/tls.crt --client-ssl-ca=/etc/statsforge-certificates/all-ca.crt --client-ssl-request-cert --client-ssl-reject-unauthorized
 ```
+
+**One more container runs first,** and stops when it's done. It gives each of the others its own [certificate](encryption.md):
+
+```
+python -m statsforge_hub.certificates issue /etc/authorities /certificates --web=/etc/web
+```
+
+It mounts the Secret `statsforge-certificates` at `/etc/authorities`, the optional Secret `statsforge-web` at `/etc/web`, the settings, and an empty folder in memory at `/certificates`. It needs `STATSFORGE_SETTINGS`, and `STATSFORGE_NAMESPACE` with the namespace's name. The folder it fills has one subfolder for each of the others: `proxy`, `hub`, `gateway` and `packages`. Mount only its own in each, with `subPath`.
+
+Health checks for the gateways use HTTPS. The hub answers only callers with a certificate, so its check just connects.
 
 Keep the name of the `hub` container. The hub uses it to find the image that sessions should run from. With another name, set `kubernetes.image` in the settings.
 
@@ -49,7 +59,8 @@ Keep the name of the `hub` container. The hub uses it to find the image that ses
 | --- | --- | --- |
 | `STATSFORGE_SETTINGS` | hub, gateway, packages | `/etc/statsforge/statsforge.toml` |
 | `STATSFORGE_RUN_DIR` | hub | A folder it can write to, `/run/statsforge` |
-| `STATSFORGE_HUB_API_URL` | gateway, packages | `http://127.0.0.1:8081/hub/api` |
+| `STATSFORGE_CERTIFICATES` | hub, gateway, packages | `/etc/statsforge-certificates` |
+| `STATSFORGE_HUB_API_URL` | gateway, packages | `https://127.0.0.1:8081/hub/api` |
 | `STATSFORGE_SOURCE_SECRETS` | packages | `/etc/statsforge-sources` |
 | `CONFIGPROXY_AUTH_TOKEN` | proxy | From the Secret `statsforge-internal`, key `proxy-token` |
 
@@ -59,6 +70,7 @@ Keep the name of the `hub` container. The hub uses it to find the image that ses
 | --- | --- | --- |
 | `/etc/statsforge` | hub, gateway, packages | The ConfigMap with `statsforge.toml` |
 | `/etc/statsforge-secrets` | hub, gateway, packages | Only that container's [secret files](secrets.md) |
+| `/etc/statsforge-certificates` | proxy, hub, gateway, packages | Only that container's [certificate and key](encryption.md) |
 | `/etc/statsforge-sources` | packages | Passwords for [shared package sources](package-sources.md), if you have any |
 | `/run/statsforge` | hub | An empty folder |
 | `/tmp` | proxy, hub, gateway, packages | An empty folder. The gateway needs the most room, for large tables. |
@@ -78,16 +90,19 @@ Each container runs with a read-only filesystem, no added privileges and no capa
 | 8082 | `data` | Sessions |
 | 8083 | `packages` | Sessions |
 
-Only `web` should be reachable from outside. Whatever is in front of it has to end TLS and allow WebSockets.
+Only `web` should be reachable from outside. It speaks HTTPS, so whatever is in front of it has to end TLS, [encrypt again](encryption.md#the-route-or-ingress) and allow WebSockets.
 
-The settings expect the Service to be called `statsforge`. If your chart names it differently, change these to match:
+The second Service, `statsforge-sessions`, has `clusterIP: None` and selects the pods labeled `statsforge.dev/component: session`. It only gives them names, for their certificates to hold.
+
+The settings expect the first Service to be called `statsforge`. If your chart names it differently, change these to match:
 
 | Setting | Example |
 | --- | --- |
 | `hub.public_url` | `https://statsforge.example.com`, the address people use |
-| `kubernetes.hub_url` | `http://my-release-statsforge:8081` |
-| `data.url` | `http://my-release-statsforge:8082` |
-| `package_gateway.url` | `http://my-release-statsforge:8083` |
+| `kubernetes.hub_url` | `https://my-release-statsforge:8081` |
+| `data.url` | `https://my-release-statsforge:8082` |
+| `package_gateway.url` | `https://my-release-statsforge:8083` |
+| `kubernetes.sessions_service` | `my-release-statsforge-sessions` |
 
 Restart the pod after any change to `statsforge.toml`. A checksum of the ConfigMap in the pod's annotations does that automatically.
 

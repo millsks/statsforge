@@ -7,11 +7,12 @@ import os
 import tempfile
 
 from psycopg.conninfo import make_conninfo
+from statsforge_hub.certificates import CertificateError
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import GATEWAY_PORT, load_settings, storage_folder
 from tornado import web
 
-from .access import AccessDenied, HubClient, find_target
+from .access import AccessDenied, HubClient, find_target, listen
 from .database import NEW_NAME, Database
 from .objects import ObjectStorage
 from .rules import RequestError
@@ -177,9 +178,9 @@ async def serve():
         )
         for name in names:
             secrets.get(name)  # stop now if it's missing, not when someone needs data
-    hub = HubClient(os.environ["STATSFORGE_HUB_API_URL"], secrets.get("gateway-token"))
+    hub = HubClient.from_environment(settings, secrets.get("gateway-token"))
     app = make_app(settings, hub, stores, options.get("max_transfer_mb", 2048) << 20)
-    app.listen(options.get("port", GATEWAY_PORT), address=options.get("listen", "127.0.0.1"))
+    listen(app, settings, options, GATEWAY_PORT)
     try:
         try:
             await asyncio.get_running_loop().run_in_executor(None, database.check_rules)
@@ -197,7 +198,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     try:
         asyncio.run(serve())
-    except SecretError as error:
+    except (CertificateError, SecretError) as error:
         raise SystemExit(str(error)) from None
 
 

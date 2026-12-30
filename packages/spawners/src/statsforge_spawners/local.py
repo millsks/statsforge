@@ -10,6 +10,7 @@ from tornado import web
 from traitlets import Unicode
 
 from . import SESSION_ENVIRONMENT, RemembersAccess, session_arguments, time_limits
+from .certificate import HasCertificate
 
 PROXY_VARIABLES = [
     *("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"),
@@ -23,7 +24,7 @@ def _link(link: Path, target: Path):
         link.symlink_to(target)
 
 
-class LocalTeamSpawner(RemembersAccess, SimpleLocalProcessSpawner):
+class LocalTeamSpawner(HasCertificate, RemembersAccess, SimpleLocalProcessSpawner):
     data_dir = Unicode(config=True, help="Where development homes and team folders live.")
     environments_dir = Unicode(config=True, help="Folder that holds the Pixi environments.")
 
@@ -53,7 +54,7 @@ class LocalTeamSpawner(RemembersAccess, SimpleLocalProcessSpawner):
                 library = {**library, "path": str((settings.path.parent / library["path"]).resolve())}
             libraries[name] = library
         self.can_write = launch.can_write
-        self.cmd = [str(command)]
+        self.cmd = [str(environment / "bin" / "python"), "-m", "statsforge_session", str(command)]
         projects = settings.projects_for(launch.team)
         self.args = session_arguments(projects)
         if os.geteuid() == 0:  # development containers often run as root

@@ -18,7 +18,7 @@ _place.loader.exec_module(checks)
 cluster, steps, get, execute, python = checks.cluster, checks.steps, checks.get, checks.execute, checks.python
 Session, all_nodes, FRAUD, CREDIT = checks.Session, checks.all_nodes, checks.FRAUD, checks.CREDIT
 
-URL = "http://127.0.0.1:8000"
+URL = "https://127.0.0.1:8000"
 SQL = ["exec", "-i", "deployment/postgres", "--"]
 # Stands in for a company's own storage backup: a pod that sees every folder.
 KEEPER = """

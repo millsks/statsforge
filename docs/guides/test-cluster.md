@@ -45,7 +45,7 @@ Stop `pixi run dev` first, because both use port 8000. Then:
 pixi run cluster-open
 ```
 
-Open http://127.0.0.1:8000 and choose a user. In another window, `kubectl get pods -n statsforge-test --watch` shows session pods come and go.
+Open https://127.0.0.1:8000 and choose a user. Your browser warns you, because it doesn't know the authority that signed this test's certificate. Continue anyway. In another window, `kubectl get pods -n statsforge-test --watch` shows session pods come and go.
 
 ## Remove it
 
@@ -65,6 +65,8 @@ colima delete statsforge
 | Readers can't write to the team folder | A node that fails without warning |
 | Network rules keep sessions apart, the hub's private ports closed, and sessions away from everything outside | OpenShift's network and its `EgressFirewall` |
 | Kubernetes' strictest pod policy accepts every pod | |
+| Every connection is encrypted, and plain HTTP gets no answer | A Route that encrypts again, and your own certificates |
+| The database's certificate is checked | |
 | Idle sessions stop when their owner leaves the team | |
 | Sessions keep running while the hub is replaced | |
 | Everything can be restored into an empty namespace | Real storage snapshots and a managed database |

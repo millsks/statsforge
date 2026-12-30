@@ -6,10 +6,12 @@ The gateway holds the only database credential, so this check is what keeps team
 import asyncio
 import hashlib
 import json
+import os
 import time
 from dataclasses import dataclass
 from urllib.parse import quote
 
+from statsforge_hub import certificates
 from statsforge_hub.claims import CLAIM_GROUP, WRITER_ROLES
 from statsforge_hub.settings import Settings, storage_folder
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
@@ -71,11 +73,24 @@ def find_target(settings: Settings, caller: Caller, library: str) -> Target:
     return Target(found["kind"], place, caller.can_write and found.get("access", "write") == "write")
 
 
+def listen(app, settings: Settings, options: dict, port: int):
+    folder = certificates.in_use(settings)
+    tls = certificates.server_context(folder) if folder else None
+    app.listen(options.get("port", port), address=options.get("listen", "127.0.0.1"), ssl_options=tls)
+
+
 class HubClient:
-    def __init__(self, api_url: str, token: str, cache_seconds: float = 10):
+    def __init__(self, api_url: str, token: str, cache_seconds: float = 10, tls=None):
+        self.tls = tls
         self.api_url, self._token, self.cache_seconds = api_url.rstrip("/"), token, cache_seconds
         self._cache: dict[bytes, tuple[float, Caller]] = {}
         self._asking: dict[bytes, asyncio.Task] = {}
+
+    @classmethod
+    def from_environment(cls, settings: Settings, token: str) -> HubClient:
+        folder = certificates.in_use(settings)
+        tls = certificates.client_context(folder) if folder else None
+        return cls(os.environ["STATSFORGE_HUB_API_URL"], token, tls=tls)
 
     async def _get(self, path: str, token: str) -> dict:
         try:
@@ -90,7 +105,11 @@ class HubClient:
 
     async def _get_once(self, path: str, token: str) -> dict:
         request = HTTPRequest(
-            f"{self.api_url}{path}", headers={"Authorization": f"token {token}"}, request_timeout=20, connect_timeout=5
+            f"{self.api_url}{path}",
+            headers={"Authorization": f"token {token}"},
+            request_timeout=20,
+            connect_timeout=5,
+            ssl_options=self.tls,
         )
         response = await AsyncHTTPClient().fetch(request)
         return json.loads(response.body)

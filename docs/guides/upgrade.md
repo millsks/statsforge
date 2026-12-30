@@ -51,14 +51,14 @@ podman run --rm -v ./statsforge.toml:/etc/statsforge/statsforge.toml:ro,z \
 The others need the secrets, so they run in the namespace. [`deploy/k8s/jobs/check.yaml`](../../deploy/k8s/jobs/check.yaml) is a Job that runs all three. Put the new image in it, give it the settings you're about to deploy, and wait for it:
 
 ```
-kubectl create configmap statsforge-job-settings --from-file=statsforge.toml --dry-run=client -o yaml | kubectl apply -f -
+kubectl create configmap statsforge-job-settings --from-file=statsforge.toml --from-file=database-ca.crt --dry-run=client -o yaml | kubectl apply -f -
 kubectl delete job statsforge-check --ignore-not-found
 kubectl apply -f check.yaml
 kubectl wait --for=condition=complete job/statsforge-check --timeout=180s
 kubectl logs job/statsforge-check --all-containers
 ```
 
-If the wait runs out, the logs say what is wrong.
+Leave out `database-ca.crt` if your settings don't use one. If the wait runs out, the logs say what is wrong.
 
 ## 3. Deploy
 
@@ -71,6 +71,8 @@ Deploy the new image the way you always do.
 The copy holds the same private details as the hub's own tables, such as encrypted sign-in details. It needs as much room again, and is replaced by the next upgrade that changes the database.
 
 **It isn't a backup.** It's in the same database, so it doesn't help if that is lost. See [Back up, and recover](backup.md).
+
+**From a version without encryption,** first [set it up](encryption.md#set-it-up), change the addresses in `statsforge.toml` to `https://`, and have people save their work. Sessions that started before the upgrade can't talk to the new hub, so stop them all.
 
 ## Go back
 
@@ -94,7 +96,7 @@ kubectl exec deployment/statsforge -c hub -- python -m statsforge_hub.database s
 2. Run [`deploy/k8s/jobs/restore-database.yaml`](../../deploy/k8s/jobs/restore-database.yaml) with the **earlier** image, and the settings that belong to it:
 
    ```
-   kubectl create configmap statsforge-job-settings --from-file=statsforge.toml --dry-run=client -o yaml | kubectl apply -f -
+   kubectl create configmap statsforge-job-settings --from-file=statsforge.toml --from-file=database-ca.crt --dry-run=client -o yaml | kubectl apply -f -
    kubectl apply -f restore-database.yaml
    kubectl wait --for=condition=complete job/statsforge-restore-database --timeout=180s
    kubectl logs job/statsforge-restore-database

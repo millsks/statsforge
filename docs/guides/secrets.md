@@ -21,7 +21,7 @@ Files are safer than environment variables here. A file can change while the pro
 
 Make the keys and tokens with `openssl rand -hex 32`. A line break at the end of a file is ignored.
 
-Shared passwords for package sources are separate. See [Package sources](package-sources.md).
+Shared passwords for package sources are separate. See [Package sources](package-sources.md). So are the two authorities that sign certificates. See [Encrypt connections](encryption.md).
 
 ## Where to put them
 
@@ -38,6 +38,7 @@ On Kubernetes, the manifests expect these Secrets, with the file names above as 
 | `statsforge-hub` | `hub-database-password`, `oidc-client-secret`, `crypt-keys`, `cookie-secret` |
 | `statsforge-data` | `database-read-password`, `database-write-password`, and the two `object-storage` keys if you use them |
 | `statsforge-internal` | `proxy-token`, `gateway-token` |
+| `statsforge-certificates` | Four files that [one command makes](encryption.md#set-it-up) |
 
 ```
 openssl rand -hex 32 > proxy-token
@@ -75,6 +76,7 @@ Running sessions keep going, but people can't sign in or reach team data until t
 | --- | --- |
 | The proxy's copy of `proxy-token`, in `CONFIGPROXY_AUTH_TOKEN` | The proxy is a separate program that can't read it from a file |
 | Each session's own token, in `JUPYTERHUB_API_TOKEN` | JupyterHub starts sessions this way. It works only for that person's session, and ends with it. |
+| Each session's certificate and key, in `STATSFORGE_SESSION_CERTIFICATE` on its pod | The hub passes it like the token, so it needs no right to create Secrets. The session moves it to files before JupyterLab starts. |
 | A team's optional `team-<organization>--<team>` Secret | The team's own code reads these by name. Everyone who can start a session for the team can see them. |
 
 A test checks that no other process has a secret in its environment.

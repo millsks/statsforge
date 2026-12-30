@@ -19,7 +19,7 @@ What Statsforge runs, what each part listens on, and who connects to it. Use it 
 | 8090 | Test IdP | Browsers and the hub | Yes | No | `[oidc] server_url` |
 | 5433 | Local PostgreSQL | The hub and the gateway | Yes | No | The three database addresses |
 
-All of them use TCP and HTTP, except PostgreSQL, which uses its own protocol. Notebooks also use WebSockets on the web, hub and session ports, so anything in front of the web port must allow them.
+All of them use TCP. They speak HTTPS on Kubernetes and HTTP on your own computer, except PostgreSQL, which uses its own protocol. Notebooks also use WebSockets on the web, hub and session ports, so anything in front of the web port must allow them.
 
 Each notebook kernel opens six more random ports on 127.0.0.1. Only its own session uses them, and they need no firewall rule. PySpark, in the data engineering pack, opens ports of its own, starting with 4040 for its status page. Nothing outside the session can reach them on Kubernetes.
 
@@ -39,19 +39,19 @@ On Kubernetes, the manifests in `deploy/k8s` also hold the port numbers, so chan
 | **Test IdP** | `pixi run dev`, inside the same process | Made-up users | Local sign-in stops |
 | **Real IdP**, such as PingFederate | Not part of Statsforge | Sign-in and access checks | Nobody can sign in or start a session |
 
-On Kubernetes the proxy, hub and two gateways are four containers in one pod. They talk to each other over 127.0.0.1.
+On Kubernetes the proxy, hub and two gateways are four containers in one pod. They talk to each other over 127.0.0.1. A fifth runs first, and makes a [certificate](encryption.md) for each.
 
 ## Secrets each process holds
 
 | Process | Secrets |
 | --- | --- |
 | Proxy | The token the hub uses to control it |
-| Hub | Its database password, the OIDC client secret, the key that encrypts sign-in state, the cookie secret, the proxy and gateway tokens and, on Kubernetes, a service account token |
+| Hub | Its database password, the OIDC client secret, the key that encrypts sign-in state, the cookie secret, the proxy and gateway tokens and, on Kubernetes, a service account token and the key that signs sessions' certificates |
 | Data gateway | The passwords for the read role and the read/write role, and its own token for asking the hub |
 | Package gateway | The password or token for each shared package source, in files, and the same hub token as the data gateway |
-| Session | Its user's own hub token, any package tokens that person saved, plus any secrets in its team's `team-<organization>--<team>` Secret |
+| Session | Its user's own hub token, its certificate's key, any package tokens that person saved, plus any secrets in its team's `team-<organization>--<team>` Secret |
 
-Everything here is read from files, except the proxy's token and the session's own. See [Secrets](secrets.md).
+Everything here is read from files, except the proxy's token and the session's own. See [Secrets](secrets.md). On Kubernetes, each process also has the key to its own certificate.
 
 A session never holds a database password, a shared package password or a Kubernetes token.
 
@@ -85,10 +85,10 @@ For a Kubernetes or OpenShift deployment. Your own ports may differ from the usu
 
 | From | To | Usual port | Encrypted |
 | --- | --- | --- | --- |
-| Users | The Route or Ingress | 443 | Yes, TLS ends there |
+| Users | The Route or Ingress | 443 | Yes |
 | Users | IdP | 443 | Yes |
 | Hub | IdP | 443 | Yes |
-| Hub and gateway | PostgreSQL | 5432 | Only if you add `sslmode=verify-full` to the addresses |
+| Hub and gateway | PostgreSQL | 5432 | Yes, with [`sslmode=verify-full`](encryption.md#postgresql) in the addresses |
 | Package gateway | Package repositories | 443 | Yes |
 | Kubernetes nodes | Shared drives over NFS | 2049 | Depends on your storage |
 | Kubernetes nodes | Image registry | 443 | Yes |
@@ -116,11 +116,11 @@ Port 8001 isn't in the list because it listens only inside the pod. Health check
 
 The application's own outgoing traffic isn't limited by default. [Control where Statsforge can connect](network-rules.md) explains how to do that, and how to let sessions reach more.
 
-**Traffic between pods isn't encrypted yet.** Requests between the application and sessions use plain HTTP, including tokens and table data. [Issue 35](https://github.com/millsks/statsforge/issues/35) tracks this.
+**Traffic between pods is encrypted.** The hub, the proxy and sessions also check each other's certificates. [Encrypt connections](encryption.md) explains how.
 
 ## Bare metal
 
-The plan is to run the proxy, hub and both gateways as system services on one server, on the ports above. Only the web port should accept connections from other computers, behind a web server that handles TLS. Each session would be a separate process with its own Linux user. [Issue 20](https://github.com/millsks/statsforge/issues/20) tracks it.
+The plan is to run the proxy, hub and both gateways as system services on one server, on the ports above, [encrypted](encryption.md) in the same way as on Kubernetes. Only the web port should accept connections from other computers, behind a web server that handles TLS. Each session would be a separate process with its own Linux user. [Issue 20](https://github.com/millsks/statsforge/issues/20) tracks it.
 
 ## See it on your own computer
 

@@ -3,7 +3,9 @@
 [hub]
 public_url = "https://statsforge.example.com"
 packs_dir = "/app/packs"
-database_url = "postgresql://statsforge_hub@db.example.com:5432/statsforge?sslmode=require"
+# verify-full also checks that it really is your database. The file is the authority that signed its certificate. It isn't
+# secret, so it can go in the same ConfigMap as this file.
+database_url = "postgresql://statsforge_hub@db.example.com:5432/statsforge?sslmode=verify-full&sslrootcert=/etc/statsforge/database-ca.crt"
 spawner = "kubernetes"
 
 [oidc]
@@ -25,9 +27,9 @@ home_size = "10Gi"
 team_size = "50Gi"  # for each team's shared folder; a team can set its own storage_size
 
 [data]
-url = "http://statsforge:8082"
-database_read_url = "postgresql://statsforge_read@db.example.com:5432/statsforge?sslmode=require"
-database_write_url = "postgresql://statsforge_write@db.example.com:5432/statsforge?sslmode=require"
+url = "https://statsforge:8082"
+database_read_url = "postgresql://statsforge_read@db.example.com:5432/statsforge?sslmode=verify-full&sslrootcert=/etc/statsforge/database-ca.crt"
+database_write_url = "postgresql://statsforge_write@db.example.com:5432/statsforge?sslmode=verify-full&sslrootcert=/etc/statsforge/database-ca.crt"
 listen = "0.0.0.0"
 
 [platform]
@@ -49,7 +51,7 @@ pypi_index = "python-internal"
 
 # Sessions fetch packages through this service, which signs in for them.
 [package_gateway]
-url = "http://statsforge:8083"
+url = "https://statsforge:8083"
 listen = "0.0.0.0"
 
 # Teams publish packages of their own code here. The statsforge-team-packages claim in app.yaml keeps them.

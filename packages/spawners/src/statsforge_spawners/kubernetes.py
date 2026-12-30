@@ -2,18 +2,22 @@
 
 import json
 import os
+import secrets
 from pathlib import Path
 
 from jupyterhub.utils import exponential_backoff
 from kubernetes_asyncio.client.rest import ApiException
 from kubespawner import KubeSpawner
 from kubespawner.objects import make_pvc
+from statsforge_hub import certificates
 from statsforge_hub.settings import SESSION_PORT
 
 from . import SESSION_ENVIRONMENT, RemembersAccess, session_arguments, time_limits
+from .certificate import HasCertificate
 
 LABEL = "statsforge.dev"
 ENVIRONMENTS = "/app/.pixi/envs"  # where deploy/images/Containerfile puts them
+SESSIONS_SERVICE = "statsforge-sessions"  # gives each session a name that its certificate can hold
 NAMESPACE_FILE = Path("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
 
 
@@ -21,11 +25,11 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
     """KubeSpawner settings for one session. Kept free of side effects so it can be tested."""
     team, pack = launch.team, launch.pack
     # A pack without its own image runs from the application's, which holds an environment for each pack.
-    image, command, search_path = pack.image, "jupyterhub-singleuser", {}
+    image, command, python, search_path = pack.image, "jupyterhub-singleuser", "python", {}
     if not image:
         image = options.get("image", "")
         folder = f"{options.get('environments_dir', ENVIRONMENTS).rstrip('/')}/{pack.environment}/bin"
-        command, search_path = f"{folder}/{command}", {"PATH": f"{folder}:/usr/bin:/bin"}
+        command, python, search_path = f"{folder}/{command}", f"{folder}/python", {"PATH": f"{folder}:/usr/bin:/bin"}
 
     volumes = [
         {"name": "home", "persistentVolumeClaim": {"claimName": f"home-{launch.user_slug}"}},
@@ -52,7 +56,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
 
     return {
         "image": image,
-        "cmd": [command],
+        "cmd": [python, "-m", "statsforge_session", command],
         "args": session_arguments(projects),
         "notebook_dir": "/work",
         "port": SESSION_PORT,
@@ -125,7 +129,7 @@ class NoTeamFolder(Exception):
     jupyterhub_message = "Your team's shared folder couldn't be created. An administrator can find out why in the log."
 
 
-class TeamKubeSpawner(RemembersAccess, KubeSpawner):
+class TeamKubeSpawner(HasCertificate, RemembersAccess, KubeSpawner):
     # The volume is chosen on every launch and never restored from an earlier session.
     remember_pvc_name = False
     # Files outlive people, sessions and teams. The hub has no right to delete volumes either.
@@ -137,12 +141,33 @@ class TeamKubeSpawner(RemembersAccess, KubeSpawner):
         projects = settings.projects_for(launch.team)
         for name, value in pod_settings(launch, settings.kubernetes, settings.data.get("url", ""), projects).items():
             setattr(self, name, value)
+        # A new name each time, so nothing can connect to an earlier session's address by mistake.
+        host = f"{launch.team.name[:40].rstrip('-')}-{secrets.token_hex(6)}"
+        self.extra_pod_config = {
+            "hostname": host,
+            "subdomain": settings.kubernetes.get("sessions_service", SESSIONS_SERVICE),
+        }
+
+    def session_hosts(self):
+        return [f"{self.extra_pod_config['hostname']}.{self.extra_pod_config['subdomain']}"]
+
+    def _get_pod_url(self, pod):
+        # Read from the pod, because the hub also asks after a restart, when it has forgotten what it chose.
+        host, service = pod["spec"].get("hostname"), pod["spec"].get("subdomain")
+        if not (host and service and certificates.FOLDER in os.environ):
+            return super()._get_pod_url(pod)
+        return f"https://{host}.{service}:{self._get_pod_port(pod)}"
 
     async def start(self):
         if not self.image:
             await self._use_the_hubs_image()
         await self._create_the_teams_folder()
-        return await super().start()
+        # KubeSpawner would make a Secret and a Service for each session. This one needs neither.
+        encrypted, self.internal_ssl = self.internal_ssl, False
+        try:
+            return await super().start()
+        finally:
+            self.internal_ssl = encrypted
 
     async def _create_the_teams_folder(self):
         name = self.team_volume.metadata.name

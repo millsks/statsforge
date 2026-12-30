@@ -12,7 +12,9 @@ GUIDE = (ROOT / "docs" / "guides" / "deployment.md").read_text(encoding="utf-8")
 
 
 def manifests(name):
-    return {item["kind"]: item for item in yaml.safe_load_all((ROOT / "deploy/k8s" / name).read_text(encoding="utf-8"))}
+    """The first of each kind."""
+    items = list(yaml.safe_load_all((ROOT / "deploy/k8s" / name).read_text(encoding="utf-8")))
+    return {item["kind"]: item for item in reversed(items)}
 
 
 def table(heading):
@@ -52,7 +54,11 @@ def test_containers():
             continue
         assert " ".join(container["command"]) == command
         kind = {"Ready": "readinessProbe", "Live": "livenessProbe"}[check.split()[0]]
-        assert container[kind]["httpGet"]["path"] in check.split()
+        if name == "hub":
+            assert "tcpSocket" in container[kind] and "accepts connections" in check
+        else:
+            probe = container[kind]["httpGet"]
+            assert probe["path"] in check.split() and probe["scheme"] == "HTTPS"
         assert len({"readinessProbe", "livenessProbe"} & set(container)) == 1
 
 
@@ -74,8 +80,30 @@ def test_volumes():
     assert POD["automountServiceAccountToken"] is False
 
 
+def test_certificates():
+    """Each container gets its own folder, and only the one that runs first can sign for the application."""
+    (first,) = POD["initContainers"]
+    assert " ".join(first["command"]) in GUIDE
+    assert {item["name"] for item in first["env"]} == {"STATSFORGE_SETTINGS", "STATSFORGE_NAMESPACE"}
+    for name, container in CONTAINERS.items():
+        mounts = {mount["name"]: mount for mount in container["volumeMounts"]}
+        assert mounts["certificates"]["subPath"] == name and mounts["certificates"]["readOnly"] is True
+        assert "authorities" not in mounts
+    volumes = {volume["name"]: volume for volume in POD["volumes"]}
+    assert volumes["authorities"]["secret"]["secretName"] == "statsforge-certificates"
+    assert volumes["web-certificate"]["secret"] == {"secretName": "statsforge-web", "optional": True}
+    assert volumes["certificates"]["emptyDir"] == {"medium": "Memory"}
+
+
+def test_sessions_get_names():
+    items = yaml.safe_load_all((ROOT / "deploy/k8s/app.yaml").read_text(encoding="utf-8"))
+    (sessions,) = [item for item in items if item["metadata"]["name"] == "statsforge-sessions"]
+    assert sessions["spec"]["clusterIP"] == "None"
+    assert sessions["spec"]["selector"] == {"statsforge.dev/component": "session"}
+
+
 def test_security():
-    for container in CONTAINERS.values():
+    for container in (*POD["initContainers"], *CONTAINERS.values()):
         assert container["securityContext"] == {
             "allowPrivilegeEscalation": False,
             "readOnlyRootFilesystem": True,
@@ -120,7 +148,8 @@ def test_the_jobs_match_the_application():
     check = manifests("jobs/check.yaml")["Job"]["spec"]["template"]["spec"]
     assert [container["name"] for container in check["containers"]] == ["hub", "gateway", "packages"]
     assert [one for one in check["volumes"] if "secret" in str(one)] == [
-        volumes[name] for name in ("hub-secrets", "gateway-secrets", "packages-secrets", "source-secrets")
+        volumes[name]
+        for name in ("authorities", "hub-secrets", "gateway-secrets", "packages-secrets", "source-secrets")
     ]
     restore = manifests("jobs/restore-database.yaml")["Job"]["spec"]["template"]["spec"]
     guide = (ROOT / "docs" / "guides" / "upgrade.md").read_text(encoding="utf-8")

@@ -7,7 +7,7 @@ import devidp
 
 
 async def main():
-    devidp.serve("http://127.0.0.1:8090", "http://127.0.0.1:8000/hub/oauth_callback", Path("/run/idp/users.json"))
+    devidp.serve("http://127.0.0.1:8090", "https://127.0.0.1:8000/hub/oauth_callback", Path("/run/idp/users.json"))
     await asyncio.Event().wait()
 
 

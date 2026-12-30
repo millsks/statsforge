@@ -27,6 +27,7 @@ platforms = ["linux-64", "linux-aarch64", "mac"]
 jupyterhub = "6.*"
 oauthenticator = "17.*"
 jupyterhub-kubespawner = "7.*"
+cryptography = "*"
 psycopg2 = "*"
 
 [feature.hub.pypi-dependencies]
@@ -123,6 +124,7 @@ platforms = ["linux-64", "linux-aarch64", "mac"]
 [feature.previous-hub.dependencies]
 jupyterhub-base = "6.2.*"
 oauthenticator = "17.*"
+cryptography = "*"
 psycopg2 = "*"
 tomlkit = "*"
 

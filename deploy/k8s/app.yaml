@@ -20,6 +20,28 @@ spec:
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Makes a new certificate for each container below, every time the pod starts. Only this one can read the
+        # application's signing key. See docs/guides/encryption.md.
+        - name: certificates
+          image: statsforge:dev
+          command: [python, -m, statsforge_hub.certificates, issue, /etc/authorities, /certificates, --web=/etc/web]
+          env:
+            - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
+            - name: STATSFORGE_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: settings, mountPath: /etc/statsforge }
+            - { name: authorities, mountPath: /etc/authorities, readOnly: true }
+            - { name: web-certificate, mountPath: /etc/web, readOnly: true }
+            - { name: certificates, mountPath: /certificates }
       containers:
         - name: proxy
           image: statsforge:dev
@@ -29,8 +51,20 @@ spec:
             - --port=8000
             - --api-ip=127.0.0.1 # only this pod can change routes
             - --api-port=8001
-            - --default-target=http://127.0.0.1:8081
-            - --error-target=http://127.0.0.1:8081/hub/error
+            - --default-target=https://127.0.0.1:8081
+            - --error-target=https://127.0.0.1:8081/hub/error
+            - --ssl-key=/etc/statsforge-certificates/web.key
+            - --ssl-cert=/etc/statsforge-certificates/web.crt
+            - --api-ssl-key=/etc/statsforge-certificates/tls.key
+            - --api-ssl-cert=/etc/statsforge-certificates/tls.crt
+            - --api-ssl-ca=/etc/statsforge-certificates/application-ca.crt
+            - --api-ssl-request-cert
+            - --api-ssl-reject-unauthorized
+            - --client-ssl-key=/etc/statsforge-certificates/tls.key
+            - --client-ssl-cert=/etc/statsforge-certificates/tls.crt
+            - --client-ssl-ca=/etc/statsforge-certificates/all-ca.crt
+            - --client-ssl-request-cert
+            - --client-ssl-reject-unauthorized
           env: # the proxy can't read its token from a file
             - name: CONFIGPROXY_AUTH_TOKEN
               valueFrom:
@@ -42,11 +76,9 @@ spec:
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { memory: 512Mi }
-          securityContext: &locked
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: { drop: [ALL] }
+          securityContext: *locked
           volumeMounts:
+            - { name: certificates, mountPath: /etc/statsforge-certificates, subPath: proxy, readOnly: true }
             - { name: proxy-tmp, mountPath: /tmp }
 
         - name: hub
@@ -55,10 +87,11 @@ spec:
           env:
             - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
             - { name: STATSFORGE_RUN_DIR, value: /run/statsforge }
+            - { name: STATSFORGE_CERTIFICATES, value: /etc/statsforge-certificates }
           ports:
             - { name: hub, containerPort: 8081 }
-          readinessProbe:
-            httpGet: { path: /hub/health, port: hub }
+          readinessProbe: # Kubernetes has no certificate, so the hub wouldn't answer it
+            tcpSocket: { port: hub }
           resources:
             requests: { cpu: 200m, memory: 512Mi }
             limits: { memory: 1Gi }
@@ -66,6 +99,7 @@ spec:
           volumeMounts:
             - { name: settings, mountPath: /etc/statsforge }
             - { name: hub-secrets, mountPath: /etc/statsforge-secrets, readOnly: true }
+            - { name: certificates, mountPath: /etc/statsforge-certificates, subPath: hub, readOnly: true }
             - { name: run, mountPath: /run/statsforge }
             - { name: hub-tmp, mountPath: /tmp }
             - { name: kubernetes-token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
@@ -75,12 +109,13 @@ spec:
           command: [python, -m, statsforge_gateway.server]
           env:
             - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
-            - { name: STATSFORGE_HUB_API_URL, value: "http://127.0.0.1:8081/hub/api" }
+            - { name: STATSFORGE_HUB_API_URL, value: "https://127.0.0.1:8081/hub/api" }
+            - { name: STATSFORGE_CERTIFICATES, value: /etc/statsforge-certificates }
           ports:
             - { name: data, containerPort: 8082 }
           # Not a readiness check, so a gateway problem restarts it without taking sign-in down.
           livenessProbe:
-            httpGet: { path: /health, port: data }
+            httpGet: { path: /health, port: data, scheme: HTTPS }
             initialDelaySeconds: 15
           resources:
             # Without a request, Kubernetes reserves the whole limit.
@@ -90,6 +125,7 @@ spec:
           volumeMounts:
             - { name: settings, mountPath: /etc/statsforge }
             - { name: gateway-secrets, mountPath: /etc/statsforge-secrets, readOnly: true }
+            - { name: certificates, mountPath: /etc/statsforge-certificates, subPath: gateway, readOnly: true }
             - { name: gateway-tmp, mountPath: /tmp }
 
         - name: packages # the only container that can sign in to package repositories
@@ -97,12 +133,13 @@ spec:
           command: [python, -m, statsforge_gateway.packages]
           env:
             - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
-            - { name: STATSFORGE_HUB_API_URL, value: "http://127.0.0.1:8081/hub/api" }
+            - { name: STATSFORGE_HUB_API_URL, value: "https://127.0.0.1:8081/hub/api" }
+            - { name: STATSFORGE_CERTIFICATES, value: /etc/statsforge-certificates }
             - { name: STATSFORGE_SOURCE_SECRETS, value: /etc/statsforge-sources }
           ports:
             - { name: packages, containerPort: 8083 }
           livenessProbe:
-            httpGet: { path: /health, port: packages }
+            httpGet: { path: /health, port: packages, scheme: HTTPS }
             initialDelaySeconds: 15
           resources:
             requests: { cpu: 100m, memory: 128Mi }
@@ -112,9 +149,16 @@ spec:
             - { name: settings, mountPath: /etc/statsforge }
             - { name: packages-secrets, mountPath: /etc/statsforge-secrets, readOnly: true }
             - { name: source-secrets, mountPath: /etc/statsforge-sources, readOnly: true }
+            - { name: certificates, mountPath: /etc/statsforge-certificates, subPath: packages, readOnly: true }
             - { name: packages-tmp, mountPath: /tmp }
             - { name: team-packages, mountPath: /var/lib/statsforge/team-packages }
       volumes:
+        - name: authorities
+          secret: { secretName: statsforge-certificates }
+        # Your own certificate for the web port, if you have one: tls.crt and tls.key.
+        - name: web-certificate
+          secret: { secretName: statsforge-web, optional: true }
+        - { name: certificates, emptyDir: { medium: Memory } } # never written to a disk
         # Each container mounts only its own. Kubernetes updates these files when a Secret changes.
         - name: hub-secrets
           projected:
@@ -167,7 +211,8 @@ spec:
   accessModes: [ReadWriteOnce] # only the application's pod uses it
   resources: { requests: { storage: 10Gi } }
 ---
-# Point your Route or Ingress at the "web" port and terminate TLS there. Sessions use the others.
+# Point your Route or Ingress at the "web" port. It speaks HTTPS too, so tell your Route to re-encrypt. Sessions use the
+# others.
 apiVersion: v1
 kind: Service
 metadata:
@@ -179,3 +224,14 @@ spec:
     - { name: hub, port: 8081, targetPort: hub }
     - { name: data, port: 8082, targetPort: data }
     - { name: packages, port: 8083, targetPort: packages }
+---
+# Gives each session's pod a name, such as fraud-analytics-1a2b.statsforge-sessions, for its certificate to hold. It
+# has no address of its own and forwards nothing.
+apiVersion: v1
+kind: Service
+metadata:
+  name: statsforge-sessions
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { statsforge.dev/component: session }
