@@ -91,6 +91,7 @@ For a Kubernetes or OpenShift deployment. Your own ports may differ from the usu
 | Users | IdP | 443 | Yes |
 | Hub | IdP | 443 | Yes |
 | Hub | Your mail server, for [emails about jobs](jobs.md#hear-about-problems) | 587 | Yes, unless you turn it off |
+| Hub | Teams, Slack or another service, if you send [alerts](jobs.md#teams-slack-and-other-services) there | 443 | Yes |
 | Hub and gateway | PostgreSQL | 5432 | Yes, with [`sslmode=verify-full`](encryption.md#postgresql) in the addresses |
 | Package gateway | Package repositories | 443 | Yes |
 | Kubernetes nodes | Shared drives over NFS | 2049 | Depends on your storage |

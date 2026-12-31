@@ -519,7 +519,7 @@ const CAN=[
 ['Upgrade and go back','Commands update a platform folder, check settings and secrets, and put the hub’s database back. Your pipeline does the installing.','platform.py, check.py, database.py'],
 ['Recover from a loss','A guide lists what your backups have to include. CI restores everything into an empty namespace.','<a href="'+GH+'docs/guides/backup.md">Guide</a>, test_restore.py'],
 ['Run on Kubernetes','One namespace, one image, four containers, and a pod for each session.','deploy/k8s, kubernetes.py']];
-const PLAN=[[47,'Menus and forms that write the Python'],[48,'A first draft of Python from SAS code'],[52,'Jobs that follow each other, and alerts in Teams or Slack'],[50,'Other databases and warehouses'],[54,'Shared results for people who don’t write code'],[56,'Model registration and monitoring'],[59,'An admin page'],[20,'Running on a server without Kubernetes']];
+const PLAN=[[47,'Menus and forms that write the Python'],[48,'A first draft of Python from SAS code'],[52,'Jobs that follow each other or wait for data'],[50,'Other databases and warehouses'],[54,'Shared results for people who don’t write code'],[56,'Model registration and monitoring'],[59,'An admin page'],[20,'Running on a server without Kubernetes']];
 const STOPS=['proxy','hub','data','pack','session','pg','idp'];
 const LANE={b:'Browser',p:'Proxy',h:'Hub',i:'IdP',s:'Session',g:'Data gateway',k:'Package gateway',d:'PostgreSQL',f:'SAS drive',r:'Package source',c:'Kubernetes'};
 // title, lanes, steps [from,to,title,text,code file,function]
@@ -577,7 +577,7 @@ const F=[
 ['h','s','A session starts for this run','It has an empty home folder and the team’s libraries. Only the scheduler can start one for this account.',HU+'launch.py','resolve_job'],
 ['s','h','It fetches the code and runs it','The hub has kept a copy, so edits made since then change nothing. The log goes back to the hub while it runs.',SA+'job_runner.py','run'],
 ['s','g','Data comes the usual way','The gateway asks the hub what the account may reach now, as it does for a person.',GW+'access.py','decide'],
-['h','s','The end','The hub saves how it went and removes the session. A failed run is tried again if the job asks for that, and otherwise people get an email. If the entitlement goes away while the job runs, the session stops within five minutes.',HU+'jobs_api.py','OwnRun']]],
+['h','s','The end','The hub saves how it went and removes the session. A failed run is tried again if the job asks for that, and otherwise people are told. If the entitlement goes away while the job runs, the session stops within five minutes.',HU+'jobs_api.py','OwnRun']]],
 ['Lose access','ihsg',[
 ['i','i','Someone removes Ana from the team','Nothing tells Statsforge. It has to ask.','',''],
 ['h','i','The hub checks again','It does so every five minutes for each person with a running session, even an idle one, and up to ten people at once.',HU+'recheck.py','AccessRecheck.run'],
@@ -615,7 +615,7 @@ const FILES=[
 ['hub',HU+'jobs.py','Starts scheduled jobs when they are due, and follows them until they end.','Scheduler, next_time, latest_and_next, waits_for_approval',T+'test_jobs.py',1],
 ['hub',HU+'job_access.py','Signs in as a team’s job account, and checks the token it gets.','JobSignIn, groups_for, account_team',T+'test_jobs.py',1],
 ['hub',HU+'job_store.py','The tables that hold jobs, their runs and the alerts about them.','JobStore',T+'test_jobs.py'],
-['hub',HU+'job_alerts.py','Emails people when a job fails, is late or works again. Alerts wait in the database until the mail server takes them.','connect, write, Mailer',T+'test_jobs.py'],
+['hub',HU+'job_alerts.py','Tells people when a job fails, is late or works again: by email, in Teams or Slack, or through any service.','describe, Mailer, Poster, for_slack, for_teams',T+'test_jobs.py'],
 ['hub',HU+'jobs_api.py','What sessions ask the hub about jobs, and who may do what.','Job, JobAction, Run, OwnRun, handlers','tests/test_end_to_end.py',1],
 ['hub',HU+'recheck.py','Checks everyone with a running session on a timer, and ends sessions that have run too long.','AccessRecheck, stop_long_sessions',T+'test_recheck.py',1],
 ['hub',HU+'secretfiles.py','Reads each secret from its own file.','SecretFiles, SecretError',T+'test_secretfiles.py',1],

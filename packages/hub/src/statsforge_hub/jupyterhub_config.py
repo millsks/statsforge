@@ -11,7 +11,7 @@ from statsforge_hub.database import before_start, hub_address
 from statsforge_hub.dburl import HubDatabaseError, check_schema
 from statsforge_hub.hooks import make_apply_user_options, make_options_form, options_from_form
 from statsforge_hub.job_access import JOB_SECRETS, job_secret
-from statsforge_hub.job_alerts import Mailer
+from statsforge_hub.job_alerts import senders as alert_senders
 from statsforge_hub.job_store import JobStore
 from statsforge_hub.jobs import Scheduler
 from statsforge_hub.jobs_api import handlers as job_handlers
@@ -108,7 +108,7 @@ c.Spawner.options_form = make_options_form(settings)
 c.Spawner.options_from_form = options_from_form
 
 # Scheduled jobs. See docs/guides/jobs.md.
-schedulers, mailers = [], []
+schedulers, senders = [], []
 
 
 def start_scheduler(app):
@@ -118,12 +118,10 @@ def start_scheduler(app):
     store = JobStore(c.JupyterHub.db_url)
     schedulers.append(Scheduler(settings, store, app.users, app.authenticator, address, jobs_token, tls))
     schedulers[0].start()
-    if settings.email:
-        address = hub["public_url"].rstrip("/")
-        mailers.append(
-            Mailer(settings.email, store, lambda: secrets.get("email-password"), address, app.authenticator.log)
-        )
-        mailers[0].start()
+    given = store, hub["public_url"].rstrip("/"), app.authenticator.log
+    senders.extend(alert_senders(settings, secrets, *given))
+    for sender in senders:
+        sender.start()
     return job_handlers(schedulers[0])
 
 

@@ -58,24 +58,26 @@ jobs.create(
     retries=2,
     retry_minutes=10,  # try again twice, ten minutes apart
     late_after=60,  # it should be done an hour after it was due
-    notify=["fraud-ops@example.com"],
+    notify=["fraud-ops@example.com", "fraud-teams"],  # an address, and a channel that an administrator set up
 )
+
+jobs.try_alert("fraud-teams")  # sends a test
 ```
 
-| Email says | When |
+| The alert says | When |
 | --- | --- |
 | The job **failed** | A scheduled run failed, with every retry used up |
 | The job **is late** | A run isn't done `late_after` minutes after it was due, for any reason. The run goes on. |
 | The job **works again** | The first run that succeeds after a failure that people heard about |
 
-- **One email a day at most** while a job keeps failing or keeps being late.
-- **No email for runs that someone asked for,** or that someone stopped. They know already.
-- **The email never holds the log,** or anything else that the job wrote. A [data rule](data-rules.md) may hide that from the person who reads it. It says how to open the log in Statsforge.
-- **An administrator can set addresses for a whole team.** They hear about all of its jobs, along with the job's own `notify`.
+- **One alert a day at most** while a job keeps failing or keeps being late.
+- **No alert for runs that someone asked for,** or that someone stopped. They know already.
+- **An alert never holds the log,** or anything else that the job wrote. A [data rule](data-rules.md) may hide that from the person who reads it. It says how to open the log in Statsforge.
+- **An administrator can set `notify` for a whole team.** They hear about all of its jobs, along with the job's own `notify`.
 
 **Before you use `retries`,** make sure that running the program twice does no harm. A retry runs all of it again, with the same scheduled time. Saving a whole table is safe. Adding rows to one can add them twice. A job isn't tried again if it needs approval, has lost its access or was changed, paused or stopped.
 
-If Statsforge itself is down, no email comes until it's back. Let your company's own monitoring watch the web address.
+If Statsforge itself is down, no alert comes until it's back. Let your company's own monitoring watch the web address.
 
 ## When something is late
 
@@ -149,7 +151,7 @@ client_id = "statsforge-fraud-jobs"
 max_running = 2  # at the same time; others wait
 max_hours = 12   # then a run is stopped
 keep_runs = 50   # of each job, with their logs
-notify = ["fraud-ops@example.com"]  # hears about all of the team's jobs; needs [email]
+notify = ["fraud-ops@example.com"]  # hears about all of the team's jobs
 ```
 
 The numbers are the defaults. Jobs don't count toward `max_sessions`, so allow for them in the namespace's quota. Each uses the team's `cpu_limit` and `mem_limit`.
@@ -200,7 +202,58 @@ domains = ["example.com"]  # nobody anywhere else can get email
 
 On your own computer, `pixi run dev` has a small mail server. It keeps every email in `.dev/mail` and sends nothing.
 
-Teams, Slack and calls to other services come next, in [issue 52](https://github.com/millsks/statsforge/issues/52).
+## Teams, Slack and other services
+
+Give each destination a name. Jobs then use the name in `notify`.
+
+```toml
+[alert_channels.fraud-teams]
+kind = "teams"
+teams = ["retail-banking/fraud-analytics"]  # who may use it: teams or organizations; leave it out for everyone
+
+[alert_channels.fraud-slack]
+kind = "slack"
+```
+
+**The address is a secret,** because anyone who has it can post there. Put it in a file named after the channel, in the Secret `statsforge-alerts`. Locally, that is `.dev/secrets/alerts/fraud-teams`.
+
+| Kind | Where the address comes from |
+| --- | --- |
+| `teams` | In the Workflows app in Teams, the workflow that posts to a channel when a webhook request is received. The older incoming webhook connectors aren't supported. |
+| `slack` | A Slack app with incoming webhooks turned on |
+
+A Teams workflow belongs to the person who made it. If they leave, it can stop, so use a shared account or add a second owner.
+
+**For anything else,** such as PagerDuty, ServiceNow or a service of your own, describe the call:
+
+```toml
+[alert_channels.on-call]
+kind = "api"
+url = "https://events.pagerduty.com/v2/enqueue"
+
+[alert_channels.on-call.body]
+routing_key = "{secret}"
+event_action = "trigger"
+dedup_key = "{team}/{job}"
+payload = { summary = "{title}", source = "Statsforge", severity = "error" }
+
+[alert_channels.on-call.body_works]  # when the job works again
+routing_key = "{secret}"
+event_action = "resolve"
+dedup_key = "{team}/{job}"
+```
+
+- It's an HTTPS `POST` with JSON. Without `body`, it sends all of the values below.
+- Add `headers = { Authorization = "Bearer {secret}" }` if the service wants a token there.
+- `{secret}` comes from the file named after the channel. The rest are `{event}` (`failed`, `late`, `works` or `test`), `{title}`, `{team}`, `{job}`, `{run}`, `{due}`, `{reason}` and `{text}`, which is everything as plain text.
+
+**These also apply to every kind of channel:**
+
+- `ca_file` names your company's own certificate authority, if it needs one.
+- The hub makes the call. If it needs a proxy to get out, set `HTTPS_PROXY` on the hub's container, and `NO_PROXY` for everything inside.
+- Each channel has its own copy of an alert, so one that is down doesn't hold up the others. It is tried for a day.
+
+**None of these has been tried with a real Teams, Slack or PagerDuty yet.** Tests use a stand-in that checks what it is sent. Use `jobs.try_alert` to see yours.
 
 ## What PostgreSQL has to do
 
@@ -214,4 +267,4 @@ Every change and every run is written as a line that starts with `audit`: `job-s
 
 ## Not built yet
 
-Jobs that follow each other or wait for a file, alerts through Teams or Slack, and starting a job from a company scheduler such as Autosys are in [issue 52](https://github.com/millsks/statsforge/issues/52). There is no page for jobs in the browser yet, only these functions.
+Jobs that follow each other or wait for a file, and starting a job from a company scheduler such as Autosys are in [issue 52](https://github.com/millsks/statsforge/issues/52). There is no page for jobs in the browser yet, only these functions.

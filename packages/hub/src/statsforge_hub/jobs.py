@@ -292,33 +292,42 @@ class Scheduler:
             elif run["state"] in (FAILED, STOPPED) and run["tell"] and not run["asked_by"]:
                 if not job["told_failed"] or now() - job["told_failed"] >= QUIET_FOR:
                     kind = FAILURE
-            alert = self._alert(kind, run, job, team)
-            if alert and kind == FAILURE:
+            alerts = self._alerts(kind, run, job, team)
+            if alerts and kind == FAILURE:
                 changes = {"told_failed": now()}
-            self.store.handle(run, job, changes, alert)
+            self.store.handle(run, job, changes, alerts)
 
     async def _notice_late(self):
         teams = self.teams()
         for run in self.store.late(now()):
             job, team = self.store.job(run["team"], run["job_name"]), teams.get(run["team"])
             if not job or job["id"] != run["job_id"] or not team or not team.jobs:
-                self.store.told_late(run, None, {}, None)
+                self.store.told_late(run)
             elif job["told_late"] and now() - job["told_late"] < QUIET_FOR:
-                self.store.told_late(run, None, {}, None)
+                self.store.told_late(run)
             else:
-                alert = self._alert(LATE, run, job, team)
-                self.store.told_late(run, job, {"told_late": now()} if alert else {}, alert)
+                alerts = self._alerts(LATE, run, job, team)
+                self.store.told_late(run, job, {"told_late": now()} if alerts else {}, alerts)
 
-    def _alert(self, kind: str | None, run: dict, job: dict, team) -> dict | None:
-        """What an email needs to know, or nothing if there is nobody to tell."""
-        recipients = sorted({*team.jobs.notify, *job["notify"]})
-        if not (kind and recipients and self.settings.email):
-            return None
+    def _alerts(self, kind: str | None, run: dict, job: dict, team) -> list[dict]:
+        """One for each way of telling people, or none if there is nobody to tell."""
+        if not kind:
+            return []
         state = "It hasn't started." if run["state"] == WAITING else "It is still running."
         about = {"title": team.title, "time_zone": job["time_zone"], "attempt": run["attempt"], "state": state}
         about |= {"reason": run["reason"]}
         about |= {name: run[name].isoformat() for name in ("due", "ended", "late_at") if run[name]}
-        return {"kind": kind, "channel": EMAIL, "recipients": json.dumps(recipients), "about": json.dumps(about)}
+        return self.addressed(kind, about, {*team.jobs.notify, *job["notify"]}, team)
+
+    def addressed(self, kind: str, about: dict, notify, team) -> list[dict]:
+        """Channels may have gone from the settings since a job named them."""
+        alert = {"team": team.key, "kind": kind, "about": json.dumps(about), "recipients": "[]"}
+        people = sorted(one for one in notify if "@" in one)
+        channels = [self.settings.channels[one] for one in sorted(notify) if one in self.settings.channels]
+        found = [alert | {"channel": channel.name} for channel in channels if channel.open_to(team.key)]
+        if people and self.settings.email:
+            found.append(alert | {"channel": EMAIL, "recipients": json.dumps(people)})
+        return found
 
     def _end(self, run: dict, state: str, reason: str, final: bool = False, tell: bool = True) -> bool:
         ended = self.store.change_run(run["id"], state=state, reason=reason, final=final, tell=tell)

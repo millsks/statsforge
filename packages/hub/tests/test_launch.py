@@ -305,13 +305,38 @@ def test_a_teams_job_account_has_to_make_sense(tmp_path, line, message):
         ('domains = ["example.com"]', "", "email.domains"),
         ('domains = ["example.com"]', 'domains = ["example.com"]\npassword = "x"', "unknown setting password"),
         ('jobs.client_id = "statsforge-dev-fraud-jobs"', 'jobs = { client_id = "a", notify = ["x@y.org"] }', "x@y.org"),
-        ('jobs.client_id = "statsforge-dev-fraud-jobs"', 'jobs = { client_id = "a", notify = "x" }', "is a list"),
+        (
+            'jobs.client_id = "statsforge-dev-fraud-jobs"',
+            'jobs = { client_id = "a", notify = "x" }',
+            "notify is a list",
+        ),
     ],
 )
 def test_the_mail_server_has_to_make_sense(tmp_path, old, new, message):
     text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
     assert old in text
     (tmp_path / "statsforge.toml").write_text(text.replace(old, new), encoding="utf-8")
+    (tmp_path / "packs").symlink_to(ROOT / "packs")
+    with pytest.raises(SettingsError, match=message):
+        load_settings(tmp_path / "statsforge.toml")
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ('kind = "irc"', "kind is"),
+        ('kind = "slack"\nurl = "https://hooks.slack.com/x"', "goes in a secret called ops"),
+        ('kind = "teams"\nsecret = "x"', "secret"),
+        ('kind = "api"', "https://"),
+        ('kind = "api"\nurl = "http://example.com"', "https://"),
+        ('kind = "api"\nurl = "https://example.com/{secret}"', "end up in logs"),
+        ('kind = "api"\nurl = "https://example.com"\nbody = "x"', "are tables"),
+        ('kind = "slack"\nteams = ["nowhere"]', "teams is a list"),
+    ],
+)
+def test_alert_channels_have_to_make_sense(tmp_path, text, message):
+    settings = (ROOT / "statsforge.toml").read_text(encoding="utf-8") + f"\n[alert_channels.ops]\n{text}\n"
+    (tmp_path / "statsforge.toml").write_text(settings, encoding="utf-8")
     (tmp_path / "packs").symlink_to(ROOT / "packs")
     with pytest.raises(SettingsError, match=message):
         load_settings(tmp_path / "statsforge.toml")

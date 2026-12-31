@@ -14,9 +14,11 @@ from tornado import web
 
 from .claims import is_slug
 from .job_access import JobAccessRefused, is_account
+from .job_alerts import TEST
 from .job_store import ACTIVE, FAILED, RUNNING, STARTING, STOPPED, SUCCEEDED, now
 from .jobs import SERVER, JobError, check_schedule, claims_in, may_see, next_time, waits_for_approval
 from .launch import has_write_role
+from .settings import SettingsError, check_notify
 
 SCOPE = "access:servers!server="
 HIDDEN = "This run could see data that is hidden from you, so its log and output are too."
@@ -72,6 +74,13 @@ class _Handler(APIHandler):
         if found := self.store.job(team.key, name):
             return found
         raise web.HTTPError(404, f"No job called {name!r}.")
+
+    def recipients(self, given, team) -> list[str]:
+        settings = self.scheduler.settings
+        try:
+            return list(check_notify(given, team.key, settings.email, settings.channels))
+        except SettingsError as error:
+            raise web.HTTPError(400, str(error)) from None
 
     def audit(self, event: str, **about):
         self.log.info("audit %s", json.dumps({"event": event, **about}))
@@ -182,7 +191,7 @@ class Job(_Handler):
         }
         return {
             **minutes,
-            "notify": self._recipients(body.get("notify", [])),
+            "notify": self.recipients(body.get("notify", []), team),
             "file": file,
             "code": code,
             "code_hash": hashlib.sha256(code).hexdigest(),
@@ -197,17 +206,6 @@ class Job(_Handler):
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= most:
             raise web.HTTPError(400, f"{name} is a whole number, and {most} at most.")
         return value
-
-    def _recipients(self, given) -> list[str]:
-        email = self.scheduler.settings.email
-        if given and not email:
-            raise web.HTTPError(400, "Statsforge can't send email yet. An administrator has to set that up first.")
-        if not isinstance(given, list) or len(given) > 10:
-            raise web.HTTPError(400, "notify is a list of up to 10 email addresses.")
-        for one in given:
-            if not isinstance(one, str) or not email.allows(one):
-                raise web.HTTPError(400, f"{one!r} can't get email from here. Use {email.where()}.")
-        return sorted({one.lower() for one in given})
 
     async def delete(self, name):
         user, team, _ = self.person()
@@ -257,6 +255,17 @@ class JobAction(_Handler):
         if body.get("code_hash") != job["code_hash"]:
             raise web.HTTPError(409, "The job has changed since you looked at it. Look again, then approve it.")
         self.store.change_job(job["id"], approved_by=user, approved_for=account)
+
+
+class TryAlert(_Handler):
+    async def post(self):
+        """Send a test, because a wrong channel shows only when something goes out."""
+        user, team, _ = self.person()
+        notify = self.recipients((self.get_json_body() or {}).get("notify", []), team)
+        about = {"title": team.title, "asked_by": user}
+        self.store.add_test(self.scheduler.addressed(TEST, about, notify, team))
+        self.audit("job-alert-test", user=user, team=team.key, notify=notify)
+        self.answer({})
 
 
 class Runs(_Handler):
@@ -370,5 +379,6 @@ def handlers(scheduler) -> list:
         ("/api/statsforge/runs", Runs, about),
         (f"/api/statsforge/runs/{run}", Run, about),
         (f"/api/statsforge/runs/{run}/(output)", Run, about),
+        ("/api/statsforge/try-alert", TryAlert, about),
         ("/api/statsforge/own-run", OwnRun, about),
     ]

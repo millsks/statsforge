@@ -103,7 +103,7 @@ class Job:
         if about["late_after"]:
             lines.append(f"Late: if it isn't done {about['late_after']} minutes after it was due")
         if about["notify"]:
-            lines.append(f"Email goes to: {', '.join(about['notify'])}")
+            lines.append(f"Tells: {', '.join(about['notify'])}")
         if self.needs_approval_for:
             lines.append(f"Needs approval, because it can see: {', '.join(self.needs_approval_for)}")
         return "\n".join([*lines, "", self.code])
@@ -138,7 +138,7 @@ def create(
     runs only when someone asks.
 
     ``retries`` is how often to try again after a failure, ``retry_minutes`` apart. ``notify`` lists the email
-    addresses to tell when it fails, or isn't done ``late_after`` minutes after it was due.
+    addresses and channels to tell when it fails, or isn't done ``late_after`` minutes after it was due.
     """
     path = Path(file)
     if not path.is_file():
@@ -267,6 +267,11 @@ def resume(name: str) -> None:
 def delete(name: str) -> None:
     """Remove a job, and stop it if it is running. Its earlier runs stay for 90 days."""
     _ask("DELETE", _path(name))
+
+
+def try_alert(notify: str | list[str]) -> None:
+    """Send a test to email addresses or channels, to see that it arrives."""
+    _ask("POST", "try-alert", json={"notify": [notify] if isinstance(notify, str) else list(notify)})
 
 
 def approve(job: Job) -> None:

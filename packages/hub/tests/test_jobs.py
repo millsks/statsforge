@@ -13,6 +13,7 @@ import threading
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -26,16 +27,18 @@ from statsforge import devmail
 from statsforge_hub import certificates, job_alerts, jobs
 from statsforge_hub.claims import EntitlementRules
 from statsforge_hub.job_access import JobAccessRefused, JobSignIn, account_name, account_team, groups_for
-from statsforge_hub.job_alerts import Mailer
+from statsforge_hub.job_alerts import Mailer, Poster
 from statsforge_hub.job_store import FAILED, RUNNING, SKIPPED, STARTING, STOPPED, SUCCEEDED, WAITING, JobStore, now
 from statsforge_hub.jobs import JobError, Scheduler, check_schedule, latest_and_next, next_time
-from statsforge_hub.settings import Email, JobAccount, Team
+from statsforge_hub.settings import Channel, Email, JobAccount, SettingsError, Team, check_notify
 from tornado.testing import bind_unused_port
 
 FRAUD = Team("retail", "fraud", "Fraud", 5, 1, "1G", jobs=JobAccount("fraud-jobs"))
 CREDIT = Team("retail", "credit", "Credit", 5, 1, "1G", jobs=JobAccount("credit-jobs", max_running=1))
 SETTINGS = SimpleNamespace(
     organizations={"retail": SimpleNamespace(teams={"fraud": FRAUD, "credit": CREDIT})},
+    email=None,
+    channels={},
     team=lambda key: {"retail/fraud": FRAUD, "retail/credit": CREDIT}.get(key),
 )
 CHICAGO = "America/Chicago"
@@ -428,6 +431,21 @@ def test_the_hub_is_asked_first_whether_it_is_up(store, hub):
 EMAIL = Email("127.0.0.1", 25, "statsforge@example.com", ("example.com",), "none")
 
 
+CHANNELS = {
+    "ops-teams": Channel("ops-teams", "teams"),
+    "ops-slack": Channel("ops-slack", "slack"),
+    "credit-only": Channel("credit-only", "slack", teams=("retail/credit",)),
+    "pager": Channel(
+        "pager",
+        "api",
+        url="http://127.0.0.1:1/x",
+        headers={"X-Token": "{secret}"},
+        body={"key": "{team}/{job}", "severity": 3, "tags": ["{event}"], "summary": "{title}", "odd": "{nothing} {}"},
+        body_works={"key": "{team}/{job}", "resolve": True},
+    ),
+}
+
+
 @pytest.fixture
 def mailing(monkeypatch):
     monkeypatch.setattr(SETTINGS, "email", EMAIL, raising=False)
@@ -664,3 +682,143 @@ def test_an_old_email_is_given_up(store, hub, mailing, monkeypatch):
 )
 def test_email_goes_only_to_our_own_addresses(address, allowed):
     assert EMAIL.allows(address) is allowed
+
+
+# --- Teams, Slack and other services
+
+
+class Service:
+    """Whatever is at the other end. ``answers`` are the first statuses it gives."""
+
+    def __init__(self, *answers):
+        self.got, self.answers, service = [], list(answers), self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                status = service.answers.pop(0) if service.answers else 202
+                if status < 300:
+                    service.got.append((dict(self.headers), body))
+                self.send_response(status)
+                if status == 302:
+                    self.send_header("Location", "/elsewhere")
+                self.end_headers()
+
+            do_GET = do_POST
+
+            def log_message(self, *arguments):
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}/hook"
+
+
+def tell(store, name, service, secret=None):
+    channel = CHANNELS[name]
+    if channel.kind == "api":
+        channel = replace(channel, url=service.url)
+    log, address = logging.getLogger("post"), "https://statsforge.example.com"
+    poster = Poster(channel, store, lambda: secret or service.url, address, log)
+    asyncio.run(poster.send())
+    return poster
+
+
+@pytest.fixture
+def posting(monkeypatch):
+    monkeypatch.setattr(SETTINGS, "channels", CHANNELS)
+    monkeypatch.setattr(job_alerts.time, "sleep", lambda seconds: None)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+
+def test_each_way_of_telling_people_gets_its_own_copy(store, hub, mailing, posting):
+    # A channel that is gone, or that belongs to another team, is left out.
+    an_alert(store, hub, "ops@example.com", "ops-teams", "ops-slack", "gone", "credit-only")
+    assert [len(store.alerts(name)) for name in ("email", "ops-teams", "ops-slack", "gone", "credit-only")] == [
+        *(1, 1, 1),
+        *(0, 0),
+    ]
+    assert json.loads(store.alerts("email")[0]["recipients"]) == ["ops@example.com"]
+    service = Service()
+    tell(store, "ops-slack", service)
+    assert not store.alerts("ops-slack") and store.alerts("ops-teams") and store.alerts("email")
+
+
+def test_what_teams_and_slack_get(store, hub, posting):
+    an_alert(store, hub, "ops-teams", "ops-slack")
+    service, run_id = Service(), store.runs(FRAUD.key)[0]["id"]
+    tell(store, "ops-teams", service)
+    tell(store, "ops-slack", service)
+    (_, teams), (_, slack) = service.got
+    (attachment,) = teams["attachments"]
+    assert teams["type"] == "message" and attachment["contentType"] == "application/vnd.microsoft.card.adaptive"
+    title, facts, _, command, _ = attachment["content"]["body"]
+    assert title["text"] == "The job daily of Fraud failed" and command["text"] == f'jobs.log("{run_id}")'
+    assert {"title": "Why", "value": "The program ended with code 1."} in facts["facts"]
+    assert slack["text"] == "The job daily of Fraud failed" and slack["blocks"][0]["type"] == "header"
+    assert "Due: Wednesday, December 30, 2026 at 17:00 CST" in slack["blocks"][1]["text"]["text"]
+
+
+def test_a_name_cannot_do_anything_in_slack():
+    alert = {"kind": "test", "about": json.dumps({"title": "<!channel> & co", "asked_by": "ana"})}
+    message = job_alerts.for_slack(job_alerts.describe(alert, ""))
+    assert "&lt;!channel&gt; &amp; co" in message["text"]
+    assert all(block["text"]["type"] == "plain_text" for block in message["blocks"])
+
+
+def test_a_service_gets_the_body_from_the_settings(store, hub, posting):
+    job = add(store, notify=["pager"])
+    fail(store, hub, store.add_run(job, now()), reason="{secret}")
+    service = Service()
+    tell(store, "pager", service, "s3cret")
+    ((headers, body),) = service.got
+    assert headers["X-Token"] == "s3cret" and "s3cret" not in json.dumps(body)
+    assert body == {
+        **{"key": "retail/fraud/daily", "severity": 3, "tags": ["failed"], "odd": "{nothing} {}"},
+        "summary": "The job daily of Fraud failed",
+    }
+    done = store.add_run(store.job(FRAUD.key, "daily"), now())
+    hub.look()
+    store.change_run(done["id"], state=SUCCEEDED)
+    hub.look()
+    tell(store, "pager", service, "s3cret")
+    assert service.got[1][1] == {"key": "retail/fraud/daily", "resolve": True}
+
+
+def test_a_service_without_a_body_gets_everything():
+    alert = {"kind": "test", "team": "a/b", "job_name": "", "run_id": ""}
+    alert["about"] = json.dumps({"title": "B", "asked_by": "ana"})
+    plain = Channel("x", "api", url="https://example.com/x")
+    wanted = job_alerts.request(plain, alert, "", "")
+    assert set(json.loads(wanted.data)) == {"event", "title", "team", "job", "run", "due", "reason", "text"}
+    with pytest.raises(ValueError, match="https"):
+        job_alerts.request(Channel("x", "slack"), alert, "", "http://hooks.example.com/x")
+
+
+def test_a_channel_that_is_down_waits_and_one_that_refuses_does_not(store, hub, posting, caplog):
+    for name in ("one", "two"):
+        an_alert(store, hub, "ops-slack", name=name)
+    # Down, a wrong address, too many at once, and a move to somewhere else, which might not be trusted.
+    for status in (503, 404, 429, 302):
+        service = Service(status)
+        assert tell(store, "ops-slack", service)._down and not service.got
+        assert len(store.alerts("ops-slack")) == 2
+    service = Service(400)
+    tell(store, "ops-slack", service)
+    assert store.alerts("ops-slack") == [] and len(service.got) == 1 and "it answered 400" in caplog.text
+    assert "/hook" not in caplog.text  # the address is a secret
+
+
+def test_who_may_use_which_channel():
+    def problem(*given, team="retail/fraud", email=EMAIL):
+        try:
+            return check_notify(list(given), team, email, CHANNELS)
+        except SettingsError as error:
+            return str(error)
+
+    assert problem("Ops@example.com", "pager") == ("ops@example.com", "pager")
+    assert "no channel called 'credit-only'. This team can use ops-slack, ops-teams, pager" in problem("credit-only")
+    assert problem("credit-only", team="retail/credit") == ("credit-only",)
+    assert "can't send email yet" in problem("ops@example.com", email=None)
+    assert "can't get email from here" in problem("ops@example.org")
+    assert "up to 10" in problem(*["pager"] * 11)
