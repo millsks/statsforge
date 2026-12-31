@@ -1669,21 +1669,28 @@ print("run", run)
 
 
 def test_every_part_logs_in_one_format(site):
-    """The hub, the proxy, both gateways and sessions, so a collector needs one rule for all."""
+    """The hub, the proxy, both gateways, sessions and kernels, so a collector needs one rule for all."""
     url, folder = site
+    log = folder / "log.txt"
+    before = len(log.read_text().splitlines())  # other tests make the pretend services complain, in text
     browser = stop_all(url, "ana")
-    assert isinstance(start(browser, url, "ana", FRAUD), str)
-    lines = (folder / "log.txt").read_text().splitlines()
-    records, others = [json.loads(line) for line in lines if line.startswith("{")], []
-    for line in lines:
-        # `statsforge dev` itself talks to the person who started it, and so do the pretend services inside it.
-        if line.startswith("{") or not line.strip():
-            continue
-        others.append(line)
+    base = start(browser, url, "ana", FRAUD)
+    headers = {"X-XSRFToken": xsrf(browser, base.removeprefix(url)), "Referer": base + "lab"}
+    assert browser.post(base + "api/kernels", json={"name": "python3"}, headers=headers, timeout=60).ok
+    for _ in range(30):
+        lines = log.read_text().splitlines()
+        if any('"IPKernelApp"' in line for line in lines[before:]):
+            break
+        time.sleep(1)
+    stop_all(url, "ana")
+    # `statsforge dev` itself talks to the person who started it.
+    others = [line for line in lines[before:] if line.strip() and not line.startswith(("{", "[statsforge] "))]
+    assert not others, others[:20]
+    records = [json.loads(line) for line in lines if line.startswith("{")]
     services = {one["resource"]["service.name"] for one in records}
     assert services == {"hub", "proxy", "data-gateway", "package-gateway", "session"}
     for one in records:
         assert {"timestamp", "severity_text", "severity_number", "body", "scope", "resource", "attributes"} <= set(one)
-    session = next(one for one in records if one["resource"]["service.name"] == "session")
-    assert session["attributes"]["user.name"] and session["attributes"]["statsforge.team"]
-    assert not [line for line in others if not line.startswith("[statsforge] ")], others[:20]
+    (kernel, *_) = [one for one in records if one["scope"]["name"] == "IPKernelApp"]
+    assert kernel["severity_text"] == "WARN" and kernel["attributes"]["user.name"]
+    assert kernel["attributes"]["statsforge.team"]

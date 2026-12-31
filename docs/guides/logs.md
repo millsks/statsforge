@@ -65,7 +65,8 @@ This hasn't been tried with a real Splunk or with OpenShift's own log collector.
 
 ## Know the limits
 
-- **Some lines can still be text:** what a person's own program prints straight to the session's output, an error in the settings file itself, and the message of a program that the system kills.
+- **Some lines can still be text:** an error in the settings file itself, and the last words of a program that the system kills.
+- **In a session,** notebook kernels and other programs write text. Each of their lines becomes a line of JSON, so a longer message is several lines.
 - **Commands that you run** answer in plain text, such as `python -m statsforge_hub.check`.
 - **The proxy** can write only text, so Statsforge starts it through `python -m statsforge_hub.logs proxy`, which turns each line into JSON. If your chart starts the proxy directly, that still works, and its lines are text.
 - **A line can hold addresses and names** of people, tables and sessions. It never holds passwords or tokens on purpose, but treat logs as confidential.

@@ -156,6 +156,20 @@ def test_sessions_use_the_same_fields(setup, monkeypatch):
     for one in (theirs, ours):
         one.pop("resource")
     assert theirs == ours
+    # Kernels and whatever else writes to a session's output.
+    formatter, already = session.JsonFormatter(), b'{"timestamp": "x"}\n'
+    assert session.translate(already, formatter) == already and session.translate(b"\n", formatter) == b""
+    kernel = json.loads(session.translate(b"[IPKernelApp] WARNING | Kernel is running\n", formatter))
+    assert (kernel["scope"]["name"], kernel["severity_text"], kernel["body"]) == (
+        *("IPKernelApp", "WARN"),
+        "Kernel is running",
+    )
+    other = json.loads(session.translate(b"\xffhi\n", formatter))
+    assert (
+        other["severity_text"] == "INFO"
+        and other["body"].endswith("hi")
+        and "code.file.path" not in other["attributes"]
+    )
     command = ["jupyterhub-singleuser", "--x"]
     assert session.command(command, {}) == session.command(command, {"STATSFORGE_LOGS": "text"}) == command
     assert session.command(command, {"STATSFORGE_LOGS": "json"})[1:] == ["-m", "statsforge_session.logs", *command]

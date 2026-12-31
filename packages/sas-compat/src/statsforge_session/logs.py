@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import signal
 import socket
 import sys
 import time
@@ -14,6 +15,7 @@ from importlib import metadata
 FORMAT = "STATSFORGE_LOGS"  # json or text, from the hub
 SEVERITY = {"DEBUG": ("DEBUG", 5), "INFO": ("INFO", 9), "WARNING": ("WARN", 13), "ERROR": ("ERROR", 17)}
 SEVERITY["CRITICAL"] = "FATAL", 21
+KERNEL = re.compile(r"\[(\w+)\] (DEBUG|INFO|WARNING|ERROR|CRITICAL) \| (.*)")
 COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -24,6 +26,7 @@ def command(given: list[str], environment) -> list[str]:
 
 def main(arguments: list[str]):
     """Start JupyterLab with another formatter for it and its add-ons. They write before they have read any setting."""
+    _translate_the_rest()
     from jupyterhub.singleuser import main as start
     from traitlets.config import Application
 
@@ -41,6 +44,40 @@ def main(arguments: list[str]):
     logging.captureWarnings(True)
     sys.argv = arguments
     start()
+
+
+def _translate_the_rest():
+    """Kernels and other programs write to the same output, as text. A small process of its own passes it on as JSON.
+
+    It reads until the last of them has ended, so nothing gets lost when JupyterLab stops first.
+    """
+    reads, writes = os.pipe()
+    if os.fork():
+        os.close(reads)
+        for output in (1, 2):
+            os.dup2(writes, output)
+        os.close(writes)
+        return
+    os.close(writes)
+    for name in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(name, signal.SIG_IGN)
+    formatter = JsonFormatter()
+    with open(reads, "rb") as lines, open(1, "wb", buffering=0, closefd=False) as output:
+        for line in lines:
+            output.write(translate(line, formatter))
+    os._exit(0)
+
+
+def translate(line: bytes, formatter: logging.Formatter) -> bytes:
+    if line.startswith(b'{"timestamp"'):
+        return line
+    text = line.decode(errors="replace").rstrip()
+    if not text:
+        return b""
+    found = KERNEL.fullmatch(text)
+    name, level, body = found.groups() if found else ("output", "INFO", text)
+    record = logging.LogRecord(name, getattr(logging, level), "", 0, body, None, None)
+    return f"{formatter.format(record)}\n".encode()
 
 
 class JsonFormatter(logging.Formatter):
@@ -65,7 +102,8 @@ class JsonFormatter(logging.Formatter):
             body = record.getMessage()
         except TypeError, ValueError:  # a mistake in some package's own message
             body = str(record.msg)
-        about = self.about | {"code.file.path": record.pathname, "code.line.number": record.lineno}
+        where = {"code.file.path": record.pathname, "code.line.number": record.lineno} if record.pathname else {}
+        about = self.about | where
         if record.exc_info and record.exc_info[0]:
             kind, error, _ = record.exc_info
             about |= {"exception.type": kind.__qualname__, "exception.message": str(error)}

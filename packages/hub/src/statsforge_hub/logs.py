@@ -21,7 +21,7 @@ import time
 import traceback
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 
 TEXT, JSON = "text", "json"
 AS_TEXT = "%(asctime)s %(name)s %(levelname)s %(message)s"
@@ -33,10 +33,14 @@ PROXY_LINE = re.compile(r"\S+ \[ConfigProxy\] (\w+): (.*)")
 
 trace: ContextVar[tuple[str, str] | None] = ContextVar("statsforge_trace", default=None)
 _host = socket.gethostname()
+try:
+    _version = version("statsforge-hub")
+except PackageNotFoundError:  # going back to an earlier version runs this code with that one's Python
+    _version = ""
 resource = {
     "service.namespace": "statsforge",
     "service.name": "",
-    "service.version": version("statsforge-hub"),
+    "service.version": _version,
     "service.instance.id": f"{_host}-{os.getpid()}-{int(time.time())}",
     "deployment.environment.name": "",
     "host.name": _host,
