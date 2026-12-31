@@ -141,6 +141,8 @@ class Job:
         about = self.about
         lines = [f"{self.name}: {about['file']}, by {about['author']}, with the {about['pack']} pack"]
         lines.append(_when(about))
+        if about.get("release"):
+            lines.append(f"From the release {about['release']}")
         if about["parameters"]:
             lines.append(f"Parameters: {json.dumps(about['parameters'])}")
         if about["retries"]:
@@ -296,7 +298,7 @@ def runs(name: str | None = None):
 
     found = _ask("GET", "runs", params={"job": name} if name else {}).json()["runs"]
     names = {"id": "run", "job_name": "job", "asked_by": "asked by", "due": "due", "started": "started"}
-    names |= {"ended": "ended", "state": "state", "attempt": "attempt", "reason": "reason"}
+    names |= {"ended": "ended", "state": "state", "attempt": "attempt", "release": "release", "reason": "reason"}
     table = pd.DataFrame([{new: run[old] for old, new in names.items()} for run in found], columns=names.values())
     for column in ("due", "started", "ended"):
         table[column] = pd.to_datetime(table[column], utc=True)
@@ -348,3 +350,65 @@ def approve(job: Job) -> None:
     if not isinstance(job, Job):
         raise JobError(f"Look at it first: job = jobs.look({job!r}), then jobs.approve(job).")
     _ask("POST", f"{_path(job.name)}/approve", json={"code_hash": job.about["code_hash"]})
+
+
+# --- Releases ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Release:
+    """A version of the team's jobs that a pipeline sent, for someone who has to look at it."""
+
+    about: dict
+    bundle: bytes
+
+    def save(self, to: str | os.PathLike) -> Path:
+        """Write all of its files to a new folder, to read or compare them."""
+        from .releases import unpack
+
+        path = Path(to)
+        if path.exists():
+            raise JobError(f"{str(to)!r} already exists. Name a new folder.")
+        unpack(self.bundle, path)
+        return path
+
+    def __repr__(self):
+        about = self.about
+        lines = [f"{about['release']}: {about['state']}, by {about['author'] or 'an unknown author'}"]
+        lines += [f"{name}: {about[name]}" for name in ("version", "source", "commit") if about[name]]
+        lines += [f"Jobs {what}: {', '.join(names)}" for what, names in about["about"].items() if names]
+        return "\n".join(lines)
+
+
+def releases():
+    """The team's releases, the newest first."""
+    import pandas as pd
+
+    found = _ask("GET", "releases").json()["releases"]
+    names = {"id": "id", "release": "release", "version": "version", "state": "state", "author": "author"}
+    names |= {"approved_by": "approved by", "created": "sent"}
+    table = pd.DataFrame([{new: one[old] for old, new in names.items()} for one in found], columns=names.values())
+    table["sent"] = pd.to_datetime(table["sent"], utc=True)
+    return table
+
+
+def look_at_release(release_id: str) -> Release:
+    """A release with its files. Look at one before you approve it."""
+    about = _ask("GET", f"releases/{quote(release_id, safe='')}").json()
+    return Release(about, base64.b64decode(about.pop("bundle")))
+
+
+def approve_release(release: Release) -> None:
+    """Put a release that waits into use. Pass what ``look_at_release`` gave you."""
+    if not isinstance(release, Release):
+        raise JobError(f"Look at it first: release = jobs.look_at_release({release!r})")
+    _ask("POST", f"releases/{release.about['id']}/approve", json={})
+
+
+def reject_release(release_id: str) -> None:
+    _ask("POST", f"releases/{quote(release_id, safe='')}/reject", json={})
+
+
+def rollback(name: str, number: int | None = None) -> str:
+    """Go back to the release before this one, or to the one with this number. Returns which one is in use now."""
+    return _ask("POST", f"releases/{quote(name, safe='')}/rollback", json={"number": number}).json()["release"]

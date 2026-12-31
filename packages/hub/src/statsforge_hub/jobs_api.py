@@ -13,17 +13,17 @@ from jupyterhub.apihandlers.base import APIHandler
 from tornado import web
 
 from . import job_chains
-from .claims import is_slug
 from .job_access import JobAccessRefused, is_account
 from .job_alerts import TEST
+from .job_options import check, check_code
 from .job_store import ACTIVE, FAILED, RUNNING, STARTING, STOPPED, SUCCEEDED, now
-from .jobs import SERVER, JobError, check_schedule, claims_in, may_see, next_time, waits_for_approval
+from .jobs import SERVER, JobError, claims_in, may_see, next_time, waits_for_approval
 from .launch import has_write_role
 from .settings import SettingsError, check_notify
 
 SCOPE = "access:servers!server="
 HIDDEN = "This run could see data that is hidden from you, so its log and output are too."
-MOST_CODE, MOST_LOG, MOST_OUTPUT, MOST_PARAMETERS = 5 << 20, 1 << 20, 20 << 20, 64 << 10
+MOST_LOG, MOST_OUTPUT = 1 << 20, 20 << 20
 
 
 class _Handler(APIHandler):
@@ -94,7 +94,7 @@ class _Handler(APIHandler):
 
 def _shown(job: dict, account: frozenset[str] | None = None) -> dict:
     kept = ("name", "file", "code_hash", "pack", "schedule", "time_zone", "parameters", "enabled", "author", "changed")
-    more = ("approved_by", "next_at", "retries", "retry_minutes", "late_after")
+    more = ("release", "approved_by", "next_at", "retries", "retry_minutes", "late_after")
     found = {name: job[name] for name in (*kept, *more)}
     found |= {"notify": sorted(job["notify"]), "after": sorted(job["follows"])}
     if account is not None:
@@ -104,7 +104,7 @@ def _shown(job: dict, account: frozenset[str] | None = None) -> dict:
 
 def _shown_run(run: dict) -> dict:
     kept = ("id", "job_name", "state", "asked_by", "due", "created", "started", "ended", "reason", "code_hash")
-    return {name: run[name] for name in (*kept, "pack", "author", "has_output", "attempt") if name in run}
+    return {name: run[name] for name in (*kept, "pack", "author", "has_output", "attempt", "release") if name in run}
 
 
 class Jobs(_Handler):
@@ -139,9 +139,10 @@ class Job(_Handler):
     async def put(self, name):
         author, team, groups = self.person()
         body = self.get_json_body() or {}
+        existing = self.store.job(team.key, name)
+        self._by_hand(team, existing)
         values = self._checked(name, body, team)
         account = await self.account_claims(team)
-        existing = self.store.job(team.key, name)
         if existing and body.get("replace") is not True:
             raise web.HTTPError(409, f"There is already a job called {name!r}. Use replace=True to change it.")
         # Any change starts over with approval, or something else could run under the old one.
@@ -164,64 +165,31 @@ class Job(_Handler):
         self.answer(_shown(self.job(team, name), account), 200 if existing else 201)
 
     def _checked(self, name, body: dict, team) -> dict:
-        def text(key, usual=""):
-            value = body.get(key, usual)
-            if not isinstance(value, str):
-                raise web.HTTPError(400, f"{key} has to be text.")
-            return value.strip()
-
-        if not is_slug(name):
-            raise web.HTTPError(400, "Name the job with lowercase letters, numbers and single hyphens.")
+        jobs, file = {job["name"]: job for job in self.store.jobs(team.key)}, body.get("file")
         try:
-            code = base64.b64decode(text("code"), validate=True)
+            code = base64.b64decode(str(body.get("code") or ""), validate=True)
         except binascii.Error, ValueError:
             raise web.HTTPError(400, "The code didn't arrive in one piece.") from None
-        file = text("file")
-        if not file.endswith((".py", ".ipynb")) or "/" in file or len(file) > 200:
-            raise web.HTTPError(400, "A job runs a .py file or a notebook.")
-        if not code or len(code) > MOST_CODE:
-            raise web.HTTPError(400, f"The file has to hold something, and at most {MOST_CODE >> 20} MB.")
-        pack = text("pack")
-        if pack not in self.scheduler.settings.organizations[team.organization].packs:
-            raise web.HTTPError(400, f"This organization has no pack called {pack!r}.")
-        parameters = body.get("parameters", {})
-        if not isinstance(parameters, dict) or len(json.dumps(parameters)) > MOST_PARAMETERS:
-            raise web.HTTPError(400, "Parameters are names with values, and at most 64 KB together.")
-        schedule, zone = " ".join(text("schedule").split()), text("time_zone")
-        if schedule and not zone:
-            raise web.HTTPError(400, "Give the time zone of the schedule, such as America/Chicago.")
-        jobs = {job["name"]: job for job in self.store.jobs(team.key)}
+        if not isinstance(file, str) or "/" in file:
+            raise web.HTTPError(400, "Give the name of the file, without its folder.")
         try:
-            check_schedule(schedule, zone)
-            follows = job_chains.check(name, body.get("after", []), jobs, schedule)
-        except (JobError, job_chains.ChainError) as error:
+            check_code(file, code)
+            values = check(name, body, team, self.scheduler.settings, jobs)
+        except JobError as error:
             raise web.HTTPError(400, str(error)) from None
-        minutes = {
-            name: self._minutes(body, name, usual, most)
-            for name, usual, most in (("retries", 0, 5), ("retry_minutes", 5, 24 * 60), ("late_after", 0, 7 * 24 * 60))
-        }
-        return {
-            **minutes,
-            "follows": follows,
-            "notify": self.recipients(body.get("notify", []), team),
-            "file": file,
-            "code": code,
-            "code_hash": hashlib.sha256(code).hexdigest(),
-            "pack": pack,
-            "parameters": parameters,
-            "schedule": schedule,
-            "time_zone": zone,
-        }
+        return values | {"file": file, "code": code, "code_hash": hashlib.sha256(code).hexdigest()}
 
-    def _minutes(self, body: dict, name: str, usual: int, most: int) -> int:
-        value = body.get(name, usual)
-        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= most:
-            raise web.HTTPError(400, f"{name} is a whole number, and {most} at most.")
-        return value
+    def _by_hand(self, team, job: dict | None):
+        """Whether someone may change this job from a notebook."""
+        if job and job["release_id"]:
+            raise web.HTTPError(403, f"This job comes from the release {job['release']}. Change it in Git instead.")
+        if team.jobs.releases_only:
+            raise web.HTTPError(403, "Jobs come only from releases here. Change them in Git instead.")
 
     async def delete(self, name):
         user, team, _ = self.person()
         job = self.job(team, name)
+        self._by_hand(team, job)
         if waiting := [one["name"] for one in self.store.jobs(team.key) if name in one["follows"]]:
             raise web.HTTPError(409, f"Change or delete what comes after it first: {', '.join(waiting)}.")
         self.store.delete_job(job["id"])
@@ -373,8 +341,11 @@ class OwnRun(_Handler):
         run = self._own()
         self.store.change_run(run["id"], (STARTING,), state=RUNNING)
         team = self.scheduler.teams()[run["team"]]
+        release = self.store.release(run["release_id"]) if run["release_id"] else None
         self.answer(
             {
+                "bundle": base64.b64encode(release["bundle"]).decode() if release else "",
+                "release": run["release"],
                 "job": run["job_name"],
                 "run": run["id"],
                 "file": run["file"],

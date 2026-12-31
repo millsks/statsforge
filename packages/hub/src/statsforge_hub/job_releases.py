@@ -1,0 +1,197 @@
+"""Releases: a version of a team's jobs and all of their code, from one commit in Git.
+
+A company's pipeline sends one, after people have reviewed it there. It never changes, so going back means using an
+earlier one again. The same release goes from one environment to the next, and the settings file says which one this is.
+"""
+
+import hashlib
+import io
+import tarfile
+import tomllib
+from dataclasses import dataclass, field
+
+from .claims import is_slug
+from .job_options import check, check_code
+from .job_store import JobStore, now
+from .jobs import JobError, next_time
+from .settings import Settings, Team
+
+MANIFEST = "statsforge-jobs.toml"
+MOST_BYTES, MOST_UNPACKED, MOST_FILES = 20 << 20, 100 << 20, 5000
+OPTIONS = {
+    *("file", "schedule", "time_zone", "parameters", "pack", "retries", "retry_minutes", "late_after", "notify"),
+    *("after", "only_in"),
+}
+WAITING, LIVE, REPLACED, REJECTED = "waiting", "live", "replaced", "rejected"
+
+
+def unpack(bundle: bytes) -> dict[str, bytes]:
+    """The files in a release. Refuses anything that could write outside its folder, or fill the disk."""
+    if len(bundle) > MOST_BYTES:
+        raise JobError(f"A release can be {MOST_BYTES >> 20} MB at most. Leave data out of the repository.")
+    files, size = {}, 0
+    try:
+        with tarfile.open(fileobj=io.BytesIO(bundle), mode="r|gz") as archive:
+            for member in archive:
+                if member.isdir():
+                    continue
+                parts = member.name.split("/")
+                if not member.isfile() or member.name.startswith("/") or ".." in parts or "\\" in member.name:
+                    raise JobError(f"{member.name!r} can't be in a release. It can hold only files, and no links.")
+                size += member.size
+                if size > MOST_UNPACKED or len(files) >= MOST_FILES:
+                    raise JobError("The release holds too much. Leave data out of the repository.")
+                files["/".join(part for part in parts if part != ".")] = archive.extractfile(member).read()
+    except (tarfile.TarError, EOFError, OSError) as error:
+        raise JobError(f"The release didn't arrive in one piece: {error}") from None
+    return files
+
+
+def read_manifest(files: dict[str, bytes], environment: str) -> tuple[str, dict[str, dict]]:
+    """The release's name, and the jobs that it has in this environment."""
+    if MANIFEST not in files:
+        raise JobError(f"There is no {MANIFEST} in the release.")
+    try:
+        content = tomllib.loads(files[MANIFEST].decode())
+    except ValueError as error:
+        raise JobError(f"{MANIFEST}: {error}") from None
+    if unknown := set(content) - {"name", "jobs", "environments"}:
+        raise JobError(f"{MANIFEST}: unknown setting {', '.join(sorted(unknown))}")
+    name, jobs, places = content.get("name"), content.get("jobs", {}), content.get("environments", {})
+    if not is_slug(name):
+        raise JobError(f"{MANIFEST}: set name, with lowercase letters, numbers and single hyphens")
+    if not all(isinstance(one, dict) for one in (jobs, places, *jobs.values(), *places.values())):
+        raise JobError(f"{MANIFEST}: write jobs as [jobs.<name>] and [environments.<name>.jobs.<name>]")
+    for where, place in places.items():
+        for job, changes in place.get("jobs", {}).items():
+            if job not in jobs:
+                raise JobError(f"{MANIFEST}: environments.{where} changes {job!r}, which isn't a job")
+            if "file" in changes or "only_in" in changes:  # or production could run something that nobody tested
+                raise JobError(f"{MANIFEST}: environments.{where}.jobs.{job} can't change file or only_in")
+    here = places.get(environment, {}).get("jobs", {})
+    found = {}
+    for job, options in jobs.items():
+        changes = here.get(job, {})
+        if unknown := {*options, *changes} - OPTIONS:
+            raise JobError(f"{MANIFEST}: {job} has an unknown setting {', '.join(sorted(unknown))}")
+        if environment not in options.get("only_in", [environment]):
+            continue
+        parameters = [one.get("parameters", {}) for one in (options, changes)]
+        if not all(isinstance(one, dict) for one in parameters):
+            raise JobError(f"{MANIFEST}: parameters of {job} is a table")
+        found[job] = options | changes | {"parameters": parameters[0] | parameters[1]}
+    return name, found
+
+
+@dataclass
+class Plan:
+    """What a release changes. Nothing is stored until ``apply``."""
+
+    name: str
+    jobs: dict[str, dict]
+    removed: list[str]
+    about: dict[str, list[str]] = field(default_factory=dict)
+
+
+COMPARED = (
+    "file",
+    "code_hash",
+    "pack",
+    "schedule",
+    "time_zone",
+    "parameters",
+    "retries",
+    "retry_minutes",
+    "late_after",
+)
+
+
+def plan(bundle: bytes, team: Team, settings: Settings, store: JobStore) -> Plan:
+    """Check a release against the team's jobs as they are now. Raises JobError with what is wrong."""
+    files = unpack(bundle)
+    name, asked = read_manifest(files, settings.hub["environment"])
+    existing = {job["name"]: job for job in store.jobs(team.key)}
+    ours = {one for one, job in existing.items() if job["release_name"] == name}
+    if taken := [one for one in asked if one in existing and one not in ours]:
+        other = existing[taken[0]]["release_name"]
+        whose = f"the release {other!r}" if other else "someone, by hand. Delete it first"
+        raise JobError(f"The job {taken[0]!r} already exists, and was made by {whose}.")
+    removed = sorted(ours - set(asked))
+    combined = {one: job for one, job in existing.items() if one not in ours}
+    for one, options in asked.items():
+        after = options.get("after", [])
+        combined[one] = {"follows": [after] if isinstance(after, str) else after if isinstance(after, list) else []}
+    for one, job in combined.items():
+        if one not in asked and (lost := set(job["follows"]) & set(removed)):
+            raise JobError(f"The job {one!r} still follows {', '.join(sorted(lost))}, which this release removes.")
+    jobs = {}
+    for one, options in asked.items():
+        try:
+            jobs[one] = _values(one, options, combined, files, team, settings)
+        except JobError as error:
+            raise JobError(f"{one}: {error}") from None
+    about = {"added": [], "changed": [], "same": [], "removed": removed}
+    for one, values in jobs.items():
+        before = existing.get(one)
+        lists = ("notify", "follows")
+        same = before and all(before[key] == values[key] for key in COMPARED)
+        same = same and all(sorted(before[key]) == sorted(values[key]) for key in lists)
+        about["same" if same else "changed" if before else "added"].append(one)
+    return Plan(name, jobs, removed, about)
+
+
+def _values(name, options, combined, files, team, settings) -> dict:
+    file = options.get("file")
+    if not isinstance(file, str) or file not in files:
+        raise JobError(f"there is no file {file!r} in the release")
+    check_code(file, files[file])
+    after = options.get("after", [])
+    asked = options | {"after": [after] if isinstance(after, str) else after}
+    if isinstance(asked.get("notify"), str):
+        asked["notify"] = [asked["notify"]]
+    code = {"file": file, "code": files[file], "code_hash": hashlib.sha256(files[file]).hexdigest()}
+    return check(name, asked, team, settings, combined) | code
+
+
+def label(release: dict) -> str:
+    return f"{release['name']} {release['number']} ({release['commit'][:7]})"
+
+
+def apply(release: dict, team: Team, settings: Settings, store: JobStore):
+    """Use a release: a new one, or an earlier one again."""
+    found = plan(release["bundle"], team, settings, store)
+    existing, moment, jobs = {job["name"]: job for job in store.jobs(team.key)}, now(), {}
+    for name, values in found.jobs.items():
+        before = existing.get(name)
+        kept = {}
+        if before and all(before[key] == values[key] for key in ("schedule", "time_zone")):
+            kept["next_at"] = before["next_at"]  # so a release at 17:00 doesn't lose the run that is due then
+        else:
+            kept["next_at"] = next_time(values["schedule"], values["time_zone"], moment)
+        same_chain = before and sorted(before["follows"]) == sorted(values["follows"])
+        kept["followed_at"] = before["followed_at"] if same_chain else moment
+        kept["enabled"] = before["enabled"] if before else True  # someone who paused a job had a reason
+        if not kept["enabled"]:
+            kept["next_at"] = None
+        jobs[name] = (
+            values
+            | kept
+            | {
+                "author": release["author"],
+                "changed": moment,
+                "covers": release["covers"],
+                "approved_by": release["approved_by"],
+                "approved_for": release["approved_for"],
+                "release_id": release["id"],
+                "release_name": release["name"],
+                "release": label(release),
+            }
+        )
+    store.use_release(release, jobs, found.removed)
+    return found
+
+
+def same_person(user: str, author: str) -> bool:
+    """Git knows people by email, and the hub by the name that they sign in with. This finds the usual matches."""
+    user, author = user.casefold(), author.casefold()
+    return bool(author) and (user == author or user.partition("@")[0] == author.partition("@")[0])

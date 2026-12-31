@@ -1,0 +1,55 @@
+stages: [check, sit, sit-test, uat, prod]
+
+default:
+  image: python:3.13
+  before_script: [python -m pip install statsforge]
+
+variables:
+  TEAM: retail-banking/fraud-analytics
+
+check:
+  stage: check
+  script:
+    - python -m pip install pandas pytest
+    - PYTHONPATH=. python -m pytest
+    - statsforge release check
+
+# STATSFORGE_URL, STATSFORGE_CLIENT_ID and STATSFORGE_CLIENT_SECRET are CI/CD variables, once for each environment.
+.send:
+  script:
+    - statsforge release push "$TEAM" --to "$CI_ENVIRONMENT_NAME" --label "build-$CI_PIPELINE_IID" --wait 8
+  resource_group: $CI_ENVIRONMENT_NAME # one at a time; also turn on "Prevent outdated deployment jobs"
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+sit:
+  extends: .send
+  stage: sit
+  environment: sit
+
+sit-test:
+  stage: sit-test
+  environment: sit
+  script:
+    - statsforge job run "$TEAM" load-alerts
+    - statsforge job run "$TEAM" daily-report
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+uat:
+  extends: .send
+  stage: uat
+  environment: uat
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual # protect the environment too, so only some people can start it
+  allow_failure: false
+
+prod:
+  extends: .send
+  stage: prod
+  environment: prod
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+  allow_failure: false

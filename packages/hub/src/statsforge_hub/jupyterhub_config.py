@@ -16,6 +16,7 @@ from statsforge_hub.job_callers import handlers as caller_handlers
 from statsforge_hub.job_store import JobStore
 from statsforge_hub.jobs import Scheduler
 from statsforge_hub.jobs_api import handlers as job_handlers
+from statsforge_hub.releases_api import handlers as release_handlers
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import HUB_PORT, PROXY_API_PORT, WEB_PORT, load_settings
 
@@ -123,7 +124,7 @@ def start_scheduler(app):
     senders.extend(alert_senders(settings, secrets, *given))
     for sender in senders:
         sender.start()
-    return [*job_handlers(schedulers[0]), *caller_handlers(schedulers[0])]
+    return [*job_handlers(schedulers[0]), *caller_handlers(schedulers[0]), *release_handlers(schedulers[0])]
 
 
 def expected_run(username, server):

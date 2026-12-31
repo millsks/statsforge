@@ -42,6 +42,11 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         {"name": "home", "mountPath": "/work/home"},
         {"name": "team", "mountPath": "/work/team", "readOnly": not launch.can_write},
     ]
+    releases = {}
+    if team.jobs and team.jobs.releasers and not launch.job:
+        volumes.append({"name": "releases", "emptyDir": {"sizeLimit": "2Gi"}})
+        mounts.append({"name": "releases", "mountPath": "/work/releases"})
+        releases = {"STATSFORGE_RELEASES": "/work/releases"}
     libraries = {}
     for index, (name, library) in enumerate(sorted(team.libraries.items())):
         if library["kind"] in ("postgres", "s3"):
@@ -89,6 +94,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
             "STATSFORGE_TEAM_FOLDER": "/work/team",
             "STATSFORGE_PACK": launch.pack.name,
             **time_limits(launch),
+            **releases,
             # KubeSpawner formats environment values as templates, so JSON braces are doubled.
             "STATSFORGE_LIBRARIES": json.dumps(libraries).replace("{", "{{").replace("}", "}}"),
             "STATSFORGE_DATA_URL": data_url,

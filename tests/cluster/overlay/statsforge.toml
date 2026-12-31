@@ -1,5 +1,6 @@
 # Settings for a throwaway cluster. The people, teams and data are made up.
 [hub]
+environment = "sit"
 public_url = "https://127.0.0.1:8000"  # through `kubectl port-forward`
 packs_dir = "/app/packs"
 database_url = "postgresql://statsforge_hub@postgres:5432/statsforge?sslmode=verify-full&sslrootcert=/etc/statsforge/database-ca.crt"
@@ -51,6 +52,9 @@ cpu_limit = 0.5
 mem_limit = "1G"
 libraries.warehouse = { kind = "postgres", schema = "credit" }
 jobs.client_id = "statsforge-dev-credit-jobs"
+jobs.releasers = ["statsforge-dev-pipeline"]
+jobs.releases_only = true
+jobs.release_approval = true
 
 [organizations.commercial-banking.teams.quick-look]
 title = "Quick Look"

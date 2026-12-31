@@ -1,0 +1,65 @@
+name: Release
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One at a time and in order, or an older commit could reach production after a newer one.
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  TEAM: retail-banking/fraud-analytics
+  STATSFORGE_CLIENT_ID: ${{ vars.STATSFORGE_CLIENT_ID }}
+  STATSFORGE_CLIENT_SECRET: ${{ secrets.STATSFORGE_CLIENT_SECRET }}
+  STATSFORGE_URL: ${{ vars.STATSFORGE_URL }}
+
+jobs:
+  check:
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m pip install statsforge pandas pytest
+      - run: python -m pytest
+        env: { PYTHONPATH: . }
+      - run: statsforge release check
+
+  sit:
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    environment: sit # each has its own address, client and secret
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m pip install statsforge
+      - run: statsforge release push "$TEAM" --to "$GITHUB_JOB" --label "build-$GITHUB_RUN_NUMBER" --wait 8
+
+  sit-test:
+    needs: sit
+    environment: sit
+    runs-on: [self-hosted, linux]
+    steps:
+      - run: python -m pip install statsforge
+      - run: statsforge job run "$TEAM" load-alerts
+      - run: statsforge job run "$TEAM" daily-report
+
+  uat:
+    needs: sit-test
+    environment: uat # give this one "Required reviewers" in the repository's settings
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m pip install statsforge
+      - run: statsforge release push "$TEAM" --to "$GITHUB_JOB" --label "build-$GITHUB_RUN_NUMBER" --wait 8
+
+  prod:
+    needs: uat
+    environment: prod # and this one, with other people
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m pip install statsforge
+      - run: statsforge release push "$TEAM" --to "$GITHUB_JOB" --label "build-$GITHUB_RUN_NUMBER" --wait 8

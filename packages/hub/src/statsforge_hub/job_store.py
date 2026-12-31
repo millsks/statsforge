@@ -64,6 +64,9 @@ JOBS = Table(
     Column("told_late", DateTime),
     Column("follows", Text, nullable=False, server_default="[]"),  # names of the jobs that it starts after
     Column("followed_at", DateTime),  # runs of those that ended up to here have been acted on
+    Column("release_id", String(16), nullable=False, server_default=""),  # empty for a job that someone made by hand
+    Column("release_name", String(40), nullable=False, server_default=""),
+    Column("release", String(100), nullable=False, server_default=""),  # for people, such as "reports 3 (a1b2c3d)"
     UniqueConstraint("team", "name"),
 )
 RUNS = Table(
@@ -100,6 +103,30 @@ RUNS = Table(
     Column("handled", Boolean, nullable=False, server_default=true()),  # whether its end has been acted on
     Column("counts", Boolean, nullable=False, server_default=true()),  # whether other jobs follow it
     Column("ask_key", String(64), nullable=False, server_default=""),  # what a caller calls it, so it can ask twice
+    Column("release_id", String(16), nullable=False, server_default=""),
+    Column("release", String(100), nullable=False, server_default=""),
+)
+RELEASES = Table(
+    "statsforge_job_releases",
+    metadata,
+    Column("id", String(16), primary_key=True),
+    Column("team", String(100), nullable=False),
+    Column("name", String(40), nullable=False),
+    Column("number", Integer, nullable=False),
+    Column("commit", String(64), nullable=False),
+    Column("version", String(100), nullable=False),
+    Column("source", String(500), nullable=False),
+    Column("author", String(255), nullable=False),
+    Column("sent_by", String(255), nullable=False),
+    Column("created", DateTime, nullable=False),
+    Column("state", String(12), nullable=False),
+    Column("about", Text, nullable=False),  # which jobs it added, changed and removed
+    Column("covers", Text, nullable=False),  # the data claims of whoever sent it
+    Column("approved_by", String(255), nullable=False),
+    Column("approved_for", Text, nullable=False),
+    Column("decided", DateTime),
+    Column("bundle", LargeBinary, nullable=False),
+    UniqueConstraint("team", "name", "number"),
 )
 ALERTS = Table(
     "statsforge_job_alerts",
@@ -116,7 +143,8 @@ ALERTS = Table(
     Column("done", DateTime),
     Column("problem", Text, nullable=False),
 )
-_LISTS = ("covers", "approved_for", "claims", "follows", "notify", "parameters")
+_JSON = ("about", "parameters")
+_LISTS = ("about", "covers", "approved_for", "claims", "follows", "notify", "parameters")
 ENDED = (SUCCEEDED, FAILED, STOPPED, SKIPPED)
 
 
@@ -137,10 +165,12 @@ def _from_row(row) -> dict:
     for name in _LISTS:
         if name in found:
             value = json.loads(found[name])
-            found[name] = value if name == "parameters" else frozenset(value)
+            found[name] = value if name in _JSON else frozenset(value)
     return found
 
 
+EMPTY = {"approved_by": "", "approved_for": []}
+KEEP_RELEASES = 20  # of each name, for going back
 HANDLED = {"handled": True, "code": None}
 
 
@@ -222,7 +252,7 @@ class JobStore:
 
     def _new_run(self, job, due, asked_by="", state=WAITING, reason="", counts=True, ask_key="") -> dict:
         late = job["late_after"] and not asked_by  # someone who asked for a run is watching it
-        kept = ("team", "file", "code_hash", "pack", "time_zone", "parameters", "author")
+        kept = ("team", "file", "code_hash", "pack", "time_zone", "parameters", "author", "release_id", "release")
         return {
             "id": uuid.uuid4().hex[:16],
             "job_id": job["id"],
@@ -255,6 +285,54 @@ class JobStore:
         """Every run that hasn't ended, oldest first, without its code."""
         shown = [column for column in RUNS.c if column.name not in ("code", "output", "log")]
         return self._all(select(*shown).where(RUNS.c.state.in_(ACTIVE)).order_by(RUNS.c.created, RUNS.c.id))
+
+    def renew(self, run_id: str, job: dict):
+        """A release came while this waited, so it runs what the job is now."""
+        kept = ("file", "code", "code_hash", "pack", "parameters", "author", "release_id", "release")
+        self.change_run(run_id, (WAITING,), created=now(), **{name: job[name] for name in kept})
+        return self.run(run_id)
+
+    # --- Releases -----------------------------------------------------------------
+
+    def add_release(self, team: str, name: str, **values) -> dict:
+        last = select(func.max(RELEASES.c.number)).where(RELEASES.c.team == team, RELEASES.c.name == name)
+        release = {"id": uuid.uuid4().hex[:16], "team": team, "name": name, "created": now(), "state": "waiting"}
+        with self.engine.begin() as connection:
+            release["number"] = (connection.execute(last).scalar() or 0) + 1
+            waiting = RELEASES.c.team == team, RELEASES.c.name == name, RELEASES.c.state == "waiting"
+            connection.execute(update(RELEASES).where(*waiting).values(state="outdated"))
+            connection.execute(insert(RELEASES).values(**_to_row(release | EMPTY | values)))
+        return self.release(release["id"])
+
+    def release(self, release_id: str) -> dict | None:
+        return next(iter(self._all(select(RELEASES).where(RELEASES.c.id == release_id))), None)
+
+    def releases(self, team: str, name: str | None = None) -> list[dict]:
+        """Without their files, the newest first."""
+        query = select(*(column for column in RELEASES.c if column.name != "bundle")).where(RELEASES.c.team == team)
+        if name:
+            query = query.where(RELEASES.c.name == name)
+        return self._all(query.order_by(RELEASES.c.created.desc()).limit(200))
+
+    def change_release(self, release_id: str, **values):
+        self._change(update(RELEASES).where(RELEASES.c.id == release_id).values(**_to_row(values)))
+
+    def use_release(self, release: dict, jobs: dict[str, dict], removed: list[str]):
+        """All of it or nothing, so a chain is never half old and half new."""
+        team = release["team"]
+        with self.engine.begin() as connection:
+            there = connection.execute(select(JOBS.c.name, JOBS.c.id).where(JOBS.c.team == team)).all()
+            ids = {name: job_id for name, job_id in there}
+            for name, values in jobs.items():
+                if name in ids:
+                    connection.execute(update(JOBS).where(JOBS.c.id == ids[name]).values(**_to_row(values)))
+                else:
+                    new = {"id": uuid.uuid4().hex, "team": team, "name": name}
+                    connection.execute(insert(JOBS).values(**new, **_to_row(values)))
+            connection.execute(delete(JOBS).where(JOBS.c.team == team, JOBS.c.name.in_(removed)))
+            ours = RELEASES.c.team == team, RELEASES.c.name == release["name"], RELEASES.c.state == "live"
+            connection.execute(update(RELEASES).where(*ours).values(state="replaced"))
+            connection.execute(update(RELEASES).where(RELEASES.c.id == release["id"]).values(state="live"))
 
     def latest(self, team: str) -> dict[str, dict]:
         """The last run of each job that others go by. Some runs are only somebody trying something."""
@@ -353,4 +431,11 @@ class JobStore:
             self._change(delete(RUNS).where(RUNS.c.id.in_(old)))
         gone = RUNS.c.job_id.not_in(select(JOBS.c.id)), RUNS.c.created < now() - FORGET_AFTER
         self._change(delete(RUNS).where(*gone, RUNS.c.handled))
+        number = func.row_number().over(
+            partition_by=(RELEASES.c.team, RELEASES.c.name), order_by=RELEASES.c.number.desc()
+        )
+        old = select(RELEASES.c.id, number.label("number")).subquery()
+        in_use = select(RUNS.c.release_id).where(RUNS.c.state.in_(ACTIVE))
+        wanted = RELEASES.c.id.in_(select(old.c.id).where(old.c.number > KEEP_RELEASES)), RELEASES.c.state != "live"
+        self._change(delete(RELEASES).where(*wanted, RELEASES.c.id.not_in(in_use)))
         self._change(delete(ALERTS).where(ALERTS.c.created < now() - FORGET_AFTER))

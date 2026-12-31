@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -252,6 +253,38 @@ def test_a_job_runs_as_its_team_in_a_pod_of_its_own(sessions):
     # Another team can't see it, and its pod goes.
     assert "No such run" in python(ben.name, JOBS + f"jobs.log({run!r})")[1]
     assert soon(lambda: not pods(), 90)
+
+
+def test_a_release_needs_approval_and_then_everyone_can_read_it(sessions, hub, url, tmp_path):
+    """The strictest settings, as in production: nothing by hand, and someone here has to say yes."""
+    ben = sessions["ben"]
+    entitle(hub, "client:statsforge-dev-pipeline", ["statsforge:commercial-banking:credit-risk:member"])
+    by_hand = "open('/tmp/x.py', 'w').write('1')\njobs.create('x', '/tmp/x.py')"
+    assert "only from releases" in python(ben.name, JOBS + by_hand)[1]
+    (tmp_path / "secret").write_text("dev-only-not-a-secret-for-jobs")
+    work = tmp_path / "scores"
+    work.mkdir()
+    manifest = 'name = "scores"\n[jobs.score]\nfile = "score.py"\npack = "data-science"\n'
+    (work / "statsforge-jobs.toml").write_text(manifest)
+    (work / "score.py").write_text("import shared; print('score', shared.x)")
+    (work / "shared.py").write_text("x = 42")
+    for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "first"]):
+        who = ["-c", "user.email=ana@example.com", "-c", "user.name=Ana"]
+        subprocess.run(["git", "-C", str(work), *who, *command], check=True)
+    line = ["release", "push", CREDIT, str(work), "--to", "sit", "--url", url, "--ca-file", str(cluster.AUTHORITY)]
+    line += ["--client-id", "statsforge-dev-pipeline", "--secret-file", str(tmp_path / "secret")]
+    code = "from statsforge.main import main; raise SystemExit(main())"
+    done = subprocess.run([sys.executable, "-c", code, *line], capture_output=True, text=True)
+    assert done.returncode == 0 and "Someone has to approve it" in done.stdout, done.stdout + done.stderr
+    assert "No job called" in python(ben.name, JOBS + "jobs.look('score')")[1]
+    approve = "jobs.approve_release(jobs.look_at_release(jobs.releases()['id'][0]))"
+    assert python(ben.name, JOBS + approve) == (True, "")
+    worked, printed = python(ben.name, JOBS + "jobs.log(jobs.run('score', wait=True))")
+    assert worked and "score 42" in printed, printed
+    shown = "/work/releases/scores/shared.py"
+    assert soon(lambda: execute(ben.name, "cat", shown) == (True, "x = 42"), 120)
+    assert not execute(ben.name, "sh", "-c", f"echo 1 > {shown}")[0]
+    assert not execute(sessions["ana"].name, "ls", "/work/releases")[0]  # her team has no pipeline
 
 
 def test_teams_publish_packages(sessions):

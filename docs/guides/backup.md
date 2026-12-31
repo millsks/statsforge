@@ -10,7 +10,7 @@ Statsforge doesn't make backups. Your company's own tools do that, for the datab
 | People's files | The claims called `home-<person>` | Gone |
 | Team files, formats and report styles | The claims called `team-<organization>--<team>` | Gone |
 | Team packages | The claim `statsforge-team-packages` | Gone. Projects that use them can't be installed again. |
-| [Scheduled jobs](jobs.md) | The tables that start with `statsforge_job`, in the `statsforge` schema in PostgreSQL | Gone, with their code, schedules, approvals and logs |
+| [Scheduled jobs](jobs.md) | The tables that start with `statsforge_job`, in the `statsforge` schema in PostgreSQL | Gone, with their code, schedules, approvals and logs. So are [releases](staging.md), but your pipeline can send them again. |
 | The hub's other records | The same schema | People sign in again, and running sessions have to be stopped. Nothing else. |
 | Settings, `pixi.toml`, `pixi.lock` and packs | Your platform folder, in Git | You'd have to write them again |
 | The image | Your registry | Build it again from the platform folder |

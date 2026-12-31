@@ -23,7 +23,6 @@ from .launch import has_write_role
 
 # Seconds that a client and its secret aren't checked again, so asking often doesn't bother the provider.
 KNOWN_FOR = 300
-PREFIX = "scheduler:"  # in front of the client's ID, wherever a person's name would be
 
 
 class Known:
@@ -46,6 +45,8 @@ class Known:
 
 
 class _Caller(_Starts):
+    clients = "schedulers"  # the team's setting that names them
+
     def initialize(self, scheduler, known):
         super().initialize(scheduler)
         self.known = known
@@ -57,14 +58,14 @@ class _Caller(_Starts):
     def check_xsrf_cookie(self):
         """Nothing here goes by a cookie."""
 
-    def _refuse(self, message: str = "Sign in with the client ID and secret of a scheduler that this team allows."):
+    def _refuse(self, message: str = "Sign in with a client ID and secret that this team allows for this."):
         self.set_header("WWW-Authenticate", 'Basic realm="Statsforge"')
         raise web.HTTPError(401, message)
 
     async def caller(self, organization: str, name: str):
-        """The client's ID, its team and what it may see."""
+        """The client's ID, marked so that it can't be taken for a person, its team and what it may see."""
         team = self.scheduler.teams().get(f"{organization}/{name}")
-        allowed = team.jobs.schedulers if team and team.jobs else ()
+        allowed = getattr(team.jobs, self.clients) if team and team.jobs else ()
         kind, _, value = self.request.headers.get("Authorization", "").partition(" ")
         value, sign_in = value.strip(), self.scheduler.authenticator.scheduler_groups
         try:
@@ -81,11 +82,11 @@ class _Caller(_Starts):
             else:
                 self._refuse()
         except JobAccessRefused as error:
-            self.log.warning("Refused a scheduler that asked for %s/%s: %s", organization, name, error)
+            self.log.warning("Refused a client that asked for %s/%s: %s", organization, name, error)
             self._refuse()
         if not has_write_role(team.key, groups):
             raise web.HTTPError(403, "This client's entitlements don't let it run jobs for the team.")
-        return PREFIX + client, team, groups
+        return f"{self.clients.removesuffix('s')}:{client}", team, groups
 
     def _pair(self, value: str) -> tuple[str, str]:
         try:

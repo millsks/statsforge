@@ -1,3 +1,4 @@
+import re
 import shutil
 from pathlib import Path
 
@@ -280,6 +281,8 @@ def test_wrong_object_storage_settings_stop_the_hub(tmp_path, change):
         ('jobs = { client_id = "a", max_hours = -1 }', "positive"),
         ("jobs = true", "use only"),
         ('jobs = { client_id = "a", schedulers = "x" }', "list of client IDs"),
+        ('jobs = { client_id = "a", releases_only = "yes" }', "true or false"),
+        ('jobs = { client_id = "a", releasers = ["a"] }', "client_id of their own"),
         ('jobs = { client_id = "a", schedulers = ["a"] }', "client_id of their own"),
         ('jobs = { client_id = "a", schedulers = ["statsforge-dev"] }', "client_id of their own"),
         ('jobs.client_id = "statsforge-dev-credit-jobs"', "client_id of its own"),
@@ -288,7 +291,7 @@ def test_wrong_object_storage_settings_stop_the_hub(tmp_path, change):
 )
 def test_a_teams_job_account_has_to_make_sense(tmp_path, line, message):
     text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
-    text = text.replace("jobs.schedulers", "# jobs.schedulers")
+    text = text.replace("jobs.schedulers", "# jobs.schedulers").replace("jobs.releasers", "# jobs.releasers")
     before = 'jobs.client_id = "statsforge-dev-fraud-jobs"'
     assert before in text
     (tmp_path / "statsforge.toml").write_text(text.replace(before, line), encoding="utf-8")
@@ -318,7 +321,7 @@ def test_a_teams_job_account_has_to_make_sense(tmp_path, line, message):
 )
 def test_the_mail_server_has_to_make_sense(tmp_path, old, new, message):
     text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
-    text = text.replace("jobs.schedulers", "# jobs.schedulers")
+    text = text.replace("jobs.schedulers", "# jobs.schedulers").replace("jobs.releasers", "# jobs.releasers")
     assert old in text
     (tmp_path / "statsforge.toml").write_text(text.replace(old, new), encoding="utf-8")
     (tmp_path / "packs").symlink_to(ROOT / "packs")
@@ -345,3 +348,13 @@ def test_alert_channels_have_to_make_sense(tmp_path, text, message):
     (tmp_path / "packs").symlink_to(ROOT / "packs")
     with pytest.raises(SettingsError, match=message):
         load_settings(tmp_path / "statsforge.toml")
+
+
+def test_an_environment_that_takes_releases_has_a_name(tmp_path):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    (tmp_path / "packs").symlink_to(ROOT / "packs")
+    for environment, message in (("", "say which one"), ('environment = "Prod 1"', "short name")):
+        changed = re.sub(r"^environment = .*", environment, text, count=1, flags=re.M)
+        (tmp_path / "statsforge.toml").write_text(changed, encoding="utf-8")
+        with pytest.raises(SettingsError, match=message):
+            load_settings(tmp_path / "statsforge.toml")

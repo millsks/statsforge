@@ -6,7 +6,7 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
-from . import job, platform, project, scan
+from . import job, platform, project, release, scan
 
 
 def _local(args, root) -> int:
@@ -112,6 +112,8 @@ def main(argv=None):
     jobs = commands.add_parser("job", help="run a scheduled job from another scheduler, such as Autosys")
     job.add_options(jobs.add_subparsers(dest="action", required=True).add_parser("run", help="run one and wait"))
 
+    release.add_options(commands.add_parser("release", help="send a team's jobs to an environment, from a pipeline"))
+
     foundry = commands.add_parser("foundry", help="create and build packs").add_subparsers(dest="action", required=True)
     new = foundry.add_parser("new", help="create a pack")
     new.add_argument("name")
@@ -130,6 +132,8 @@ def main(argv=None):
             return _scan(args)
         if args.command == "job":
             return job.run(args)
+        if args.command == "release":
+            return release.run(args)
         if args.command == "init":
             folder = platform.create(args.folder, args.channel)
             print(f"Created {folder}\n\nNext:\n  cd {args.folder}\n  pixi run setup\n  pixi run dev")

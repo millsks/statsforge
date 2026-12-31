@@ -1,0 +1,44 @@
+def TEAM = 'retail-banking/fraud-analytics'
+
+// Each environment has a "username and password" credential, such as statsforge-uat, with the client's ID and secret.
+def statsforge(String environment, String command) {
+    withCredentials([usernamePassword(credentialsId: "statsforge-${environment}",
+                                      usernameVariable: 'STATSFORGE_CLIENT_ID',
+                                      passwordVariable: 'STATSFORGE_CLIENT_SECRET')]) {
+        withEnv(["STATSFORGE_URL=https://statsforge-${environment}.example.com"]) {
+            sh ". .venv/bin/activate && statsforge ${command}"
+        }
+    }
+}
+
+pipeline {
+    agent { label 'linux' }
+    options { disableConcurrentBuilds() }
+    stages {
+        stage('Check') {
+            steps {
+                sh 'python3 -m venv .venv && . .venv/bin/activate && pip install statsforge pandas pytest'
+                sh '. .venv/bin/activate && PYTHONPATH=. python -m pytest'
+                sh '. .venv/bin/activate && statsforge release check'
+            }
+        }
+        stage('SIT') {
+            when { branch 'main' }
+            steps {
+                statsforge('sit', "release push ${TEAM} --to sit --label build-${BUILD_NUMBER} --wait 8")
+                statsforge('sit', "job run ${TEAM} load-alerts")
+                statsforge('sit', "job run ${TEAM} daily-report")
+            }
+        }
+        stage('UAT') {
+            when { branch 'main' }
+            input { message 'Send this to UAT?'; submitter 'fraud-testers' }
+            steps { statsforge('uat', "release push ${TEAM} --to uat --label build-${BUILD_NUMBER} --wait 8") }
+        }
+        stage('PROD') {
+            when { branch 'main' }
+            input { message 'Send this to PROD?'; submitter 'fraud-release-managers' }
+            steps { statsforge('prod', "release push ${TEAM} --to prod --label build-${BUILD_NUMBER} --wait 8") }
+        }
+    }
+}

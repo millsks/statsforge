@@ -1,6 +1,7 @@
 # Example production settings. Replace every example.com address and image.
 
 [hub]
+environment = "prod"  # each environment is an installation of its own, and releases say which one they are for
 public_url = "https://statsforge.example.com"
 packs_dir = "/app/packs"
 # verify-full also checks that it really is your database. The file is the authority that signed its certificate. It isn't

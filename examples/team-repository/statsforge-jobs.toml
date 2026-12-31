@@ -1,0 +1,27 @@
+name = "fraud-reports"  # the folder that people see, and the name to roll back
+
+[jobs.load-alerts]
+file = "jobs/load_alerts.py"
+pack = "data-science"
+schedule = "0 5 * * *"
+time_zone = "America/Chicago"
+retries = 2
+retry_minutes = 10
+
+[jobs.daily-report]
+file = "jobs/daily_report.py"
+pack = "data-science"
+after = "load-alerts"
+late_after = 120
+parameters = { region = "EAST", smallest = 1000 }
+
+# Below is only what differs. An environment that isn't listed gets exactly what is above.
+
+[environments.sit.jobs.load-alerts]
+schedule = ""  # the pipeline runs it, as a test
+
+[environments.uat.jobs.load-alerts]
+schedule = "0 9 * * 1-5"  # when the testers are there
+
+[environments.uat.jobs.daily-report]
+parameters = { smallest = 0 }  # show everything, so that small test amounts appear

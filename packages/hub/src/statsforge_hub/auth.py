@@ -276,14 +276,14 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         return groups
 
     async def scheduler_groups(self, team, allowed, client="", secret="", token="") -> tuple[str, set[str]]:
-        """Which client a company's scheduler is, and what it may reach in this team."""
+        """Which client a company's scheduler or pipeline is, and what it may reach in this team."""
         await self.find_addresses()
         try:
             if token:
                 claims = await self._job_sign_in.read(token, self.jwks_url, self.issuer)
                 client = claims.get("client_id") or claims.get("azp")
                 if client not in allowed:
-                    raise JobAccessRefused(f"The team doesn't name {client!r} as a scheduler.")
+                    raise JobAccessRefused(f"The team doesn't name {client!r} for this.")
                 entries = claims.get(self.entitlements_claim)
             else:
                 where = self.entitlements_claim, self.token_url, self.jwks_url, self.issuer, bool(self.basic_auth)
