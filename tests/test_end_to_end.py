@@ -1607,7 +1607,7 @@ def test_everything_that_matters_is_in_the_audit_records(site):
     url, folder = site
     browser = stop_all(url, "ana")
     assert isinstance(start(browser, url, "ana", FRAUD), str)
-    assert start(browser, url, "ana", CREDIT, "other").status_code == 403
+    assert start(stop_all(url, "ben"), url, "ben", FRAUD).status_code == 403
     sign_in(url, "dee")
     code = """
 from pathlib import Path
@@ -1637,7 +1637,7 @@ print("run", run)
         ("sign-in", {"user.name": "dee", "statsforge.result": "refused"}),
         ("sign-out", who),
         ("session.start", who | {"statsforge.team": FRAUD, "statsforge.access": "write"}),
-        ("session.start", who | {"statsforge.team": CREDIT, "statsforge.result": "refused"}),
+        ("session.start", {"user.name": "ben", "statsforge.team": FRAUD, "statsforge.result": "refused"}),
         ("data.read", who | {"statsforge.target.name": "warehouse.alerts", "statsforge.rows": 2}),
         ("data.look", who | {"statsforge.target.name": "lake-of-credit", "statsforge.result": "refused"}),
         ("job.save", who | {"statsforge.target.name": "audited"}),
