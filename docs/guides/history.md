@@ -153,4 +153,36 @@ keep_inputs_days = 2555  # seven years
 
 The code of each run is kept as long as its record. The same code is stored only once.
 
-**Not built yet:** keeping packages that disappear from their source. Until then, repeating an old run needs them to be there. [Issue 55](https://github.com/millsks/statsforge/issues/55) tracks that.
+### Keep the packages
+
+By default, a run can be repeated as long as its packages are still at their [source](package-sources.md). Artifactory usually keeps them. If yours doesn't, Statsforge can keep its own copies for as long as you say:
+
+```toml
+[package_gateway]
+copies = "/var/lib/statsforge/kept-packages"
+
+[organizations.retail-banking]
+keep_packages_days = 2555  # seven years
+```
+
+`keep_packages_days` works for the whole platform, an organization or a team, in the same way. `history_days` has to be at least as long.
+
+**A kept copy is no way around a security decision.** A package can disappear because it isn't safe any more:
+
+| Who asks for a package that | Is gone from the source | Is blocked by the source, with error 403 |
+| --- | --- | --- |
+| A person, or a scheduled job | Gets an error | Gets an error |
+| A [repeated run](#do-a-run-again), which changes nothing | Gets the copy | Gets an error |
+
+If the source doesn't answer at all, only a repeated run gets the copy.
+
+- **What is kept:** the conda and Python packages in the lock file of each job that [has its own](staging.md#lock-the-packages). Each file is stored once, and checked against the lock file.
+- **When:** shortly after the run starts. If a package can't be kept, the package gateway's log says why.
+- **When they go:** once no run within that time needs them. If you set it to 0, no new ones are kept and the old ones stay.
+- **On Kubernetes,** the folder needs a claim that is mounted in the `packages` container.
+
+**Jobs without a lock file use the packages in the image,** so the old image has to stay in your registry. This lists which ones, for teams with `keep_packages_days`:
+
+```
+kubectl exec deploy/statsforge -c hub -- python -m statsforge_hub.needed
+```

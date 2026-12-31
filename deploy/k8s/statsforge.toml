@@ -70,7 +70,8 @@ listen = "0.0.0.0"
 # client_id = "Iv23liEXAMPLE"
 
 # Only fingerprints of what jobs read are kept. For stricter rules, set copies under [data], and keep_inputs_days for the
-# teams that need it. See docs/guides/history.md.
+# teams that need it. The packages of old runs work the same way, with copies under [package_gateway] and
+# keep_packages_days. See docs/guides/history.md.
 
 # Teams publish packages of their own code here. The statsforge-team-packages claim in app.yaml keeps them.
 [team_packages]
