@@ -24,6 +24,7 @@ from statsforge_hub.settings import PACKAGES_PORT, Source, load_settings
 from tornado import web
 from yarl import URL
 
+from . import git
 from .access import AccessDenied, HubClient, listen
 from .team_packages import MOST_BYTES, PackageError, TeamPackages, repodata
 
@@ -423,7 +424,7 @@ def make_app(settings, hub, shared, client) -> web.Application:
             (owner + r"/([a-z0-9-]+)/repodata\.json", TeamIndex, context),
             (owner + r"/noarch/([A-Za-z0-9_.+!-]+\.conda)", TeamFile, context),
         ]
-    return web.Application(routes)
+    return web.Application([*routes, *git.routes(settings, hub, client)])
 
 
 def make_client() -> aiohttp.ClientSession:

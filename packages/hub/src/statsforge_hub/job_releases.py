@@ -191,7 +191,10 @@ def apply(release: dict, team: Team, settings: Settings, store: JobStore):
     return found
 
 
-def same_person(user: str, author: str) -> bool:
-    """Git knows people by email, and the hub by the name that they sign in with. This finds the usual matches."""
+def same_person(user: str, author: str, emails: set[str] = frozenset()) -> bool:
+    """Git knows people by email, and the hub by the name that they sign in with. This finds the usual matches.
+
+    ``emails`` are those of their connected account, if they have one.
+    """
     user, author = user.casefold(), author.casefold()
-    return bool(author) and (user == author or user.partition("@")[0] == author.partition("@")[0])
+    return bool(author) and (author in emails or user == author or user.partition("@")[0] == author.partition("@")[0])

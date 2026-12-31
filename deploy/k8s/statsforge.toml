@@ -63,6 +63,12 @@ pypi_index = "python-internal"
 url = "https://statsforge:8083"
 listen = "0.0.0.0"
 
+# Only for development, because the other environments get their code from releases. See docs/guides/git.md. A team also
+# needs git.github = ["your-organization"], and the hub a secret called git-github-secret.
+# [git_servers.github]
+# url = "https://github.com"
+# client_id = "Iv23liEXAMPLE"
+
 # Teams publish packages of their own code here. The statsforge-team-packages claim in app.yaml keeps them.
 [team_packages]
 folder = "/var/lib/statsforge/team-packages"

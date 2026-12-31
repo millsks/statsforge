@@ -60,6 +60,7 @@ libraries.warehouse = { kind = "postgres", schema = "fraud" }
 jobs.client_id = "statsforge-dev-fraud-jobs"  # the team's scheduled jobs sign in as this
 jobs.schedulers = ["statsforge-dev-scheduler"]  # and `statsforge job run` as this
 jobs.releasers = ["statsforge-dev-pipeline"]  # and `statsforge release push` as this
+git.github = ["acme-fraud"]  # organizations there, or single repositories
 
 [organizations.commercial-banking]
 title = "Commercial Banking"
@@ -86,6 +87,12 @@ pypi_index = "pypi"
 [package_gateway]
 url = "http://127.0.0.1:8083"
 port = 8083
+
+# Sessions reach Git through the same gateway. This one is a pretend GitHub, and part of `pixi run dev`. To try the real
+# one, set url = "https://github.com" and the client_id of your own app. See docs/guides/git.md.
+[git_servers.github]
+url = "http://127.0.0.1:8091"
+client_id = "statsforge-dev-git"
 
 # Teams can publish packages of their own code here, for their own projects.
 [team_packages]

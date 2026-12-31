@@ -220,4 +220,6 @@ def test_old_releases_are_forgotten_but_never_one_in_use(store, monkeypatch):
 
 def test_who_counts_as_the_author():
     assert same_person("ana", "Ana@example.com") and same_person("ana@example.com", "ana@example.com")
+    hidden = {"7+ana-dev@users.noreply.github.com"}  # from the account that she connected
+    assert same_person("ana", "7+Ana-dev@users.noreply.github.com", hidden)
     assert not same_person("ben", "ana@example.com") and not same_person("ana", "")

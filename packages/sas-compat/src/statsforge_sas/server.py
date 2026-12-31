@@ -28,8 +28,9 @@ def _load_jupyter_server_extension(server):
     from .idle import watch  # it needs Jupyter Server, which people's own projects may not have
 
     watch(server)
-    from . import releases
+    from . import git, releases
 
+    git.start(server)
     releases.start(server)
     from .viewer_server import add_viewer
 

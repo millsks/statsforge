@@ -11,7 +11,7 @@ The rules are in [`deploy/k8s/network-policies.yaml`](../../deploy/k8s/network-p
 | The application | 8081, 8082, 8083 | The hub, team data and packages |
 | The cluster's DNS | 53, and 5353 on OpenShift | Finding the application by name |
 
-Everything else is blocked: the internet, PostgreSQL, the Kubernetes API and other sessions. SAS drives and folders still work, because the node connects to those. Databases, object storage and packages still work, because the gateways fetch them.
+Everything else is blocked: the internet, PostgreSQL, the Kubernetes API and other sessions. SAS drives and folders still work, because the node connects to those. Databases, object storage and packages still work, because the gateways fetch them. So does [Git](git.md).
 
 **What people notice:** code that calls an outside address fails with "Connection refused", or waits until it times out. Pixi can take over half a minute to give up. Packages have to come from the [approved sources](package-sources.md).
 

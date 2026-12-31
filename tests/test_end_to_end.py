@@ -45,7 +45,7 @@ def site(tmp_path_factory, postgres, maybe_s3_server):
     (folder / "packs" / NEXT / "pack.toml").write_text(pack.replace(f'"{PACK}"', f'"{NEXT}"'))
     settings = (ROOT / "statsforge.toml").read_text().replace('packs = ["', f'packs = ["{NEXT}", "')
     settings = settings.replace(":8000", ":18000").replace(":8090", ":18090")
-    settings = settings.replace("port = 8025", "port = 18025")
+    settings = settings.replace("port = 8025", "port = 18025").replace(":8091", ":18091")
     settings = settings.replace(":8082", ":18082").replace("port = 8082", "port = 18082")
     fast = "recheck_access_seconds = 1\ninternal_port = 18081\nproxy_api_port = 18001"
     settings = settings.replace("recheck_access_seconds = 300", fast)
@@ -1157,3 +1157,89 @@ def test_removing_a_role_stops_the_session(site):
             break
     assert running == {"fraud"}
     assert start(browser, url, "cam", CREDIT, name="again").status_code == 403
+
+
+def test_git_in_a_session_without_a_password_or_token(site, tmp_path):
+    url, folder = site
+    browsers = {user: stop_all(url, user) for user in ("ana", "cam")}
+    for user, browser in browsers.items():
+        assert isinstance(start(browser, url, user, FRAUD), str)
+
+    def connect(user):
+        """What someone does in the browser: open the page, press Connect, and allow it."""
+        browser = browsers[user]
+        page = browser.get(f"{url}/hub/git", timeout=30)
+        assert "Fraud Analytics: acme-fraud" in page.text and "/hub/git/github/connect" in page.text
+        there = browser.post(f"{url}/hub/git/github/connect", data={"_xsrf": xsrf(browser, "/hub/")}, timeout=30)
+        assert there.url.startswith("http://127.0.0.1:18091/login/oauth/authorize"), there.url
+        return browser.get(f"{there.url}&user={user}", timeout=30)
+
+    def git(user, *command, place=""):
+        environment = {**session_environment(folder, user, FRAUD), "GIT_TERMINAL_PROMPT": "0"}
+        environment = {
+            name: value for name, value in environment.items() if not name.startswith(("GIT_AUTHOR", "GIT_COMM"))
+        }
+        program = Path(environment["PATH"].split(":")[0]) / "git"
+        done = subprocess.run(
+            [program, *command], env=environment, cwd=Path(environment["HOME"]) / place, capture_output=True, text=True
+        )
+        return done.returncode, done.stdout + done.stderr
+
+    reports = "http://127.0.0.1:18091/acme-fraud/reports"
+    code, said = git("ana", "clone", reports)
+    assert code and f"Connect your account at {url}/hub/git" in said, said
+    page = connect("ana")
+    assert page.url == f"{url}/hub/git" and "Connected as <strong>ana-dev</strong>" in page.text
+    code, said = git("ana", "clone", reports)
+    assert code == 0, said
+    home = Path(session_environment(folder, "ana", FRAUD)["HOME"])
+    work = home / "reports"
+    for _ in range(80):
+        if "Ana" in git("ana", "config", "user.name")[1]:
+            break
+        time.sleep(0.5)
+    # A release from here, whose author GitHub knows only by an address of its own.
+    (work / "statsforge-jobs.toml").write_text(
+        'name = "from-git"\n[jobs.one]\nfile = "one.py"\npack = "data-science"\n'
+    )
+    (work / "one.py").write_text("print(1)\n")
+    for command in (["add", "-A"], ["commit", "-qm", "Add a job"], ["push"]):
+        code, said = git("ana", *command, place="reports")
+        assert code == 0, said
+    author = git("ana", "log", "-1", "--format=%ae", place="reports")[1].strip()
+    assert author == "1+ana-dev@users.noreply.127.0.0.1"
+
+    # JupyterLab's own Git button does the same.
+    browser, base = browsers["cam"], f"{url}/user/cam/"
+    connect("cam")
+    asked = {"clone_url": reports, "versioning": True, "submodules": False}
+    headers = {"X-XSRFToken": xsrf(browser, "/user/cam/")}
+    answer = browser.post(f"{base}git/home/clone", json=asked, headers=headers, timeout=60)
+    assert answer.ok, answer.text
+    theirs = Path(session_environment(folder, "cam", FRAUD)["HOME"])
+    assert (theirs / "reports/one.py").exists()
+
+    # Nothing that a session can see holds the real token, and it can't ask for one.
+    secret = re.compile(rb"gh[ur]_[0-9a-f]{36}")
+    for place in (home, theirs, folder / ".dev/run/sessions"):
+        for file in [one for one in place.rglob("*") if one.is_file()]:
+            assert not secret.search(file.read_bytes()), file
+    environment = session_environment(folder, "ana", FRAUD)
+    assert "ghu_" not in str(environment)
+    ask = "from statsforge_sas.jobs import ask_hub\nprint(ask_hub('GET', 'git/github/token?person=ana').status_code)"
+    assert in_session(folder, "ana", FRAUD, ask).strip() == "403"
+
+    # An answer from GitHub that someone else started connects nothing.
+    stranger = f"{url}/hub/git/callback?code=x&state=y"
+    assert "started somewhere else" in browsers["ana"].get(stranger, timeout=30).text
+    # A page elsewhere can't press the button for her.
+    assert browsers["ana"].post(f"{url}/hub/git/github/disconnect", timeout=30).status_code == 403
+
+    browsers["ana"].post(f"{url}/hub/git/github/disconnect", data={"_xsrf": xsrf(browsers["ana"], "/hub/")}, timeout=30)
+    time.sleep(31)  # the gateway remembers a token for this long
+    code, said = git("ana", "fetch", place="reports")
+    assert code and "isn't connected" in said, said
+    log = (folder / "log.txt").read_text()
+    for event in ("git-connect", "git-push", "git-fetch", "git-disconnect"):
+        assert f'"event": "{event}"' in log
+    assert not secret.search(log.encode())

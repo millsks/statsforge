@@ -90,6 +90,11 @@ def _hub(settings: Settings, secrets: SecretFiles, connect: bool):
     teams = [team for org in settings.organizations.values() for team in org.teams.values() if team.jobs]
     for team in teams:
         yield f"the secret for the jobs of {team.key}", lambda team=team: ours.get(job_secret(team))
+    for server in settings.git_servers.values():
+        if server.client_id:
+            yield f"the secret {server.secret}", lambda server=server: secrets.get(server.secret)
+            if connect:
+                yield f"the GitHub App for {server.url}", lambda server=server: _git_app(server, secrets)
     if settings.email and settings.email.username:
         yield "the secret email-password", lambda: secrets.get("email-password")
     from .job_alerts import channel_secrets
@@ -193,6 +198,16 @@ def _job_account(settings: Settings, team, secrets: SecretFiles):
         raise Problem(str(error)) from None
     if not groups:
         raise Problem("Its token has no entitlement for the team.")
+
+
+def _git_app(server, secrets: SecretFiles):
+    from .git_accounts import GitUnavailable, client_works
+
+    try:
+        if not client_works(server, secrets.get(server.secret)):
+            raise Problem(f"{server.url} doesn't accept its client ID and secret.")
+    except GitUnavailable:
+        raise Problem(f"{server.url} isn't answering.") from None
 
 
 def _gateway(settings: Settings, secrets: SecretFiles, connect: bool):

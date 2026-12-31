@@ -287,6 +287,27 @@ def test_a_release_needs_approval_and_then_everyone_can_read_it(sessions, hub, u
     assert not execute(sessions["ana"].name, "ls", "/work/releases")[0]  # her team has no pipeline
 
 
+def test_git_goes_through_the_gateway_only(sessions, url):
+    """The session can't reach the Git server, and still clones and pushes there."""
+    ben, address = sessions["ben"], "http://127.0.0.1:8091/acme-credit/models"
+    git = "git -C /work/home"
+    execute(ben.name, "rm", "-rf", "/work/home/models")
+    worked, said = execute(ben.name, "sh", "-c", f"{git} clone {address} 2>&1 || true")
+    assert "Connect your account" in said, said
+    browser, _ = steps.sign_in(url, "ben")
+    data = {"_xsrf": steps.xsrf(browser, "/hub/")}
+    there = browser.post(f"{url}/hub/git/github/connect", data=data, timeout=30)
+    assert "Connected as" in browser.get(f"{there.url}&user=ben", timeout=30).text
+    worked, said = execute(ben.name, "sh", "-c", f"{git} clone {address} 2>&1")
+    assert worked, said
+    change = "cd /work/home/models && echo 1 > new.txt && git add -A && git -c user.name=Ben -c user.email=b@x.example"
+    worked, said = execute(ben.name, "sh", "-c", f"({change} commit -m New && git push) 2>&1")
+    assert worked and "main -> main" in said, said
+    assert not python(ben.name, "import socket; socket.create_connection(('127.0.0.1', 8091), 3)")[0]
+    worked, said = execute(sessions["ana"].name, "sh", "-c", f"git clone {address} /tmp/x 2>&1 || true")
+    assert "Failed to connect" in said, said  # her team has no Git server, so nothing leads her there
+
+
 def test_teams_publish_packages(sessions):
     worked, printed = python(sessions["ana"].name, PUBLISH)  # an earlier check may have published it already
     assert worked and "readers can't" not in printed and printed.endswith("[['tiny', 'ana']]\n")
@@ -555,10 +576,11 @@ dbutil.downgrade(url, scripts.get_revision(scripts.get_current_head()).down_revi
 
 def job(name, works=True):
     """Run one of deploy/k8s/jobs, and return what it printed."""
-    # The made-up sign-in answers only inside the application's pod, so the check can't try the accounts for jobs.
+    # The made-up sign-in and Git server answer only inside the application's pod, so the check can't try those.
     lines = (HERE / "overlay" / "statsforge.toml").read_text().splitlines()
     settings = cluster.SECRETS / "statsforge.toml"
-    settings.write_text("\n".join(line for line in lines if not line.startswith("jobs.")))
+    unreachable = ("jobs.", 'client_id = "statsforge-dev-git"')
+    settings.write_text("\n".join(line for line in lines if not line.startswith(unreachable)))
     files = (settings, HERE / "overlay" / "database-ca.crt")
     cluster.apply("configmap statsforge-job-settings", *(f"--from-file={file}" for file in files))
     cluster.kubectl("delete", "job", name, "--ignore-not-found")

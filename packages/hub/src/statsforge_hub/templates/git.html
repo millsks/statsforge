@@ -1,0 +1,51 @@
+{% extends "page.html" %}
+{% block main %}
+  <div class="container" style="max-width: 46rem">
+    <h1>Git</h1>
+    <p>Connect your account once, and Git works in every session, in JupyterLab and in a terminal. Your password or token
+      stays here, encrypted. No session ever gets it.</p>
+    {% if problem %}<div class="alert alert-danger" role="alert">{{ problem }}</div>{% endif %}
+    {% if not servers %}<p>None of your teams use a Git server yet. An administrator can add one.</p>{% endif %}
+    {% for server in servers %}
+      <section class="card mb-4">
+        <div class="card-body">
+          <h2 class="h4">{{ server.host }}</h2>
+          {% if server.account %}
+            <p>Connected as <strong>{{ server.account.login }}</strong>.
+              {% if server.account.email %}Commits use {{ server.account.email }}, unless you choose another address with
+                <code>git config</code>.{% endif %}</p>
+            <form method="post" action="{{ base_url }}git/{{ server.about.name }}/disconnect">
+              <input type="hidden" name="_xsrf" value="{{ xsrf }}">
+              <button class="btn btn-outline-danger" type="submit">Disconnect</button>
+            </form>
+          {% elif server.about.client_id %}
+            <p>You'll sign in there as usual, and allow Statsforge to work with your repositories. If your company uses
+              single sign-on, sign in with that first, or its repositories may not show up.</p>
+            <form method="post" action="{{ base_url }}git/{{ server.about.name }}/connect">
+              <input type="hidden" name="_xsrf" value="{{ xsrf }}">
+              <button class="btn btn-jupyter" type="submit">Connect</button>
+            </form>
+          {% else %}
+            <p>Make a personal token there that can read and write repositories, give it the shortest life that suits you,
+              and save it here.</p>
+            <form method="post" action="{{ base_url }}git/{{ server.about.name }}/token" autocomplete="off">
+              <input type="hidden" name="_xsrf" value="{{ xsrf }}">
+              <label class="form-label" for="username-{{ loop.index }}">Your user name there</label>
+              <input class="form-control mb-3" id="username-{{ loop.index }}" name="username">
+              <label class="form-label" for="email-{{ loop.index }}">Email for your commits</label>
+              <input class="form-control mb-3" id="email-{{ loop.index }}" name="email" type="email">
+              <label class="form-label" for="token-{{ loop.index }}">Token</label>
+              <input class="form-control mb-3" id="token-{{ loop.index }}" name="token" type="password" required
+                     autocomplete="off">
+              <button class="btn btn-jupyter" type="submit">Save</button>
+            </form>
+          {% endif %}
+          <h3 class="h6 mt-4">What your teams can use there</h3>
+          <ul class="mb-0">
+            {% for team, places in server.teams.items() %}<li>{{ team }}: {{ places | join(", ") }}</li>{% endfor %}
+          </ul>
+        </div>
+      </section>
+    {% endfor %}
+  </div>
+{% endblock main %}

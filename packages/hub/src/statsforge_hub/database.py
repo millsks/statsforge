@@ -32,6 +32,7 @@ from .secretfiles import SecretError, SecretFiles
 from .settings import load_settings
 
 COPY = "statsforge_copy"  # says what the copy is. The name of each copied table starts with this too.
+OUR_TABLES = (JOB_TABLES, "statsforge_git")  # scheduled jobs, and accounts at a Git server
 _LOCK = 7_402_118_365  # any number that nothing else in this database uses
 
 
@@ -209,9 +210,9 @@ def _is_copy(name: str) -> bool:
 
 
 def _tables(connection: Connection) -> list[str]:
-    """JupyterHub's tables, and the one that describes the copy. Scheduled jobs' own never change with JupyterHub."""
+    """JupyterHub's tables, and the one that describes the copy. Ours never change with JupyterHub."""
     names = inspect(connection).get_table_names()
-    return [name for name in names if name == COPY or not (_is_copy(name) or name.startswith(JOB_TABLES))]
+    return [name for name in names if name == COPY or not (_is_copy(name) or name.startswith(OUR_TABLES))]
 
 
 def _quoted(connection: Connection, name: str) -> str:

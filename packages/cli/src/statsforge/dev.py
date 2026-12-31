@@ -14,7 +14,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import devidp, devmail
+from . import devgit, devidp, devmail
 from .localdb import HUB, PASSWORD_FILES, READER, WRITER, LocalDatabase, secret
 from .project import ProjectError
 
@@ -75,6 +75,11 @@ class Project:
         self.mail_port = email.port if email and email.server == "127.0.0.1" else None
         if self.mail_port:
             self.ports["the test mail server"] = self.mail_port
+        # Only for the pretend GitHub. Any other server is used as it is.
+        servers = (server for server in self.settings.git_servers.values() if server.client_id == devgit.CLIENT_ID)
+        self.git = next(servers, None)
+        if self.git:
+            self.ports["the test Git server"] = urlsplit(self.git.url).port
         if not self.own_database:
             self.ports["PostgreSQL"] = self.database.port
 
@@ -102,6 +107,8 @@ class Project:
         for name in ("crypt-keys", "cookie-secret", "proxy-token", "gateway-token"):
             secret(hub / name)
         _private(hub / "oidc-client-secret", devidp.CLIENT_SECRET)
+        if self.git:
+            _private(hub / self.git.secret, devgit.CLIENT_SECRET)
         for team in (
             team for organization in self.settings.organizations.values() for team in organization.teams.values()
         ):
@@ -320,6 +327,11 @@ async def _serve(project: Project, reload: bool) -> int:
 
     idp = devidp.serve(project.idp_url, f"{project.public_url}/hub/oauth_callback", project.root / ".dev/users.json")
     mail = devmail.serve(project.mail_port, project.root / ".dev" / "mail") if project.mail_port else None
+    pretend = None
+    if project.git:
+        people = [name for name in devidp.USERS if not name.startswith(devidp.CLIENT)]
+        place = project.root / ".dev" / "git", f"{project.public_url}/hub/git/callback"
+        pretend = devgit.serve(project.git.url, *place, people, shutil.which("git") or "git")
     running = {name: await start(name) for name in commands}
     changed = {name: _modified(RELOADED[name]) for name in commands}
     try:
@@ -348,6 +360,8 @@ async def _serve(project: Project, reload: bool) -> int:
         idp.stop()
         if mail:
             mail.stop()
+        if pretend:
+            pretend.stop()
 
 
 def dev(root: Path, reload: bool = False) -> int:

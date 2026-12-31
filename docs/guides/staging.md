@@ -75,6 +75,7 @@ A release says which environment it's meant for. If that isn't the one it reache
 | Databases, drives and buckets behind the libraries | | Yes |
 | Passwords, keys and certificates | | Yes, all of them |
 | Clients at the identity provider | | Yes, all of them |
+| [Git](git.md) | | Only in DEV |
 | Entitlements | | Yes. See below. |
 | Where alerts go, limits and sizes | | Usually |
 | `releases_only`, `release_approval` | | Usually. See below. |
@@ -177,18 +178,13 @@ parameters = { smallest = 0 }  # show everything, so that small test amounts app
 
 ### Work in DEV
 
-1. Get the repository into `home` in DEV's JupyterLab. See below.
+1. [Clone the repository](git.md) into `home` in DEV's JupyterLab.
 2. Write and try things there. `jobs.create` makes a job by hand, if you want to see it run by itself. Delete it before a release brings one of the same name.
 3. Clear what notebooks show before you commit them. Tables in a saved notebook are data, and Git never forgets.
-4. Run `statsforge release check`. It finds the usual mistakes without asking anyone.
+4. Run `statsforge release check` on your own computer, or let the pipeline do it. It finds the usual mistakes without asking anyone.
 5. Commit, push and open a pull request.
 
-**Getting to your Git server isn't built in yet.** On Kubernetes, a session reaches only Statsforge, so `git clone` in its terminal fails. [Issue 53](https://github.com/millsks/statsforge/issues/53) tracks a proper way, where nobody's Git password is in a session. Until then:
-
-- **Upload and download files** in JupyterLab, and commit them from your own computer. Nothing has to change for that.
-- **Or allow the Git server** for that team in DEV, with a [network rule](network-rules.md#allow-something-else), and add Git to the pack. People then type a token of their own for each push. Think first about what else someone could send there.
-
-SIT, UAT and PROD never need it, because the pipeline does the work there.
+SIT, UAT and PROD never need Git, because the pipeline does the work there.
 
 ### Review
 
@@ -418,7 +414,7 @@ release.save("home/look")  # every file, to read or compare
 jobs.approve_release(release)
 ```
 
-- **The author can't approve it.** Statsforge compares the person's sign-in name with the author's email in Git, up to the `@`. If your names don't match that way, pass `--author`, and rely on your Git server for this rule.
+- **The author can't approve it.** Statsforge compares the person's sign-in name with the author's email in Git, up to the `@`, and with the account that they [connected for Git](git.md), if this environment has that. If neither matches, pass `--author`, and rely on your Git server for this rule.
 - **`jobs.reject_release(id)`** turns it down.
 - **A newer release replaces one that waits.**
 - **`--wait 8`** lets the pipeline wait up to eight hours. It then says whether the release was approved.

@@ -11,7 +11,7 @@ ROOT = Path(__file__).parents[1]
 GUIDE = (ROOT / "docs" / "guides" / "secrets.md").read_text(encoding="utf-8")
 FILES = {
     "hub": {"hub-database-password", "oidc-client-secret", "crypt-keys", "cookie-secret", "proxy-token"}
-    | {"gateway-token", "email-password"},
+    | {"gateway-token", "email-password", "git-<name>-secret"},
     "gateway": {"database-read-password", "database-write-password", "gateway-token"}
     | {"object-storage-access-key", "object-storage-secret-key"},
     "packages": {"gateway-token"},
@@ -58,7 +58,7 @@ def test_only_the_proxy_has_a_secret_in_its_environment():
 def test_the_guide_lists_every_file():
     listed = {}
     table = GUIDE.split("## The files")[1].split("\n## ")[0]
-    for name, parts in re.findall(r"^\| `([a-z-]+)` \| ([^|`]+) \|", table, re.M):
+    for name, parts in re.findall(r"^\| `([a-z<>-]+)` \| ([^|`]+) \|", table, re.M):
         for part in parts.lower().split(","):
             listed.setdefault(part.strip().removeprefix("the ").removesuffix(" gateway"), set()).add(name)
     assert listed == {"hub": FILES["hub"], "data": FILES["gateway"], "package": FILES["packages"]}

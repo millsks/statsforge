@@ -21,6 +21,8 @@ def _shown(release: dict) -> dict:
 
 
 class _Releases:
+    emails_of = staticmethod(lambda user: frozenset())  # what the Git server knows them by
+
     """What a pipeline and a person can both do."""
 
     def _use(self, release, team, by: str, event: str):
@@ -151,7 +153,7 @@ class Release(_Releases, _Handler):
             self.store.change_release(release["id"], state=REJECTED, approved_by=user, decided=now())
             self.audit("release-reject", user=user, team=team.key, release=label(release))
         else:
-            if same_person(user, release["author"]):
+            if same_person(user, release["author"], self.emails_of(user)):
                 raise web.HTTPError(403, "Someone other than the author has to approve it.")
             account = await self.account_claims(team)
             if hidden := account - claims_in(groups) - release["covers"]:
@@ -172,7 +174,9 @@ class Rollback(_Releases, _Handler):
         self.go_back(team, name, _number(self.get_json_body() or {}), user)
 
 
-def handlers(scheduler) -> list:
+def handlers(scheduler, emails_of=None) -> list:
+    if emails_of:
+        _Releases.emails_of = staticmethod(emails_of)
     people = {"scheduler": scheduler}
     pipelines = people | {"known": Known()}
     team, name, one = "/api/statsforge/teams/([a-z0-9-]+)/([a-z0-9-]+)", "([a-z0-9-]+)", "([0-9a-f]{16})"

@@ -73,6 +73,7 @@ flowchart TB
 - [SAS-style procedures](../guides/procedures.md), reports and a data viewer
 - [Scheduled jobs](../guides/jobs.md)
 - [Moving work to production](../guides/staging.md)
+- [Git](../guides/git.md)
 
 **Not planned**
 
@@ -132,10 +133,18 @@ Nobody is signed in when a [job](../guides/jobs.md) runs, so each team has an ac
 
 Each environment is an installation of its own, and Git is the only thing between them. A company's pipeline [sends a release](../guides/staging.md): every file of one commit, with a manifest of its jobs. It signs in as a client of the IdP that the team has named, as a company's scheduler does.
 
-- The hub never connects to Git, so it needs no access to code or to a Git server.
+- The hub never fetches code from Git. In DEV, it only keeps people's own connections, for [Git in a session](#git-in-a-session).
 - The hub checks a release completely before it changes a job, and then changes all of them in one transaction.
 - Files are stored in the hub's schema. Each run gets those of its release, and sessions keep a copy that is only for reading.
 - Its author can't approve it. Neither can someone who sees less than the job account does.
+
+### Git in a session
+
+Sessions reach [Git](../guides/git.md) through the package gateway, as they do packages. People connect an account once in the browser, usually through a GitHub App. The hub keeps the token encrypted, and renews it. For each request, the gateway checks the session, the team and the repository, and gets the person's token from the hub.
+
+- Git's own settings in the session send the usual addresses to the gateway, so a copy of a repository works anywhere else too.
+- Only the gateway can ask the hub for a token, and it keeps one for half a minute.
+- A team's settings list the organizations and repositories that it may use, because a push can carry data out.
 
 ## Data
 

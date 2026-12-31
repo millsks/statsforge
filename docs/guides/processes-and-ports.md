@@ -18,6 +18,7 @@ What Statsforge runs, what each part listens on, and who connects to it. Use it 
 | 8888 | Session | The proxy and the hub | No, a random port | Yes, one pod per session | Fixed |
 | 8090 | Test IdP | Browsers and the hub | Yes | No | `[oidc] server_url` |
 | 8025 | Test mail | The hub | Yes | No | `[email] port` |
+| 8091 | Test Git server | Browsers, the hub and the package gateway | Yes | No | `[git_servers.github] url` |
 | 5433 | Local PostgreSQL | The hub and the gateway | Yes | No | The three database addresses |
 
 All of them use TCP. They speak HTTPS on Kubernetes and HTTP on your own computer, except PostgreSQL, which uses its own protocol. Notebooks also use WebSockets on the web, hub and session ports, so anything in front of the web port must allow them.
@@ -33,12 +34,13 @@ On Kubernetes, the manifests in `deploy/k8s` also hold the port numbers, so chan
 | **Proxy** (`configurable-http-proxy`) | The hub locally; its own container on Kubernetes | Every request from a browser | Nobody can reach Statsforge. Running sessions keep running. |
 | **Hub** (`jupyterhub`) | `pixi run dev`, or its own container | Sign-in, access checks, starting and stopping sessions | Nobody can sign in or start a session, and database libraries stop. Open notebooks work until their access needs checking again. |
 | **Data gateway** (`statsforge_gateway.server`) | `pixi run dev`, or its own container | Database libraries | Database libraries stop. SAS files and notebooks still work. |
-| **Package gateway** (`statsforge_gateway.packages`) | `pixi run dev`, or its own container | Installing packages in [projects](projects.md), and publishing [team packages](team-packages.md) | Nobody can add packages. Installed ones still work. |
+| **Package gateway** (`statsforge_gateway.packages`) | `pixi run dev`, or its own container | Installing packages in [projects](projects.md), publishing [team packages](team-packages.md), and [Git](git.md) | Nobody can add packages, or clone and push. Installed ones still work. |
 | **Session** (`jupyterhub-singleuser`) | The hub, one per user and team | One person's JupyterLab | That session ends. Saved files are kept. |
 | **Kernel** (`ipykernel_launcher`) | A session, one per open notebook | Running a notebook's code | That notebook loses its variables |
 | **PostgreSQL 17** | `pixi run dev`; managed by your database team otherwise | The hub's records and team tables | The hub and database libraries stop |
 | **Test IdP** | `pixi run dev`, inside the same process | Made-up users | Local sign-in stops |
 | **Test mail server** | `pixi run dev`, inside the same process | [Emails about jobs](jobs.md#hear-about-problems), kept in `.dev/mail` | Those emails wait |
+| **Test Git server** | `pixi run dev`, inside the same process | [Git](git.md), with made-up repositories in `.dev/git` | Cloning and pushing stop |
 | **Real IdP**, such as PingFederate | Not part of Statsforge | Sign-in and access checks | Nobody can sign in or start a session |
 
 On Kubernetes the proxy, hub and two gateways are four containers in one pod. They talk to each other over 127.0.0.1. A fifth runs first, and makes a [certificate](encryption.md) for each.
@@ -48,14 +50,14 @@ On Kubernetes the proxy, hub and two gateways are four containers in one pod. Th
 | Process | Secrets |
 | --- | --- |
 | Proxy | The token the hub uses to control it |
-| Hub | Its database password, the OIDC client secret, the secrets of teams' job accounts, the mail server's password, the key that encrypts sign-in state, the cookie secret, the proxy and gateway tokens and, on Kubernetes, a service account token and the key that signs sessions' certificates |
+| Hub | Its database password, the OIDC client secret, the secrets of teams' job accounts, the mail server's password, the client secrets of Git servers' apps, people's Git tokens, the key that encrypts those and sign-in state, the cookie secret, the proxy and gateway tokens and, on Kubernetes, a service account token and the key that signs sessions' certificates |
 | Data gateway | The passwords for the read role and the read/write role, and its own token for asking the hub |
-| Package gateway | The password or token for each shared package source, in files, and the same hub token as the data gateway |
+| Package gateway | The password or token for each shared package source, in files, the same hub token as the data gateway, and people's Git tokens for half a minute |
 | Session | Its user's own hub token, its certificate's key, any package tokens that person saved, plus any secrets in its team's `team-<organization>--<team>` Secret |
 
 Everything here is read from files, except the proxy's token and the session's own. See [Secrets](secrets.md). On Kubernetes, each process also has the key to its own certificate.
 
-A session never holds a database password, a shared package password or a Kubernetes token.
+A session never holds a database password, a shared package password, a token for a Git server or a Kubernetes token.
 
 ## Who connects to what
 
@@ -76,6 +78,8 @@ flowchart LR
     gateway -->|8081| hub
     packages -->|8081| hub
     packages -->|443| repositories[Package repositories]
+    packages -->|443| git[Git server]
+    hub -->|443| git
     gateway -->|5432| database
 ```
 
@@ -94,6 +98,7 @@ For a Kubernetes or OpenShift deployment. Your own ports may differ from the usu
 | Hub | Teams, Slack or another service, if you send [alerts](jobs.md#teams-slack-and-other-services) there | 443 | Yes |
 | Hub and gateway | PostgreSQL | 5432 | Yes, with [`sslmode=verify-full`](encryption.md#postgresql) in the addresses |
 | Package gateway | Package repositories | 443 | Yes |
+| Hub and package gateway | Your [Git server](git.md), if you use one | 443 | Yes |
 | Kubernetes nodes | Shared drives over NFS | 2049 | Depends on your storage |
 | Kubernetes nodes | Image registry | 443 | Yes |
 
