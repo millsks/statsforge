@@ -57,10 +57,13 @@ class Reporter:
             return
         self._busy = True
         try:
-            most, self.most = self.most, 0
-            self.said, self.said_at = most, self.clock()
+            most, before = self.most, (self.said, self.said_at)
+            self.most, self.said, self.said_at = 0, most, self.clock()
             answer = await asyncio.to_thread(self.tell, "usage", {"memory": most})
-            if answer and answer.get("measure") and self.folder:
+            if answer is None:  # the hub is away, or this session has only just got its network. The next look tries.
+                self.most, (self.said, self.said_at) = max(self.most, most), before
+                return
+            if answer.get("measure") and self.folder:
                 size = await asyncio.to_thread(folder_size, self.folder)
                 if size is not None:
                     await asyncio.to_thread(self.tell, "usage", {"memory": most, "folder": size})

@@ -640,13 +640,16 @@ def test_how_much_the_teams_use_is_known(sessions, url):
     """Sessions measure themselves and the team's folder, and the data gateway measures the tables."""
     pat, _ = steps.sign_in(url, "pat")
 
+    seen = []
+
     def known():
         lines = csv.DictReader(io.StringIO(pat.get(f"{url}/hub/platform/usage.csv?days=1", timeout=30).text))
         (fraud,) = [line for line in lines if line["team"] == "fraud-analytics"]
+        seen[:] = [fraud]
         measured = fraud["folder_bytes"] and int(fraud["database_bytes"] or 0) and int(fraud["most_memory_bytes"])
         return measured and int(fraud["people"]) >= 2
 
-    assert soon(known, 120)
+    assert soon(known, 330), seen  # the gateway tries again after five minutes
 
 
 def test_settings_change_without_a_restart(sessions):

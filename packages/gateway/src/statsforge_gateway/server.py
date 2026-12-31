@@ -268,7 +268,7 @@ async def serve():
                 pause = 24 * 3600
             except (RequestError, HTTPClientError, OSError) as error:
                 log.warning("The size of the tables isn't known: %s", error)
-                pause = 3600
+                pause = 300
 
     measuring = asyncio.ensure_future(measure())
     checks = set()

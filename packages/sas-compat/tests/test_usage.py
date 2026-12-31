@@ -37,6 +37,18 @@ def test_it_tells_when_it_grows_and_once_an_hour():
     assert hub.told[-1] == {"memory": 150}  # the most since the last time
 
 
+def test_it_tries_again_if_nobody_answered():
+    hub = Hub()
+    tell, tried = hub.reporter.tell, []
+    hub.reporter.tell = lambda what, body: tried.append(body)
+    hub.look(200)
+    hub.look(120)
+    hub.reporter.tell = tell
+    hub.look(100)
+    hub.look(100)
+    assert tried == [{"memory": 200}] * 2 and hub.told == [{"memory": 200}]
+
+
 def test_it_measures_the_folder_when_asked(tmp_path):
     (tmp_path / "deep" / "er").mkdir(parents=True)
     (tmp_path / "one.txt").write_bytes(b"x" * 10)
