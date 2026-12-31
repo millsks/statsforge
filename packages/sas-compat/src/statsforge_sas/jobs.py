@@ -149,6 +149,8 @@ class Job:
             lines.append(
                 f"If it fails: tried again up to {about['retries']} times, {about['retry_minutes']} minutes apart"
             )
+        if about.get("project"):
+            lines.append(f"Packages: its own, in {about['project']}/pixi.lock")
         if about["late_after"]:
             lines.append(f"Late: if it isn't done {about['late_after']} minutes after it was due")
         if about["notify"]:

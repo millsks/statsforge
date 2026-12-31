@@ -136,6 +136,7 @@ Each environment is an installation of its own, and Git is the only thing betwee
 - The hub never fetches code from Git. In DEV, it only keeps people's own connections, for [Git in a session](#git-in-a-session).
 - The hub checks a release completely before it changes a job, and then changes all of them in one transaction.
 - Files are stored in the hub's schema. Each run gets those of its release, and sessions keep a copy that is only for reading.
+- A job can bring a Pixi project with a lock file. The hub checks its sources when the release arrives. The run installs it through the package gateway, which also stands in for the public addresses in a lock file.
 - Its author can't approve it. Neither can someone who sees less than the job account does.
 
 ### Git in a session

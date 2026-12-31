@@ -94,7 +94,7 @@ class _Handler(APIHandler):
 
 def _shown(job: dict, account: frozenset[str] | None = None) -> dict:
     kept = ("name", "file", "code_hash", "pack", "schedule", "time_zone", "parameters", "enabled", "author", "changed")
-    more = ("release", "approved_by", "next_at", "retries", "retry_minutes", "late_after")
+    more = ("release", "approved_by", "next_at", "retries", "retry_minutes", "late_after", "project", "lock_hash")
     found = {name: job[name] for name in (*kept, *more)}
     found |= {"notify": sorted(job["notify"]), "after": sorted(job["follows"])}
     if account is not None:
@@ -104,7 +104,11 @@ def _shown(job: dict, account: frozenset[str] | None = None) -> dict:
 
 def _shown_run(run: dict) -> dict:
     kept = ("id", "job_name", "state", "asked_by", "due", "created", "started", "ended", "reason", "code_hash")
-    return {name: run[name] for name in (*kept, "pack", "author", "has_output", "attempt", "release") if name in run}
+    return {
+        name: run[name]
+        for name in (*kept, "pack", "author", "has_output", "attempt", "release", "lock_hash")
+        if name in run
+    }
 
 
 class Jobs(_Handler):
@@ -346,6 +350,8 @@ class OwnRun(_Handler):
             {
                 "bundle": base64.b64encode(release["bundle"]).decode() if release else "",
                 "release": run["release"],
+                "project": run["project"],
+                "mirrors": self.scheduler.settings.mirrors(team) if run["project"] else {},
                 "job": run["job_name"],
                 "run": run["id"],
                 "file": run["file"],

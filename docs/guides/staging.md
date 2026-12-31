@@ -26,7 +26,7 @@ flowchart LR
 | --- | --- |
 | Notebooks, programs, SQL and shared code | In a release |
 | Jobs, with their schedules and settings | In the same release. It can hold small differences for each environment. |
-| Packages | In a [pack](packs.md), which is part of the platform's image |
+| Packages | In a [pack](packs.md), which is part of the platform's image. Or [locked in the release](#lock-the-packages). |
 | [Team packages](team-packages.md) | Publish them in each environment |
 | Data | It doesn't move. `lib("warehouse")` has the same name everywhere, and each environment's settings say which database that is. |
 | Home and team folders | They don't move. Each environment has its own. |
@@ -70,7 +70,7 @@ A release says which environment it's meant for. If that isn't the one it reache
 | --- | --- | --- |
 | Image | Yes, down to the digest | |
 | Packs | Yes, in SIT, UAT and PROD | DEV can be ahead, to try new packages |
-| Names of organizations, teams, libraries and [alert channels](jobs.md#teams-slack-and-other-services) | Yes, or releases don't fit | |
+| Names of organizations, teams, libraries, [package sources](package-sources.md) and [alert channels](jobs.md#teams-slack-and-other-services) | Yes, or releases don't fit | |
 | `environment`, `public_url` | | Yes |
 | Databases, drives and buckets behind the libraries | | Yes |
 | Passwords, keys and certificates | | Yes, all of them |
@@ -162,19 +162,48 @@ parameters = { smallest = 0 }  # show everything, so that small test amounts app
 | --- | --- |
 | `file` | The program or notebook, from the top of the repository |
 | `pack` | The [pack](packs.md) that it runs with |
+| `project` | A folder with packages of its own, [in place of the pack's](#lock-the-packages) |
 | `schedule`, `time_zone` | As in [`jobs.create`](jobs.md#make-a-job). Leave both out for a job that only runs when asked. |
 | `after` | One job or a list of them, to [follow](jobs.md#run-jobs-in-order) in place of a schedule |
 | `parameters` | What `jobs.parameters()` returns |
 | `retries`, `retry_minutes`, `late_after`, `notify` | What happens when it [fails or is late](jobs.md#hear-about-problems) |
 | `only_in` | Environments that have this job, such as `["uat", "prod"]`. Everywhere, if you leave it out. |
 
-**Differences go under `[environments.<name>.jobs.<job>]`.** They can change anything but `file` and `only_in`, or PROD could run something that nobody tested. `parameters` are merged, so name only the ones that differ. Keep this part short: every difference is something that UAT didn't test.
+**Differences go under `[environments.<name>.jobs.<job>]`.** They can change anything but `file`, `project` and `only_in`, or PROD could run something that nobody tested. `parameters` are merged, so name only the ones that differ. Keep this part short: every difference is something that UAT didn't test.
 
 **Jobs can share code.** The top of the repository is on Python's path, so `from alerts import large` finds `alerts.py`. In a notebook too.
 
 **Leave out** data, results and passwords. The limit is 20 MB, compressed. Links aren't allowed, and files in Git LFS or submodules don't come along.
 
 **One repository or several?** Each has a `name`, and a team can have many. A release changes only the jobs of its own name. Put jobs that follow each other in the same one, so they change together.
+
+### Lock the packages
+
+A job usually runs with the packages of its pack. Those change when the platform does. To decide that yourselves, put a [Pixi project](projects.md) in the repository, and name its folder:
+
+```toml
+[jobs.score]
+file = "jobs/score.py"
+pack = "data-science"
+project = "models"  # holds pixi.toml and pixi.lock; "." is the top of the repository
+```
+
+Then the job runs with exactly the versions in `pixi.lock`, in every environment, for as long as you like. Going back to an earlier release brings back its packages too.
+
+1. In DEV, make a project with [`new_project`](projects.md#make-a-project), and try your code in it.
+2. Copy its `pixi.toml` and `pixi.lock` into the repository. Leave out `.pixi`.
+3. To change a package later, run `pixi add` or `pixi update` there, and commit both files. If they don't match, the job fails and says so. It never picks other versions by itself.
+
+A lock file that was made on your own computer works too, if it uses sources that the platform offers. For example, it can name conda-forge's public address, and the job still gets the packages through the [package gateway](package-sources.md).
+
+- **`pack` is still needed.** It gives the job a place to start. Its packages can't be imported.
+- **Add `ipykernel`** for a notebook, and `statsforge-sas` to use `lib()`. `new_project` adds both.
+- **Each run installs the packages first,** because it starts in an empty container. That adds time, so keep projects small.
+- **Keep `statsforge-sas` up to date.** The [data gateway](processes-and-ports.md#processes) belongs to the platform, and an old copy may not fit a newer one. If the versions differ, the job's log says so. After a platform upgrade, update it, and test in SIT first.
+- **Security fixes are now your job.** A newer pack doesn't change a locked project.
+- **Several jobs can share a project,** and one repository can have several.
+
+A release is refused if its lock file uses a source that the environment doesn't have, or one that needs a person's own token. So use the same [source names and gateway address](#what-should-differ-and-what-shouldnt) everywhere.
 
 ### Work in DEV
 
@@ -516,7 +545,7 @@ Deploy it by its digest, such as `statsforge@sha256:...`. A tag can be moved, an
 
 ### Change a pack
 
-Jobs run with the pack from the platform's image. So a new version of pandas reaches a team's jobs with the platform, not with the team's release.
+Most jobs run with the pack from the platform's image. So a new version of pandas reaches them with the platform, not with the team's release. Jobs that [lock their packages](#lock-the-packages) don't change.
 
 1. Change the pack, and raise the `version` in its `pack.toml`.
 2. Deploy to DEV and SIT.
@@ -524,8 +553,6 @@ Jobs run with the pack from the platform's image. So a new version of pandas rea
 4. Go on to UAT and PROD.
 
 For a big change, add a second pack beside the first, such as `data-science-2027`. Teams then move one job at a time, by changing `pack` in their own repository. Remove the old one when nobody uses it.
-
-**Locking packages for each release isn't built yet.** [Issue 53](https://github.com/millsks/statsforge/issues/53) tracks it.
 
 ### The order
 
@@ -549,6 +576,9 @@ Change a settings file only through a pull request in the platform's repository,
 | `The job ... already exists, and was made by someone, by hand` | Delete it with `jobs.delete`. In UAT and PROD, set `releases_only`, so that it doesn't happen again. |
 | `The job ... still follows ..., which this release removes` | A job outside this release depends on it. Change that one first. |
 | `there is no channel called ...` or `This organization has no pack called ...` | The platform's settings in this environment don't have it. See [the order](#the-order). |
+| `project is a folder in the release with a pixi.toml and a pixi.lock` | One of them is missing. Check that `.gitignore` doesn't leave out `pixi.lock`. |
+| `isn't a package source here` | The lock file uses a channel or index that this environment doesn't offer. The message lists those that it does. |
+| `The packages couldn't be installed, so the job didn't start.` | In the job's log, with Pixi's reason above it. Most often, `pixi.toml` was changed without `pixi.lock`. Run `pixi lock` and commit it. |
 | The pipeline waits, then ends with code 5 | Nobody approved the release in time. It still waits, so it can be approved later. |
 | It ends with code 3 | Statsforge refused. The line before says why. |
 | It ends with code 4 | Statsforge didn't answer for 10 minutes. Check that this machine can reach the address. |
@@ -584,7 +614,7 @@ The hub's log has a line that starts with `audit` for everything: `release-send`
 - [ ] The same commit has run in UAT, and someone from the business looked at the results
 - [ ] `release push --to prod --check` shows only the changes that you expect
 - [ ] The platform's image is the same as in UAT
-- [ ] New packs, libraries and channels are already there
+- [ ] New packs, libraries, package sources and channels are already there
 - [ ] You know what to do if it fails: roll back, and which tables to correct
 - [ ] Nothing important is due in the next few minutes
 

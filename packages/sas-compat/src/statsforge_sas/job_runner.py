@@ -1,6 +1,7 @@
 """Runs a scheduled job inside its own session, and tells the hub how it went.
 
-The session's server starts this in a thread. The code runs in a process of its own, with the pack's Python.
+The session's server starts this in a thread. The code runs in a process of its own, with the
+pack's Python, or with exactly the packages that its release locks.
 """
 
 import base64
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from importlib import metadata
 from pathlib import Path
 
 import requests
@@ -20,6 +22,8 @@ from .releases import unpack
 
 EVERY = 15  # seconds between reports of the log
 MOST_LOG, MOST_OUTPUT = 1 << 20, 20 << 20
+KERNEL = "statsforge-job"
+FROM_PIXI = ("PIXI_PROJECT", "PIXI_ENVIRONMENT", "PIXI_IN_SHELL", "CONDA_")
 
 
 class Gone(Exception):
@@ -65,9 +69,6 @@ def run(ask, home: Path, every: float = EVERY):
     else:
         file.write_bytes(base64.b64decode(job["code"]))
     notebook = file.suffix == ".ipynb"
-    command = [sys.executable, "-u", str(file)]
-    if notebook:
-        command = [sys.executable, "-m", "statsforge_sas.job_runner", str(file), str(result)]
     environment = os.environ | {
         "STATSFORGE_JOB_NAME": job["job"],
         "STATSFORGE_JOB_PARAMETERS": json.dumps(job["parameters"]),
@@ -80,8 +81,40 @@ def run(ask, home: Path, every: float = EVERY):
         environment["PYTHONPATH"] = os.pathsep.join(filter(None, (str(folder), environment.get("PYTHONPATH"))))
     if notebook:
         environment.pop("MPLBACKEND")  # the kernel shows charts in the notebook
-    ends, sent = time.monotonic() + job["seconds"], None
-    with log.open("wb") as stream:
+    ends = time.monotonic() + job["seconds"]
+    log.write_bytes(b"")
+
+    def follow(command, environment):
+        return _follow(command, folder, environment, log, ends, every, ask)
+
+    python = [sys.executable]
+    if job.get("project"):  # the release says exactly which packages, so the pack's are not used
+        project = folder / job["project"]
+        # Whatever Pixi environment started this process must not be mistaken for the job's.
+        environment = {name: value for name, value in environment.items() if not name.startswith(FROM_PIXI)}
+        environment["PIXI_HOME"] = str(_mirrors(home / ".pixi", job.get("mirrors", {})))
+        _say(log, f"Installing the packages in {job['project']}/pixi.lock")
+        code, late = follow(["pixi", "install", "--locked", "--manifest-path", str(project)], environment)
+        if code or late:
+            _say(log, "The packages couldn't be installed, so the job didn't start.")
+            ask("PUT", _outcome(code or 1, late, _tail(log), None))
+            return
+        _compare_versions(project, log)
+        python = ["pixi", "run", "--locked", "--manifest-path", str(project), "--executable", "python"]
+    command = [*python, "-u", str(file)]
+    if notebook:
+        if job.get("project"):
+            environment["JUPYTER_PATH"] = str(_kernel(home / "kernels", python))
+        command = [sys.executable, "-m", "statsforge_sas.job_runner", str(file), str(result)]
+        command += [KERNEL] if job.get("project") else []
+    code, late = follow(command, environment)
+    ask("PUT", _outcome(code, late, _tail(log), result if notebook else None))
+
+
+def _follow(command, folder: Path, environment: dict, log: Path, ends: float, every: float, ask) -> tuple[int, bool]:
+    """Run something, and pass its log on until it ends. Returns its exit code, and whether it had to be stopped."""
+    sent = None
+    with log.open("ab") as stream:
         process = subprocess.Popen(  # noqa: S603
             command,
             cwd=folder,
@@ -91,24 +124,53 @@ def run(ask, home: Path, every: float = EVERY):
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-    late = False
     try:
         while True:
             try:
-                code = process.wait(max(0.1, min(every, ends - time.monotonic())))
-                break
+                return process.wait(max(0.1, min(every, ends - time.monotonic()))), False
             except subprocess.TimeoutExpired:
-                late = time.monotonic() >= ends
-            if late:
+                pass
+            if time.monotonic() >= ends:
                 _end(process)
-                code = process.returncode
-                break
+                return process.returncode, True
             if (tail := _tail(log)) != sent:
                 sent = tail
                 ask("PUT", {"log": tail})
     finally:
         _end(process)  # and whatever it left running
-    ask("PUT", _outcome(code, late, _tail(log), result if notebook else None))
+
+
+def _say(log: Path, text: str):
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write(f"[{text}]\n")
+
+
+def _mirrors(folder: Path, mirrors: dict[str, str]) -> Path:
+    """Send Pixi to the package gateway, also for a lock file that was made somewhere else."""
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = [f"{json.dumps(theirs)} = [{json.dumps(ours)}]" for theirs, ours in mirrors.items()]
+    (folder / "config.toml").write_text("\n".join(["[mirrors]", *lines, ""]))
+    return folder
+
+
+def _compare_versions(project: Path, log: Path):
+    """The data gateway belongs to the platform, so an older copy of our own library may not fit it."""
+    ours = metadata.version("statsforge-sas")
+    pattern = ".pixi/envs/default/lib/python3*/site-packages/statsforge_sas-*.dist-info"
+    for found in project.glob(pattern):
+        theirs = found.name.removeprefix("statsforge_sas-").removesuffix(".dist-info")
+        if theirs != ours:
+            _say(log, f"The packages have statsforge-sas {theirs}, and the platform has {ours}. Update the lock file.")
+
+
+def _kernel(folder: Path, python: list[str]) -> Path:
+    """Lets the pack's Jupyter run a notebook with the job's own Python."""
+    place = folder / "kernels" / KERNEL
+    place.mkdir(parents=True, exist_ok=True)
+    command = [*python, "-m", "ipykernel_launcher", "-f", "{connection_file}"]
+    about = {"argv": command, "display_name": "The job's own packages", "language": "python"}
+    (place / "kernel.json").write_text(json.dumps(about))
+    return folder
 
 
 def _outcome(code: int, late: bool, log: str, result: Path | None) -> dict:
@@ -144,7 +206,7 @@ def _end(process):
             continue
 
 
-def run_notebook(source: Path, result: Path) -> int:
+def run_notebook(source: Path, result: Path, kernel: str = "python3") -> int:
     """Run every cell, and keep what was shown so far even when one of them fails."""
     import nbformat
     from nbclient import NotebookClient
@@ -155,8 +217,8 @@ def run_notebook(source: Path, result: Path) -> int:
     def show(cell, cell_index, **_):
         print(f"Cell {cell_index + 1} finished", flush=True)
 
-    # The pack's own Python, whatever kernel the notebook names. A project's kernel isn't there.
-    client = NotebookClient(notebook, timeout=None, kernel_name="python3", on_cell_executed=show)
+    # The pack's own Python or the release's, whatever kernel the notebook names. That one isn't there.
+    client = NotebookClient(notebook, timeout=None, kernel_name=kernel, on_cell_executed=show)
     try:
         client.execute(cwd=str(source.parent))
     except (CellExecutionError, DeadKernelError) as error:
@@ -168,4 +230,4 @@ def run_notebook(source: Path, result: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(run_notebook(Path(sys.argv[1]), Path(sys.argv[2])))
+    sys.exit(run_notebook(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:]))

@@ -6,6 +6,8 @@ earlier one again. The same release goes from one environment to the next, and t
 
 import hashlib
 import io
+import posixpath
+import re
 import tarfile
 import tomllib
 from dataclasses import dataclass, field
@@ -20,7 +22,7 @@ MANIFEST = "statsforge-jobs.toml"
 MOST_BYTES, MOST_UNPACKED, MOST_FILES = 20 << 20, 100 << 20, 5000
 OPTIONS = {
     *("file", "schedule", "time_zone", "parameters", "pack", "retries", "retry_minutes", "late_after", "notify"),
-    *("after", "only_in"),
+    *("after", "only_in", "project"),
 }
 WAITING, LIVE, REPLACED, REJECTED = "waiting", "live", "replaced", "rejected"
 
@@ -66,8 +68,8 @@ def read_manifest(files: dict[str, bytes], environment: str) -> tuple[str, dict[
         for job, changes in place.get("jobs", {}).items():
             if job not in jobs:
                 raise JobError(f"{MANIFEST}: environments.{where} changes {job!r}, which isn't a job")
-            if "file" in changes or "only_in" in changes:  # or production could run something that nobody tested
-                raise JobError(f"{MANIFEST}: environments.{where}.jobs.{job} can't change file or only_in")
+            if {"file", "project", "only_in"} & set(changes):  # or production could run something that nobody tested
+                raise JobError(f"{MANIFEST}: environments.{where}.jobs.{job} can't change file, project or only_in")
     here = places.get(environment, {}).get("jobs", {})
     found = {}
     for job, options in jobs.items():
@@ -97,6 +99,8 @@ COMPARED = (
     "file",
     "code_hash",
     "pack",
+    "project",
+    "lock_hash",
     "schedule",
     "time_zone",
     "parameters",
@@ -150,7 +154,42 @@ def _values(name, options, combined, files, team, settings) -> dict:
     if isinstance(asked.get("notify"), str):
         asked["notify"] = [asked["notify"]]
     code = {"file": file, "code": files[file], "code_hash": hashlib.sha256(files[file]).hexdigest()}
-    return check(name, asked, team, settings, combined) | code
+    own = _own_packages(options["project"], files, team, settings) if "project" in options else {}
+    return check(name, asked, team, settings, combined) | code | {"project": "", "lock_hash": ""} | own
+
+
+def _own_packages(project, files: dict[str, bytes], team: Team, settings: Settings) -> dict:
+    """The Pixi project that a job brings, instead of the packages in the pack. Finds here what would fail later."""
+    place = posixpath.normpath(project) if isinstance(project, str) and project else ""
+    manifest, lock = (posixpath.normpath(f"{place}/{name}") for name in ("pixi.toml", "pixi.lock"))
+    if not place or manifest not in files or lock not in files:
+        raise JobError(f"project is a folder in the release with a pixi.toml and a pixi.lock, and {project!r} isn't")
+    offered = settings.projects_for(team)
+    if not offered:
+        raise JobError("this organization doesn't allow projects, so a job can't bring its own packages")
+    sources = {_address(one["address"]): name for name, one in offered["sources"].items()}
+    # Lock files made elsewhere have the address that the gateway gets a source from. The job finds it there too.
+    sources |= {_address(one.url): name for name, one in settings.sources.items() if name in offered["sources"]}
+    usual = {_address(one) for one in (*offered["channels"], offered["pypi_index"])}
+    for address in lock_sources(files[lock].decode("utf-8", "replace")):
+        name = sources.get(address)
+        if name and offered["sources"][name]["personal"]:
+            raise JobError(f"{lock} uses {name!r}, which needs a person's own token, and nobody is there when it runs")
+        if not name and address not in usual:
+            raise JobError(
+                f"{lock} uses {address}, which isn't a package source here. "
+                f"This team has {', '.join(sorted({*sources, *usual}))}."
+            )
+    return {"project": place, "lock_hash": hashlib.sha256(files[lock]).hexdigest()}
+
+
+def lock_sources(lock: str) -> set[str]:
+    """The channels and Python indexes in a lock file. Pixi writes each on a line of its own."""
+    return {_address(one) for one in re.findall(r"""^ +- (?:url: )?["']?(https?://[^\s"']+)""", lock, re.M)}
+
+
+def _address(channel: str) -> str:
+    return (channel if "://" in channel else f"https://conda.anaconda.org/{channel}").rstrip("/")
 
 
 def label(release: dict) -> str:

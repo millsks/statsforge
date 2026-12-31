@@ -279,6 +279,22 @@ class Settings:
             "gateway": self.package_gateway.get("url", "") if sources else "",
         }
 
+    def mirrors(self, team: Team) -> dict[str, str]:
+        """Where a scheduled job finds what its lock file knows by the source's own address, such as conda-forge's."""
+        found = {}
+        for source in self.sources.values() if self.projects_for(team) else ():
+            if source.sign_in == "personal" or not source.open_to(team.key):
+                continue
+            address = self.address(source)
+            found[source.url] = address
+            if source.kind == "pypi":
+                files = f"{address.removesuffix('/simple')}/files"
+                found[source.url.rpartition("/")[0]] = f"{files}/-"
+                for place in source.files:
+                    parts = urlsplit(place.rstrip("/"))
+                    found[place.rstrip("/")] = f"{files}/{parts.netloc}{parts.path}"
+        return found
+
     def shared_packages(self, owner: str, team: str) -> tuple[str, ...] | None:
         """Which of the owner's packages a team may use. None means all of them, and an empty tuple means none."""
         if not self.team_packages or not self.team(owner):
