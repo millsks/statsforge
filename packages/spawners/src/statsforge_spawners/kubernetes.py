@@ -150,9 +150,10 @@ class TeamKubeSpawner(HasCertificate, RemembersAccess, KubeSpawner):
     remember_pvc_name = False
     # Files outlive people, sessions and teams. The hub has no right to delete volumes either.
     delete_pvc = False
+    earlier_image = ""
 
     def apply_launch(self, launch, settings):
-        self.can_write = launch.can_write
+        self.can_write, self.earlier_image = launch.can_write, launch.image
         self.team_volume = team_volume(launch.team, settings.kubernetes)
         projects = settings.projects_for(launch.team)
         given = settings.data.get("url", ""), projects, settings.git_for(launch.team)
@@ -178,6 +179,8 @@ class TeamKubeSpawner(HasCertificate, RemembersAccess, KubeSpawner):
     async def start(self):
         if not self.image:
             await self._use_the_hubs_image()
+        if self.earlier_image:  # a run is repeated with the packages that it had
+            self.image = self.earlier_image
         await self._create_the_teams_folder()
         # KubeSpawner would make a Secret and a Service for each session. This one needs neither.
         encrypted, self.internal_ssl = self.internal_ssl, False

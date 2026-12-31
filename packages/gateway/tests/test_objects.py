@@ -42,15 +42,15 @@ def storage(s3_server):
     for region, numbers in (("EAST", [1, 2]), ("WEST", [3])):
         upload(found, pa.table({"n": numbers}), f"{FOLDER}/parts/region={region}/part-0.parquet")
     for name in ("parts/_SUCCESS", "parts/_temporary/part-9.parquet", "notes.txt", ".hidden.parquet"):
-        with found._files().open_output_stream(f"{FOLDER}/{name}") as file:
+        with found.files().open_output_stream(f"{FOLDER}/{name}") as file:
             file.write(b"not a table")
-    with found._files().open_output_stream(f"{FOLDER}/broken.parquet") as file:
+    with found.files().open_output_stream(f"{FOLDER}/broken.parquet") as file:
         file.write(b"not Parquet, although its name says so")
     return found
 
 
 def upload(storage, table, path):
-    with storage._files().open_output_stream(path) as file:
+    with storage.files().open_output_stream(path) as file:
         pq.write_table(table, file, row_group_size=2)
 
 

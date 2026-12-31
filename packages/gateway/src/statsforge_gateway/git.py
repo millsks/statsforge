@@ -19,6 +19,7 @@ from tornado import web
 from tornado.httpclient import HTTPClientError
 
 from .access import AccessDenied
+from .history import ACCOUNT
 
 log = logging.getLogger("statsforge.git")
 CHUNK = 1 << 18
@@ -28,7 +29,6 @@ FETCH, PUSH = "git-upload-pack", "git-receive-pack"
 SENT = ("Accept", "Accept-Encoding", "Content-Type", "Content-Encoding", "Content-Length", "Git-Protocol")
 RETURNED = ("Content-Type", "Content-Length", "Content-Encoding", "Cache-Control", "Expires", "Pragma")
 REMEMBER_TOKEN, REMEMBER_PUBLIC = 30, 60  # seconds
-ACCOUNT = "job:"  # scheduled jobs run as names that start like this
 
 
 class GitError(Exception):

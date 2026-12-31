@@ -26,6 +26,7 @@ To see what a table was made from, and by which run, see [how a result was made]
 | `jobs.look("daily-report")` | Shows one job and its code |
 | `jobs.run("daily-report", wait=True)` | Runs it now, and waits for it to end |
 | `jobs.rerun(run)` | Does a failed run again, and goes on with the [jobs after it](#run-jobs-in-order) |
+| `jobs.repeat(run)` | Does an old run again only to compare, and [changes nothing](history.md#do-a-run-again) |
 | `jobs.runs("daily-report")` | Lists its runs, with how each ended |
 | `jobs.log(run)` | Shows what a run printed, and why it failed |
 | `jobs.output(run)` | Saves the notebook that a run produced, with its results |

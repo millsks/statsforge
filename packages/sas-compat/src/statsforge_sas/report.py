@@ -399,6 +399,9 @@ class Report:
         writers |= {".pptx": _to_powerpoint, ".docx": _to_word}
         if file.suffix.lower() not in writers:
             raise ValueError(f"The name has to end in one of {', '.join(writers)}.")
+        if os.environ.get("STATSFORGE_REPEAT"):  # the first run's file stays, and this one goes with the run
+            file = Path.home() / "repeated" / file.name
+            file.parent.mkdir(parents=True, exist_ok=True)
         with _finished(file) as new:
             writers[file.suffix.lower()](_storable(self), new)
         records.report_saved(file)

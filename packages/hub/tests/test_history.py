@@ -140,3 +140,101 @@ def test_messages_that_arrive_in_the_wrong_order(store):
     store.add(maker("a"), [event("read", "raw", at=began)])
     assert names(store.made(FRAUD.key, place="report:x")[0]["read"]) == ["raw"]
     assert names(store.used(FRAUD.key, place("raw"))) == ["file"]
+
+
+# --- Doing a run again
+
+
+def run_of(**more):
+    usual = {"id": "1" * 16, "team": FRAUD.key, "job_name": "daily", "release": "", "code_hash": "c", "lock_hash": ""}
+    usual |= {"file": "daily.py", "due": history.now(), "project": "", "time_zone": "", "repeat_of": "", "inputs": ""}
+    return usual | {"pack": "data-science", "parameters": {"n": 1}, "claims": {"app:east"}, "code": b"print(1)"} | more
+
+
+def test_the_code_of_a_run_is_kept_once(store):
+    store.start(run_of(), None, "image:1")
+    store.start(run_of(id="2" * 16), None, "image:1")
+    release = {"bundle": b"all of it", "commit": "abc", "source": "https://git.example.com/a"}
+    store.start(run_of(id="3" * 16, release="reports 1", code=b"one file"), release, "")
+    store.start(run_of(id="4" * 16, release="reports 1", code=b"-", repeat_of="3" * 16, inputs="now"), None, "")
+    assert store.code_of("1" * 16) == b"print(1)" and store.bundle_of("1" * 16) == b""
+    assert store.bundle_of("3" * 16) == store.bundle_of("4" * 16) == b"all of it"
+    assert store.maker("4" * 16)["commit"] == "abc" and store.claims_of("1" * 16) == {"app:east"}
+    with store.engine.connect() as connection:
+        count = sqlalchemy.select(sqlalchemy.func.count()).select_from(history.CODE)
+        assert connection.execute(count).scalar() == 2
+    assert store.code_of("5" * 16) == b"" and store.claims_of("5" * 16) == frozenset()
+
+
+def test_what_two_runs_have_in_common(store):
+    first, again = "1" * 16, "2" * 16
+    store.start(run_of(), None, "")
+    store.start(run_of(id=again, code=b"-", repeat_of=first, inputs="now"), None, "")
+    # It reads its own table again too, which shows only among what was saved.
+    store.add(
+        maker(first, kind="job"), [event("read", "a"), event("read", "b"), event("save", "x"), event("read", "x")]
+    )
+    store.add(maker(first, kind="job"), [event("save", "y")])
+    store.add(maker(again, kind="job"), [event("read", "a"), event("read", "b", "2", rows=5), event("check", "x")])
+    store.add(maker(again, kind="job"), [event("read", "x", "files"), event("check", "z")])
+    found = store.compare(store.maker(again))
+    assert [(one["name"], one["result"]) for one in found["read"]] == [
+        *(("warehouse.a", "same"), ("warehouse.b", "different")),
+    ]
+    assert (found["read"][1]["rows_then"], found["read"][1]["rows_now"]) == (1, 5)
+    assert [(one["name"].partition(".")[2], one["result"]) for one in found["saved"]] == [
+        *(("x", "same"), ("y", "missing"), ("z", "new")),
+    ]
+    # Nothing was saved the second time, so it isn't how these tables were made.
+    assert [one["by"]["id"] for one in store.made(FRAUD.key, place=place("x"))] == [first]
+    assert store.made(FRAUD.key, place=place("z")) == [] and names(store.used(FRAUD.key, place("a"))) == ["y", "x"]
+
+
+def test_how_long_copies_are_needed(store):
+    store.add(maker("a"), [event("read", "raw", copy="old"), event("read", "raw", "2", copy="new")])
+    with store.engine.begin() as connection:
+        long_ago = history.now() - timedelta(days=40)
+        connection.execute(sqlalchemy.update(EVENTS).where(EVENTS.c.copy == "old").values(last_at=long_ago))
+    keeps = replace(FRAUD, keep_inputs_days=30)
+    assert store.not_needed(keeps, ["old", "new", "unknown"]) == ["old", "unknown"]
+    assert store.not_needed(replace(FRAUD, keep_inputs_days=60), ["old", "new"]) == []
+    assert store.not_needed(FRAUD, ["old"]) == []  # turned off, which deletes nothing
+
+
+@pytest.mark.parametrize(
+    ("team", "data", "message"),
+    [
+        ("keep_inputs_days = 30", "", "set data.copies"),
+        ("keep_inputs_days = 30\nhistory_days = 20", 'copies = "copies"', "at least keep_inputs_days"),
+        ("", 'copies = "s3://bucket/copies"', "object_storage too"),
+        ("", "copies = 1", "use a folder"),
+        ("keep_inputs_days = 30", 'copies = "copies"', ""),
+    ],
+)
+def test_settings_for_copies(tmp_path, team, data, message):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    text = text.replace("[hub]", f'[hub]\npacks_dir = "{(ROOT / "packs").as_posix()}"', 1)
+    text = text.replace('title = "Fraud Analytics"', f'title = "Fraud Analytics"\n{team}').replace(
+        "[data]", f"[data]\n{data}"
+    )
+    file = tmp_path / "statsforge.toml"
+    file.write_text(text, encoding="utf-8")
+    if message:
+        with pytest.raises(SettingsError, match=message):
+            load_settings(file)
+    else:
+        settings = load_settings(file)
+        assert settings.data["copies"] == str(tmp_path.resolve() / "copies")
+        assert settings.team(FRAUD.key).keep_inputs_days == 30
+
+
+def test_copies_are_not_a_library(tmp_path):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    text = text.replace("[hub]", f'[hub]\npacks_dir = "{(ROOT / "packs").as_posix()}"', 1)
+    lake = 'libraries.lake = { kind = "s3", bucket = "analytics", prefix = "fraud" }'
+    text = text.replace('title = "Fraud Analytics"', f'title = "Fraud Analytics"\n{lake}')
+    text = text.replace("[data]", '[data]\ncopies = "s3://analytics/fraud/copies"')
+    file = tmp_path / "statsforge.toml"
+    file.write_text(text + '\n[object_storage]\nendpoint = "https://s3.example.com"\n', encoding="utf-8")
+    with pytest.raises(SettingsError, match="can't be inside each other"):
+        load_settings(file)

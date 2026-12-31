@@ -79,6 +79,8 @@ def run(ask, home: Path, every: float = EVERY):
     if job.get("bundle"):
         environment["STATSFORGE_RELEASE"] = job["release"]
         environment["PYTHONPATH"] = os.pathsep.join(filter(None, (str(folder), environment.get("PYTHONPATH"))))
+    if job.get("repeat"):
+        environment["STATSFORGE_REPEAT"] = "1"
     if notebook:
         environment.pop("MPLBACKEND")  # the kernel shows charts in the notebook
     ends = time.monotonic() + job["seconds"]

@@ -16,15 +16,17 @@ from .access import AccessDenied, HubClient, find_target, listen
 from .database import NEW_NAME, Database
 from .history import History, asked, moment
 from .objects import ObjectStorage
-from .rules import RequestError
+from .repeats import Copies, Repeats, is_run, rules_for
+from .rules import RequestError, View
 
 log = logging.getLogger("statsforge.gateway")
 CHUNK = 1 << 20
 
 
 class Handler(web.RequestHandler):
-    def initialize(self, settings, hub, stores, max_bytes, history=None):
+    def initialize(self, settings, hub, stores, max_bytes, history=None, repeats=None):
         self.statsforge, self.hub, self.stores, self.max_bytes = settings, hub, stores, max_bytes
+        self.repeats = repeats
         self.history, self.program = history, self.request.headers.get("X-Statsforge-Program", "")
 
     def check_xsrf_cookie(self):
@@ -44,6 +46,9 @@ class Handler(web.RequestHandler):
     def audit(self, caller, event, **details):
         log.info("audit %s", json.dumps({"event": event, "user": caller.username, "team": caller.team, **details}))
 
+    async def repeat_of(self, caller):
+        return await self.repeats.of(caller) if self.repeats else None
+
     async def run(self, function, *arguments):
         return await asyncio.get_running_loop().run_in_executor(None, function, *arguments)
 
@@ -61,7 +66,8 @@ class Handler(web.RequestHandler):
 class Tables(Handler):
     async def get(self, library):
         caller, store, place = await self.allow(library)
-        self.finish({"tables": await self.run(store.tables, caller, place)})
+        tables, repeat = await self.run(store.tables, caller, place), await self.repeat_of(caller)
+        self.finish({"tables": sorted({*tables, *(repeat.tables(library) if repeat else ())})})
 
 
 @web.stream_request_body
@@ -89,7 +95,11 @@ class Table(Handler):
 
     async def get(self, library, table):
         caller, store, place = await self.allow(library)
-        seen = await self.run(store.describe, caller, place, table)
+        repeat = await self.repeat_of(caller)
+        if repeat and repeat.has(library, table):
+            seen = await self.run(repeat.describe_saved, caller, library, table)
+        else:
+            seen = await self.run(store.describe, caller, place, table)
         columns = [{"name": name, "type": kind, "label": label} for name, kind, label in seen.columns]
         self.finish({"columns": columns, "limits": seen.limits})
 
@@ -102,11 +112,11 @@ class Table(Handler):
         except ValueError:
             raise RequestError(400, "The request isn't valid JSON.") from None
         with tempfile.SpooledTemporaryFile(max_size=32 << 20) as sink:
-            rows, seen, fingerprint = await self.run(store.read, caller, place, table, request, sink, self.max_bytes)
+            rows, seen, fingerprint, more = await self.read(caller, store, place, library, table, request, sink)
             event = "totals" if "by" in request or "stats" in request else "read"
             self.audit(caller, event, library=library, table=table, rows=rows, rules=seen.rules)
             if self.history:
-                about = asked(request) | {"rows": rows, "fingerprint": fingerprint, "limited": bool(seen.rules)}
+                about = asked(request) | {"rows": rows, "fingerprint": fingerprint, "limited": bool(seen.rules)} | more
                 self.history.add(caller, self.program, kind="read", at=began, library=library, table=table, **about)
             self.set_header("Content-Type", "application/vnd.apache.arrow.stream")
             self.set_header("X-Statsforge-Limits", ",".join(seen.limits))
@@ -115,19 +125,41 @@ class Table(Handler):
                 self.write(chunk)
                 await self.flush()
 
+    async def read(self, caller, store, place, library, table, request, sink):
+        """From the table, or for a repeated run from what it saved itself or from a copy."""
+        repeat, rules = await self.repeat_of(caller), rules_for(self.statsforge.rules, caller, place, table)
+        if repeat and isinstance(request, dict) and repeat.has(library, table):
+            return *await self.run(repeat.read_saved, caller, library, table, request, sink, self.max_bytes), {}
+        if repeat and isinstance(request, dict) and repeat.inputs == "then":
+            read = repeat.copy_of(library, table, request, rules)
+            if not self.repeats.copies:
+                raise RequestError(409, "Nobody has set a place for copies any more.")
+            await self.run(self.repeats.copies.load, caller.team, read["copy"], sink)
+            return read["rows"], View(None, []), read["fingerprint"], {"copy": read["copy"], "rules": rules}
+        rows, seen, fingerprint = await self.run(store.read, caller, place, table, request, sink, self.max_bytes)
+        team, more = self.statsforge.team(caller.team), {}
+        if not repeat and is_run(caller) and team.keep_inputs_days and self.repeats:
+            more = {"copy": await self.run(self.repeats.copies.save, caller.team, sink), "rules": rules}
+        return rows, seen, fingerprint, more
+
     async def put(self, library, table):
         caller, store, place = self.access
         mode = self.get_query_argument("mode", "create")
         if mode not in ("create", "append", "replace"):
             raise RequestError(400, "mode must be create, append or replace.")
         self.body.seek(0)
+        repeat = await self.repeat_of(caller)
         try:
-            rows, fingerprint = await self.run(store.write, caller, place, table, mode, self.body)
+            if repeat:
+                kind = self.statsforge.team(caller.team).libraries[library]["kind"]
+                rows, fingerprint = await self.run(repeat.save, caller, kind, library, table, mode, self.body)
+            else:
+                rows, fingerprint = await self.run(store.write, caller, place, table, mode, self.body)
         except RequestError as error:
             if error.status == 403:
                 self.audit(caller, "write-refused", library=library, table=table, mode=mode)
             raise
-        self.audit(caller, "write", library=library, table=table, mode=mode, rows=rows)
+        self.audit(caller, "compare" if repeat else "write", library=library, table=table, mode=mode, rows=rows)
         if self.history:
             about = {"library": library, "table": table, "rows": rows, "fingerprint": fingerprint}
             about["asked"] = {"mode": mode}
@@ -140,8 +172,9 @@ class Health(web.RequestHandler):
         self.finish({"ok": True})
 
 
-def make_app(settings, hub, stores, max_bytes=2 << 30, history=None) -> web.Application:
+def make_app(settings, hub, stores, max_bytes=2 << 30, history=None, repeats=None) -> web.Application:
     context = {"settings": settings, "hub": hub, "stores": stores, "max_bytes": max_bytes, "history": history}
+    context["repeats"] = repeats
     return web.Application(
         [
             ("/health", Health),
@@ -189,10 +222,13 @@ async def serve():
         for name in names:
             secrets.get(name)  # stop now if it's missing, not when someone needs data
     hub = HubClient.from_environment(settings, secrets.get("gateway-token"))
+    copies = Copies(options["copies"], stores.get("s3")) if options.get("copies") else None
+    repeats = Repeats(hub, copies, NEW_NAME)
     history = History(hub)
     history.start()
-    app = make_app(settings, hub, stores, options.get("max_transfer_mb", 2048) << 20, history)
+    app = make_app(settings, hub, stores, options.get("max_transfer_mb", 2048) << 20, history, repeats)
     listen(app, settings, options, GATEWAY_PORT)
+    tidying = asyncio.ensure_future(repeats.delete_old_copies())
     try:
         try:
             await asyncio.get_running_loop().run_in_executor(None, database.check_rules)
@@ -203,7 +239,9 @@ async def serve():
             await asyncio.get_running_loop().run_in_executor(None, stores["s3"].check, folders)
         await asyncio.Event().wait()
     finally:
+        tidying.cancel()
         await history.stop()
+        repeats.close()
         database.close()
 
 

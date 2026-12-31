@@ -43,7 +43,7 @@ class ObjectStorage:
         # S3 has no dependable way to say "only if it isn't there yet", so saves to one table take turns.
         self._saving = defaultdict(threading.Lock)
 
-    def _files(self) -> fs.S3FileSystem:
+    def files(self) -> fs.FileSystem:
         key = self._key()
         if key != self._made_with:
             scheme, _, address = self._options["endpoint"].partition("://")
@@ -64,7 +64,7 @@ class ObjectStorage:
     @contextmanager
     def _storage(self):
         try:
-            yield self._files()
+            yield self.files()
         except FileNotFoundError:
             raise RequestError(404, "That table isn't there any more.") from None
         except pa.ArrowInvalid as error:

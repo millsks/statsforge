@@ -105,6 +105,11 @@ RUNS = Table(
     Column("handled", Boolean, nullable=False, server_default=true()),  # whether its end has been acted on
     Column("counts", Boolean, nullable=False, server_default=true()),  # whether other jobs follow it
     Column("ask_key", String(64), nullable=False, server_default=""),  # what a caller calls it, so it can ask twice
+    Column(
+        "repeat_of", String(16), nullable=False, server_default="", index=True
+    ),  # does an earlier run again, only to compare
+    Column("inputs", String(8), nullable=False, server_default=""),  # for that: the data as of now, or then
+    Column("image", String(500), nullable=False, server_default=""),  # for that: the image of the earlier run
     Column("project", String(200), nullable=False, server_default=""),
     Column("lock_hash", String(64), nullable=False, server_default=""),
     Column("release_id", String(16), nullable=False, server_default=""),
@@ -190,21 +195,22 @@ def _tell(connection, run: dict, job: dict | None, changes: dict | None, alerts:
         connection.execute(insert(ALERTS).values(**about, created=now(), problem="", **alert))
 
 
+def add_columns(engine, metadata):
+    """For tables that an earlier version made. New columns have defaults, so that version could still use them."""
+    with engine.begin() as connection:
+        for table in metadata.sorted_tables:
+            there = {column["name"] for column in inspect(connection).get_columns(table.name)}
+            for column in [column for column in table.columns if column.name not in there]:
+                wanted = CreateColumn(column).compile(dialect=connection.dialect)
+                connection.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {wanted}"))
+
+
 class JobStore:
     def __init__(self, url: str):
         options = {} if url.startswith("sqlite") else {"pool_size": 2, "max_overflow": 2}
         self.engine = create_engine(url, pool_pre_ping=True, **options)
         metadata.create_all(self.engine)
-        self._add_columns()
-
-    def _add_columns(self):
-        """For tables that an earlier version made. New columns have defaults, so that version could still use them."""
-        with self.engine.begin() as connection:
-            for table in metadata.sorted_tables:
-                there = {column["name"] for column in inspect(connection).get_columns(table.name)}
-                for column in [column for column in table.columns if column.name not in there]:
-                    wanted = CreateColumn(column).compile(dialect=connection.dialect)
-                    connection.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {wanted}"))
+        add_columns(self.engine, metadata)
 
     def _all(self, query) -> list[dict]:
         with self.engine.connect() as connection:
@@ -244,6 +250,14 @@ class JobStore:
 
     def add_run(self, job: dict, due: datetime, **about) -> dict:
         run = self._new_run(job, due, **about)
+        self._change(insert(RUNS).values(**_to_row(run)))
+        return self.run(run["id"])
+
+    def add_repeat(self, values: dict) -> dict:
+        """Beside its job, which may have changed or be gone. Nothing follows it, and nobody hears about it."""
+        job = values | {"id": uuid.uuid4().hex, "name": values["job_name"], "late_after": 0}
+        run = self._new_run(job, values["due"], values["asked_by"], counts=False)
+        run |= {name: values[name] for name in ("repeat_of", "inputs", "image")} | {"final": True}
         self._change(insert(RUNS).values(**_to_row(run)))
         return self.run(run["id"])
 

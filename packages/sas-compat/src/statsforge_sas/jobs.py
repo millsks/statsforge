@@ -300,7 +300,14 @@ def runs(name: str | None = None):
 
     found = _ask("GET", "runs", params={"job": name} if name else {}).json()["runs"]
     names = {"id": "run", "job_name": "job", "asked_by": "asked by", "due": "due", "started": "started"}
-    names |= {"ended": "ended", "state": "state", "attempt": "attempt", "release": "release", "reason": "reason"}
+    names |= {
+        "ended": "ended",
+        "state": "state",
+        "attempt": "attempt",
+        "release": "release",
+        "repeat_of": "repeats",
+        "reason": "reason",
+    }
     table = pd.DataFrame([{new: run[old] for old, new in names.items()} for run in found], columns=names.values())
     for column in ("due", "started", "ended"):
         table[column] = pd.to_datetime(table[column], utc=True)
@@ -321,6 +328,74 @@ def output(run_id: str, to: str | os.PathLike = "") -> Path:
     path = Path(to or f"{run_id}.ipynb")
     path.write_bytes(content)
     return path
+
+
+@dataclass(frozen=True)
+class Repeat:
+    """How a run that was done again compares with the first one. It has changed nothing."""
+
+    about: dict
+
+    @property
+    def same(self) -> bool:
+        """Whether it came to exactly the same result."""
+        saved = self.about["saved"]
+        return self.about["state"] == "succeeded" and bool(saved) and all(one["result"] == "same" for one in saved)
+
+    def __repr__(self):
+        about, first, now = self.about, self.about["earlier"], self.about["now"]
+        lines = [
+            f"The job {now['job']}, for {_local(now['due'], now['time_zone'] or 'UTC')}, done again: {about['state']}"
+        ]
+        if about["state"] != "succeeded":
+            lines.append(f"{about['reason']} See jobs.log({now['id']!r}).".strip())
+        if first:
+            lines.append("Code: the same")
+            if first["lock_hash"]:
+                lines.append("Packages: the same, from the lock file")
+            elif first["pack"] == now["pack"] and first["image"] == now["image"]:
+                lines.append(f"Packages: the same, {now['pack']}")
+            else:
+                lines.append(f"Packages: {first['pack']} then, and {now['pack']} now")
+        for title, name in (("Read", "read"), ("Would have saved", "saved")):
+            if about[name]:
+                lines += [f"{title}:", *(f"  {one['name']}: {_compared(one)}" for one in about[name])]
+        lines.append("No table or file was changed.")
+        return "\n".join(lines)
+
+
+def _compared(one: dict) -> str:
+    then, now = (_rows(one[name]) for name in ("rows_then", "rows_now"))
+    if one["result"] == "same":
+        return "the same" + (f", {now}" if now else "")
+    if one["result"] == "different":
+        return "different" + (f", {then} then and {now} now" if then and now else "")
+    return "only the first time" if one["result"] == "missing" else "only this time"
+
+
+def _rows(count: int | None) -> str:
+    return "" if count is None else f"{count:,} row{'' if count == 1 else 's'}"
+
+
+def repeat(run_id: str, inputs: str = "now") -> Repeat:
+    """Do an earlier run again with the same code and packages, and see whether it comes to the same result.
+
+    It changes nothing. What it would save is only compared. With ``inputs="then"``, it gets the copies of what the
+    first run read, if your team keeps those. Otherwise it reads the data as it is now.
+    """
+    again = _ask("POST", f"runs/{quote(run_id, safe='')}/repeat", json={"inputs": inputs}).json()["id"]
+    while (run := _ask("GET", f"runs/{again}").json())["state"] in ACTIVE:
+        time.sleep(2)
+    return look_at_repeat(again, run)
+
+
+def look_at_repeat(run_id: str, run: dict | None = None) -> Repeat:
+    """How a repeated run compared, by its own ID."""
+    run = run or _ask("GET", f"runs/{quote(run_id, safe='')}").json()
+    if not run["started"] and run["state"] not in ACTIVE:
+        raise JobError(f"The run couldn't be repeated. {run['reason']}")
+    found = _ask("GET", f"runs/{quote(run_id, safe='')}/repeat").json()
+    return Repeat(found | {"state": run["state"], "reason": run["reason"]})
 
 
 def stop(run_id: str) -> None:

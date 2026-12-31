@@ -45,6 +45,9 @@ def site(tmp_path_factory, postgres, maybe_s3_server):
     (folder / "packs" / NEXT / "pack.toml").write_text(pack.replace(f'"{PACK}"', f'"{NEXT}"'))
     settings = (ROOT / "statsforge.toml").read_text().replace('packs = ["', f'packs = ["{NEXT}", "')
     settings = settings.replace(":8000", ":18000").replace(":8090", ":18090")
+    settings = settings.replace("[data]\n", '[data]\ncopies = ".dev/copies"\n', 1)
+    keeps = 'title = "Fraud Analytics"\nkeep_inputs_days = 30'
+    settings = settings.replace('title = "Fraud Analytics"', keeps, 1)
     settings = settings.replace("port = 8025", "port = 18025").replace(":8091", ":18091")
     settings = settings.replace(":8082", ":18082").replace("port = 8082", "port = 18082")
     fast = "recheck_access_seconds = 1\ninternal_port = 18081\nproxy_api_port = 18001"
@@ -1401,3 +1404,73 @@ def test_a_result_leads_back_to_how_it_was_made(site, tmp_path):
         ).strip()
         == "400"
     )
+
+
+REPORTS = """
+from statsforge_sas import lib
+from statsforge_sas.report import Report
+w = lib("warehouse")
+source = w["rep_source"].read()
+total = w["rep_source"].totals(stats={"n": "sum"})
+w["rep_result"].save(source[source["n"] > 1], mode="replace")
+print("read back", len(w["rep_result"].read()), "tables", "rep_result" in list(w))
+w["rep_log"].save(total, mode="append")
+report = Report("Result")
+report.table(source)
+report.save("../../team/rep_result.xlsx")
+"""
+
+
+def test_a_run_done_again_changes_nothing_and_says_what_differs(site, tmp_path):
+    url, folder = site
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    ask = "import pandas as pd\nfrom statsforge_sas import history, jobs, lib\nw = lib('warehouse')\n"
+
+    def session(code):
+        return in_session(folder, "ana", FRAUD, ask + code)
+
+    def source(*numbers):
+        return f"w['rep_source'].save(pd.DataFrame({{'n': {list(numbers)}}}), mode='replace')\n"
+
+    file = tmp_path / "rep.py"
+    # A job's home has the same layout as a person's, so the team folder is beside it.
+    team = Path(session_environment(folder, "ana", FRAUD)["STATSFORGE_TEAM_FOLDER"])
+    file.write_text(REPORTS.replace("../../team", str(team)))
+    empty = "w['rep_log'].save(pd.DataFrame({'rows': [0], 'n_sum': [0]}), mode='replace')\n"
+    make = f"jobs.create('rep-job', {str(file)!r}, replace=True)\nprint(jobs.run('rep-job', wait=True))"
+    said = session(source(1, 2, 3) + empty + make)
+    run = said.strip().splitlines()[-1]
+    assert re.fullmatch("[0-9a-f]{16}", run), said
+    report, before = team / "rep_result.xlsx", (team / "rep_result.xlsx").read_bytes()
+
+    said = session(f"again = jobs.repeat({run!r})\nprint(again.same, again)")
+    assert said.startswith("True The job rep-job") and "Packages: the same, data-science" in said, said
+    assert "warehouse.rep_source: the same, 3 rows" in said and "warehouse.rep_result: the same, 2 rows" in said, said
+    assert "No table or file was changed." in said and report.read_bytes() == before
+    # It read back what it had saved itself, and nothing of that is in the database.
+    look = "print(len(w['rep_log'].read()), len(history('warehouse.rep_result').made), len(w['rep_result'].read()))"
+    assert session(look).split() == ["2", "1", "2"]
+
+    # Now the data changes, and so does the job. The old code runs, with the data of today or of that day.
+    file.write_text("print('new code')")
+    session(source(1, 2, 3, 4) + f"jobs.create('rep-job', {str(file)!r}, replace=True)")
+    said = session(f"again = jobs.repeat({run!r})\nprint(again.same, again)")
+    assert said.startswith("False") and "warehouse.rep_source: different, 3 rows then and 4 rows now" in said, said
+    assert "warehouse.rep_result: different, 2 rows then and 3 rows now" in said, said
+    said = session(f"again = jobs.repeat({run!r}, inputs='then')\nprint(again.same, again)")
+    assert said.startswith("True") and "warehouse.rep_source: the same, 3 rows" in said, said
+    assert session(look).split() == ["2", "1", "2"] and report.read_bytes() == before
+
+    # The job itself can be gone. The record is enough.
+    said = session(f"jobs.delete('rep-job')\nprint(jobs.repeat({run!r}, inputs='then').same)")
+    assert said.strip().endswith("True"), said
+    table = session("print(jobs.runs('rep-job')['repeats'].tolist())")
+    assert table.count(run) == 4, table
+
+    by_hand = session("print(history('warehouse.rep_source').made[0]['record'])").strip()
+    assert "Only a job's run can be repeated" in session(f"jobs.repeat({by_hand!r})")
+    assert "no record of this run" in session("jobs.repeat('0123456789abcdef')")
+    log = (folder / "log.txt").read_text()
+    assert '"event": "job-repeat"' in log and '"event": "compare"' in log
+    kept = [path for path in (folder / ".dev/copies").rglob("*.arrow")]
+    assert len(kept) >= 2 and all(FRAUD in str(path) for path in kept)

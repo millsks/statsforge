@@ -316,6 +316,35 @@ def test_a_job_with_packages_of_its_own(sessions, hub, url, tmp_path):
     assert "python (3, 13)" in ended(ben, run)
 
 
+REPEATED = """
+from statsforge_sas import lib
+w = lib("warehouse")
+w["repeated"].save(w["alerts"].read(limit=3), mode="replace")
+try:
+    open("/work/team/by-a-run.txt", "a").write("x")
+except OSError as error:
+    print("team folder:", error.strerror)
+"""
+
+
+def test_a_run_is_repeated_without_changing_anything(sessions):
+    """With the same image, the copies in the gateway's own folder, and the team folder only for reading."""
+    ana = sessions["ana"].name
+    code = f"open('/tmp/r.py', 'w').write({REPEATED!r})\n"
+    code += "jobs.create('repeated', '/tmp/r.py', replace=True)\nprint(jobs.run('repeated'))"
+    run = python(ana, JOBS + code)[1].strip()
+    assert "[succeeded]" in ended(sessions["ana"], run)
+    ask = "from statsforge_sas.jobs import _ask\n"
+    ask += f"print(_ask('POST', 'runs/{run}/repeat', json={{'inputs': 'then'}}).json()['id'])"
+    again = python(ana, ask)[1].strip()
+    log = ended(sessions["ana"], again)
+    assert "[succeeded]" in log and "team folder: Read-only file system" in log, log
+    printed = python(ana, JOBS + f"found = jobs.look_at_repeat({again!r})\nprint(found.same, found)")[1]
+    assert printed.startswith("True") and "Packages: the same" in printed, printed
+    assert execute(ana, "cat", "/work/team/by-a-run.txt") == (True, "x")
+    execute(ana, "rm", "/work/team/by-a-run.txt")
+
+
 def test_a_table_knows_how_it_was_made(sessions):
     save = "from statsforge_sas import history, lib\nw = lib('warehouse')\n"
     save += "w['from_accounts'].save(w[sorted(w)[0]].read(limit=1), mode='replace')\n"

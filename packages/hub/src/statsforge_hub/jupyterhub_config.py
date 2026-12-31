@@ -131,6 +131,7 @@ def start_scheduler(app):
         sender.start()
     history = HistoryStore(c.JupyterHub.db_url, settings)
     schedulers[0].tidy.append(history.forget_old)
+    schedulers[0].history = history
     accounts = GitAccounts(settings, secrets, c.JupyterHub.db_url, app.authenticator.log)
     return [
         *job_handlers(schedulers[0]),

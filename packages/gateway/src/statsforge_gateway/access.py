@@ -129,6 +129,14 @@ class HubClient:
         """What was read and saved. Only a gateway can say."""
         await self._get_once("/statsforge/history/records", self._token, {"events": events})
 
+    async def repeat(self, run: str) -> dict:
+        """Whether a run only repeats another one, and what that one read."""
+        return await self._get(f"/statsforge/history/repeats/{quote(run, safe='')}", self._token)
+
+    async def not_needed(self, team: str, copies: list[str]) -> list[str]:
+        body = {"team": team, "copies": copies}
+        return (await self._get_once("/statsforge/history/copies", self._token, body))["not_needed"]
+
     async def git_token(self, person: str, server: str, renew: bool) -> dict:
         """Someone's token for a Git server. Only a gateway can ask."""
         query = urlencode({"person": person, **({"renew": "1"} if renew else {})})

@@ -8,6 +8,8 @@ resources:
   - storage.yaml
   - postgres.yaml
 patches:
+  - path: copies.yaml
+    target: { kind: Deployment, name: statsforge }
   - path: idp.yaml
     target: { kind: Deployment, name: statsforge }
   - target: { kind: PersistentVolumeClaim, name: statsforge-team-packages }

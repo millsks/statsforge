@@ -15,6 +15,7 @@ from tornado.httpclient import HTTPClientError
 log = logging.getLogger("statsforge.history")
 MOST_WAITING = 100_000  # records, while the hub is away
 PATIENCE = 15  # seconds that a save waits for its record
+ACCOUNT = "job:"  # scheduled jobs run as names that start like this
 PROGRAM = re.compile(r"[0-9a-f]{32}")  # what a session's library calls the program that asks
 
 
@@ -38,12 +39,13 @@ def of_files(files) -> str:
     return f"files:{sha256(repr(listed).encode()).hexdigest()[:32]}"
 
 
-def of_bytes(stream) -> str:
+def of_bytes(stream, whole: bool = False) -> str:
+    """``whole`` is for a name that has to stand for exactly this content."""
     stream.seek(0)
     found = sha256()
     while chunk := stream.read(1 << 20):
         found.update(chunk)
-    return f"bytes:{found.hexdigest()[:32]}"
+    return found.hexdigest() if whole else f"bytes:{found.hexdigest()[:32]}"
 
 
 def asked(request: dict) -> dict:

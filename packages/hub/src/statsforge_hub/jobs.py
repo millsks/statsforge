@@ -114,6 +114,7 @@ class Scheduler:
         self.api_url, self._token, self.tls = api_url.rstrip("/"), token, tls
         self.log = authenticator.log
         self.tidy = []  # more to do once an hour
+        self.history = None  # what remembers how results were made
         self._looking, self._tidied, self._hub_is_up = asyncio.Lock(), 0.0, False
 
     def start(self):
@@ -195,16 +196,16 @@ class Scheduler:
             self._could_not_start(run, error)
             return
         claims = claims_in(groups)
-        if not job or job["id"] != run["job_id"]:
+        if run["repeat_of"]:
+            if extra := claims - self.history.claims_of(run["repeat_of"]):
+                self._end(
+                    run, FAILED, f"The job account can see more now than then: {', '.join(sorted(extra))}.", final=True
+                )
+                return
+        elif not job or job["id"] != run["job_id"]:
             self._end(run, STOPPED, "The job was deleted.", tell=False)
             return
-        if job["release_id"] != run["release_id"] and job["release_id"]:
-            run = self.store.renew(run["id"], job)
-        if job["changed"] > run["created"]:
-            self._end(run, STOPPED, "The job was changed before this run could start.", tell=False)
-            return
-        if extra := waits_for_approval(job, claims):
-            self._end(run, FAILED, NEEDS_APPROVAL + _list(extra), final=True)
+        elif not (run := self._as_the_job_is_now(run, job, claims)):
             return
         if not self.store.change_run(run["id"], (WAITING,), state=STARTING, started=now(), claims=claims):
             return
@@ -215,13 +216,24 @@ class Scheduler:
         except Exception as error:
             self._could_not_start(run, error)
 
-    def expected(self, username: str, server: str) -> tuple[str, str, str] | None:
+    def _as_the_job_is_now(self, run: dict, job: dict, claims) -> dict | None:
+        if job["release_id"] != run["release_id"] and job["release_id"]:
+            run = self.store.renew(run["id"], job)
+        if job["changed"] > run["created"]:
+            self._end(run, STOPPED, "The job was changed before this run could start.", tell=False)
+            return None
+        if extra := waits_for_approval(job, claims):
+            self._end(run, FAILED, NEEDS_APPROVAL + _list(extra), final=True)
+            return None
+        return run
+
+    def expected(self, username: str, server: str) -> tuple | None:
         """For the launch rules: the run that a session is for, if the scheduler is starting it now."""
         run = self.store.run(server.removeprefix(SERVER)) if server.startswith(SERVER) else None
         team = self.teams().get(run["team"]) if run and run["state"] == STARTING else None
         if not team or account_name(team) != username:
             return None
-        return run["team"], run["pack"], run["id"]
+        return run["team"], run["pack"], run["id"], run["image"], bool(run["repeat_of"])
 
     def _could_not_start(self, run: dict, error: Exception):
         reason, final = _why(error)

@@ -7,6 +7,7 @@ and those records say so. Nobody can change a record. PostgreSQL only stores the
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import version
 
 from sqlalchemy import (
     BigInteger,
@@ -15,25 +16,27 @@ from sqlalchemy import (
     DateTime,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     String,
     Table,
     Text,
     create_engine,
     delete,
+    false,
     func,
     insert,
     select,
     update,
 )
 
-from .job_store import now
+from .job_store import add_columns, now
 from .settings import Settings, Team, storage_folder
 
 PREFIX = "statsforge_history"  # the names of these tables start with this, so the hub's copy leaves them alone
 JOB, BY_HAND = "job", "by hand"
 READ, SAVE, REPORT = "read", "save", "report"
-KINDS = (READ, SAVE, REPORT)
+CHECK = "check"  # what a repeated run would have saved. Nothing was, so it never counts as how something was made.
 MOST_SHOWN = 50
 
 metadata = MetaData()
@@ -59,6 +62,21 @@ MAKERS = Table(
     # The notebook or program. For a job the hub knows it, and otherwise the session says so.
     Column("file", String(500), nullable=False),
     Column("about", Text, nullable=False),
+    # What it takes to do a job's run again.
+    Column("code_ref", String(64), nullable=False, server_default="", index=True),
+    Column("bundled", Boolean, nullable=False, server_default=false()),  # all files of a release, and not one file
+    Column("project", String(200), nullable=False, server_default=""),
+    Column("parameters", Text, nullable=False, server_default="{}"),
+    Column("time_zone", String(64), nullable=False, server_default=""),
+    Column("claims", Text, nullable=False, server_default="[]"),
+    Column("repeat_of", String(16), nullable=False, server_default="", index=True),
+    Column("inputs", String(8), nullable=False, server_default=""),
+)
+CODE = Table(
+    "statsforge_history_code",
+    metadata,
+    Column("ref", String(64), primary_key=True),  # its SHA-256, so the same code is kept once
+    Column("content", LargeBinary, nullable=False),
 )
 EVENTS = Table(
     "statsforge_history_events",
@@ -78,6 +96,8 @@ EVENTS = Table(
     Column("at", DateTime, nullable=False),
     Column("last_at", DateTime, nullable=False),
     Column("times", Integer, nullable=False),
+    Column("copy", String(64), nullable=False, server_default="", index=True),  # SHA-256 of what was read, if kept
+    Column("rules", String(64), nullable=False, server_default=""),  # which data rules applied to that copy
     Index("statsforge_history_by_place", "team", "place", "id"),
     Index("statsforge_history_by_fingerprint", "team", "fingerprint"),
 )
@@ -106,6 +126,7 @@ class HistoryStore:
         options = {} if url.startswith("sqlite") else {"pool_size": 2, "max_overflow": 2}
         self.engine = create_engine(url, pool_pre_ping=True, **options)
         metadata.create_all(self.engine)
+        add_columns(self.engine, metadata)
 
     # --- Adding ---------------------------------------------------------------------
 
@@ -135,6 +156,109 @@ class HistoryStore:
         with self.engine.begin() as connection:
             connection.execute(update(MAKERS).where(*wanted).values(file=file[:500], about=json.dumps(about)))
 
+    # --- Doing a run again ----------------------------------------------------------
+
+    def start(self, run: dict, release: dict | None, image: str):
+        """Remember what this run runs, before it does anything."""
+        code, bundled = (release["bundle"], True) if release else (run["code"] or b"", False)
+        earlier = {}
+        if run["repeat_of"]:
+            earlier = self.maker(run["repeat_of"])
+            bundled = earlier["bundled"]
+        ref = earlier.get("code_ref") or hashlib.sha256(code).hexdigest()
+        with self.engine.begin() as connection:
+            if connection.execute(select(CODE.c.ref).where(CODE.c.ref == ref)).first() is None:
+                connection.execute(insert(CODE).values(ref=ref, content=code))
+        self.add(self.maker_of(run, release, image, earlier) | {"code_ref": ref, "bundled": bundled}, [])
+
+    def maker_of(self, run: dict, release: dict | None, image: str, earlier: dict | None = None) -> dict:
+        """What the hub itself knows about a run."""
+        kept = (
+            "team",
+            "release",
+            "code_hash",
+            "lock_hash",
+            "file",
+            "due",
+            "project",
+            "time_zone",
+            "repeat_of",
+            "inputs",
+        )
+        where = release or earlier or {}
+        return {name: run[name] for name in kept} | {
+            "id": run["id"],
+            "person": f"job:{run['team'].replace('/', ':')}",
+            "kind": JOB,
+            "job": run["job_name"],
+            "pack": self.pack(run["pack"]),
+            "commit": where.get("commit", ""),
+            "source": where.get("source", ""),
+            "image": image or "",
+            "platform": version("statsforge-hub"),
+            "parameters": json.dumps(run["parameters"]),
+            "claims": json.dumps(sorted(run["claims"])),
+            "about": "{}",
+        }
+
+    def pack(self, name: str) -> str:
+        found = self.settings.packs.get(name)
+        return f"{name} {found.version}" if found else name
+
+    def maker(self, maker_id: str) -> dict:
+        with self.engine.connect() as connection:
+            return self._maker(connection, maker_id)
+
+    def claims_of(self, maker_id: str) -> frozenset[str]:
+        return frozenset(json.loads(self.maker(maker_id).get("claims", "[]")))
+
+    def code_of(self, maker_id: str) -> bytes:
+        with self.engine.connect() as connection:
+            ref = select(MAKERS.c.code_ref).where(MAKERS.c.id == maker_id).scalar_subquery()
+            return connection.execute(select(CODE.c.content).where(CODE.c.ref == ref)).scalar() or b""
+
+    def bundle_of(self, maker_id: str) -> bytes:
+        return self.code_of(maker_id) if self.maker(maker_id).get("bundled") else b""
+
+    def reads_of(self, maker_id: str) -> list[dict]:
+        """What a run read, for the gateway to give a repeated one the same."""
+        wanted = EVENTS.c.maker == maker_id, EVENTS.c.kind == READ
+        with self.engine.connect() as connection:
+            return self._events(connection, *wanted, newest=False, most=10_000)
+
+    def compare(self, repeat: dict) -> dict:
+        """What was the same this time, and what wasn't. Fingerprints stay here."""
+        with self.engine.connect() as connection:
+
+            def done(maker, kind):
+                wanted = EVENTS.c.maker == maker, EVENTS.c.kind == kind
+                return self._events(connection, *wanted, newest=False, most=10_000)
+
+            def read(maker, saved):
+                """Without what a run saved itself and read again. That shows among what it saved."""
+                since = {event["name"]: event["at"] for event in reversed(saved)}
+                return [one for one in done(maker, READ) if one["name"] not in since or one["at"] < since[one["name"]]]
+
+            earlier = self._maker(connection, repeat["repeat_of"])
+            saves = done(repeat["repeat_of"], SAVE), [one for one in done(repeat["id"], CHECK) if not one["reported"]]
+            reads = read(repeat["repeat_of"], saves[0]), read(repeat["id"], saves[1])
+        return {
+            "read": _side_by_side(*reads, lambda event: (event["name"], event["asked_hash"])),
+            "saved": _side_by_side(*saves, lambda event: (event["name"],)),
+            "earlier": earlier,
+            "now": repeat,
+        }
+
+    def not_needed(self, team: Team, copies: list[str]) -> list[str]:
+        """Copies that no record leads to any more, or that are older than the team has to keep them."""
+        if not team.keep_inputs_days:  # turned off, which is no reason to delete what someone may still need
+            return []
+        with self.engine.connect() as connection:
+            recent = EVENTS.c.last_at > now() - timedelta(days=team.keep_inputs_days)
+            wanted = EVENTS.c.team == team.key, EVENTS.c.copy.in_(copies), recent
+            needed = {row[0] for row in connection.execute(select(EVENTS.c.copy).where(*wanted).distinct())}
+        return [copy for copy in copies if copy not in needed]
+
     def forget_old(self):
         """Delete records that are older than a team's settings say. Usually none, because 0 keeps them."""
         for organization in self.settings.organizations.values():
@@ -148,6 +272,8 @@ class HistoryStore:
                     used = select(EVENTS.c.maker).where(mine)
                     gone = MAKERS.c.team == team.key, MAKERS.c.created < old, MAKERS.c.id.not_in(used)
                     connection.execute(delete(MAKERS).where(*gone))
+        with self.engine.begin() as connection:
+            connection.execute(delete(CODE).where(CODE.c.ref.not_in(select(MAKERS.c.code_ref))))
 
     # --- Looking --------------------------------------------------------------------
 
@@ -204,6 +330,21 @@ class HistoryStore:
                     if before is None or before["at"] < event["at"]:
                         found[event["place"]] = event | {"by": self._maker(connection, maker)}
             return sorted(found.values(), key=lambda event: event["at"], reverse=True)[:MOST_SHOWN]
+
+
+def _side_by_side(earlier: list[dict], later: list[dict], key) -> list[dict]:
+    """Pairs of what two runs did, in the order of the first. A run can do the same thing several times."""
+    left, found = {}, []
+    for event in later:
+        left.setdefault(key(event), []).append(event)
+    for event in earlier:
+        others = left.get(key(event))
+        other = others.pop(0) if others else None
+        result = "missing" if other is None else "same" if other["fingerprint"] == event["fingerprint"] else "different"
+        rows = {"rows_then": event["rows"], "rows_now": other["rows"] if other else None}
+        found.append({"name": event["name"], "result": result, **rows})
+    extra = [event for events in left.values() for event in events]
+    return found + [{"name": one["name"], "result": "new", "rows_then": None, "rows_now": one["rows"]} for one in extra]
 
 
 def parse_moment(text: str) -> datetime:
