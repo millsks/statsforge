@@ -121,7 +121,10 @@ def test_a_file_that_kubernetes_changes(site):
     folder = site.file.parent
     for number, text in (("1", site.text), ("2", site.text.replace(LIMIT, MORE))):
         (folder / number).mkdir()
-        (folder / number / "statsforge.toml").write_text(text)
+        (folder / number / "statsforge.toml").write_text(
+            text.replace("[email]", '[email]\nca_file = "data/mail.crt"', 1)
+        )
+        (folder / number / "mail.crt").write_text("a certificate")
     site.file.unlink()
     (folder / "data").symlink_to("1")
     site.file.symlink_to("data/statsforge.toml")
@@ -138,6 +141,8 @@ def test_a_file_that_kubernetes_changes(site):
     asyncio.run(looks())
     assert live.team(FRAUD).max_sessions == 9 and not live.problem
     assert live.path.read_text() == site.file.read_text()
+    # A certificate beside it is still found, too.
+    assert live.email.ca_file == str(folder / "data" / "mail.crt") and Path(live.email.ca_file).exists()
 
 
 def test_a_changed_pack_and_a_comment(site):
