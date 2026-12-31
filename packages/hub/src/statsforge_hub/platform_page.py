@@ -146,7 +146,7 @@ def sessions(users, seen: Seen, now: datetime) -> list[dict]:
 
 class _Page(BaseHandler):
     def initialize(self, scheduler):
-        self.scheduler, self.store, self.statsforge = scheduler, scheduler.store, scheduler.settings
+        self.scheduler, self.store, self.statsforge = scheduler, scheduler.store, scheduler.settings.current
 
     async def prepare(self):
         self.traced = True
@@ -188,6 +188,7 @@ class Look(_Page):
                 "Version": version("statsforge-hub"),
                 "Settings file": settings.fingerprint[:12],
             }
+            about["problem"] = getattr(self.scheduler.settings, "problem", "")
         self.set_header("Cache-Control", "no-store")
         self.finish(await self.render_template("platform.html", **about))
 

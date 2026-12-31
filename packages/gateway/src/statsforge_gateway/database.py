@@ -118,6 +118,9 @@ class Database:
         except psycopg.Error as error:
             raise RequestError(503, f"The database couldn't do that ({type(error).__name__}).") from error
 
+    def use_rules(self, rules):
+        self._rules = tuple(rules)
+
     def check_rules(self):
         """Log rules that protect nothing, or that would refuse everyone, so a typing mistake doesn't go unseen."""
         for rule in self._rules:

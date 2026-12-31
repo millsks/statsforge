@@ -71,6 +71,15 @@ def _is_text(value) -> bool:
     return isinstance(value, str)
 
 
+def claim_options(settings) -> dict:
+    """How to read someone's claims, which can change without a restart."""
+    return {
+        "entitlements": settings.entitlements,
+        "platform_entitlements": set(settings.platform_entitlements),
+        "data_claims": {claim for rule in settings.rules for claim in rule.claims},
+    }
+
+
 def sign_in_options(settings) -> dict:
     """What the settings file says about the sign-in service. The check before a deployment uses the same."""
     oidc = settings.oidc
@@ -83,9 +92,7 @@ def sign_in_options(settings) -> dict:
         "issuer": oidc.get("issuer", ""),
         "token_auth_method": oidc.get("token_auth_method", ""),
         "entitlements_claim": oidc.get("entitlements_claim", "entitlements"),
-        "entitlements": settings.entitlements,
-        "platform_entitlements": set(settings.platform_entitlements),
-        "data_claims": {claim for rule in settings.rules for claim in rule.claims},
+        **claim_options(settings),
         "job_scopes": oidc.get("job_scopes", []),
         "job_audience": oidc.get("job_audience", ""),
     }
@@ -160,6 +167,16 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         self._clock.start()
         self._first_look = asyncio.ensure_future(self._look_early())
         return [*super().get_handlers(app), *self.when_ready(app)]
+
+    def use(self, old, new, users):
+        """New settings. If claims are read in another way now, everyone's are looked at again soon."""
+        options = claim_options(new)
+        if old.oidc == new.oidc and options["data_claims"] == claim_options(old)["data_claims"]:
+            return
+        for name, value in options.items():
+            setattr(self, name, value)
+        for user in list(users.values()):
+            user._auth_refreshed = None
 
     async def _look_early(self):
         """So that a wrong address is in the log at the start, before anyone needs it."""

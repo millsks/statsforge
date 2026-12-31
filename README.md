@@ -106,6 +106,7 @@ Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a vis
 - [Limit rows and columns](docs/guides/data-rules.md)
 - [See how a result was made](docs/guides/history.md), and do an old run again
 - [Logs](docs/guides/logs.md) and [audit records](docs/guides/audit.md): who did what, for Splunk or any other logging system
+- [Change settings while people work](docs/guides/change-settings.md): teams, limits, packs and data rules, without a restart
 - [The page for administrators](docs/guides/platform-page.md): who is running what, and how teams are set up
 - [Packages and vulnerabilities](docs/guides/sboms.md): SBOMs for a run, a release or the whole platform
 
@@ -154,7 +155,6 @@ See [Contributing](CONTRIBUTING.md). Report security problems privately, as the 
 - **OpenShift is untested.** CI installs Statsforge into a small Kubernetes and checks that teams stay apart, but it hasn't run on OpenShift or with real shared storage. The project doesn't publish an image.
 - **SAS libraries are read-only.** New results go to PostgreSQL, object storage or the team folder.
 - **Object storage is tested with a small S3 server,** not yet with StorageGRID or AWS.
-- **Settings need a restart.** The page for administrators shows teams and limits, but a change to the settings file takes effect when Statsforge starts again.
 
 ## License
 

@@ -23,15 +23,16 @@ from statsforge_hub.job_callers import handlers as caller_handlers
 from statsforge_hub.job_store import JobStore
 from statsforge_hub.jobs import Scheduler
 from statsforge_hub.jobs_api import handlers as job_handlers
+from statsforge_hub.live_settings import LiveSettings
 from statsforge_hub.releases_api import handlers as release_handlers
 from statsforge_hub.sbom import Sboms
 from statsforge_hub.sbom_api import handlers as sbom_handlers
 from statsforge_hub.secretfiles import SecretError, SecretFiles
-from statsforge_hub.settings import HUB_PORT, PROXY_API_PORT, WEB_PORT, load_settings
+from statsforge_hub.settings import HUB_PORT, PROXY_API_PORT, WEB_PORT
 
 c = get_config()  # noqa: F821
 
-settings = load_settings(os.environ["STATSFORGE_SETTINGS"])
+settings = LiveSettings(os.environ["STATSFORGE_SETTINGS"])  # what they say can change while this runs
 hub, oidc = settings.hub, settings.oidc
 logs.setup(settings, "hub")
 if logs.as_json():
@@ -77,8 +78,9 @@ except HubDatabaseError as error:
     logs.stop(str(error))
 c.JupyterHub.allow_named_servers = True
 # The scheduler has limits of its own for jobs, and is the only service that starts anything.
-people_may = hub.get("sessions_per_user", 4)
-c.JupyterHub.named_server_limit_per_user = lambda handler: 0 if handler.current_user.kind == "service" else people_may
+c.JupyterHub.named_server_limit_per_user = lambda handler: (
+    0 if handler.current_user.kind == "service" else settings.hub.get("sessions_per_user", 4)
+)
 c.JupyterHub.cleanup_servers = hub.get("stop_sessions_on_exit", False)
 
 # The logo and colors
@@ -89,7 +91,7 @@ c.JupyterHub.template_vars = {
     name: b64encode((here / "logo" / f"{name.replace('_', '-')}.svg").read_bytes()).decode()
     for name in ("statsforge_logo", "statsforge_logo_dark", "statsforge_icon")
 }
-c.JupyterHub.template_vars["statsforge_git"] = bool(settings.git_servers)
+c.JupyterHub.template_vars["statsforge_git"] = lambda user: bool(settings.git_servers)  # JupyterHub calls it
 c.JupyterHub.template_vars["statsforge_may_look"] = platform_page.may_look
 
 # Sign-in
@@ -106,7 +108,7 @@ c.Authenticator.manage_groups = True
 c.Authenticator.enable_auth_state = True
 c.Authenticator.auth_refresh_age = hub.get("recheck_access_seconds", 300)
 c.StatsforgeAuthenticator.expired_sign_in_hours = hub.get("expired_sign_in_hours", 24)
-c.StatsforgeAuthenticator.longest_session = lambda key: team.max_hours if (team := settings.team(key)) else 0
+c.StatsforgeAuthenticator.longest_session = lambda key: team.max_hours if (team := settings.team(key)) else None
 c.Authenticator.refresh_pre_spawn = True
 c.Authenticator.auth_refresh_strict = True
 
@@ -137,9 +139,22 @@ def start_scheduler(app):
     schedulers.append(Scheduler(settings, store, app.users, app.authenticator, address, jobs_token, tls))
     schedulers[0].start()
     given = store, hub["public_url"].rstrip("/"), app.authenticator.log
-    senders.extend(alert_senders(settings, secrets, *given))
-    for sender in senders:
-        sender.start()
+
+    def start_senders():
+        for sender in senders:
+            sender.stop()
+        senders[:] = alert_senders(settings, secrets, *given)
+        for sender in senders:
+            sender.start()
+
+    def settings_changed(old, new):
+        app.authenticator.use(old, new, app.users)
+        if (old.channels, old.email) != (new.channels, new.email):
+            start_senders()
+
+    start_senders()
+    settings.follow(settings_changed)
+    settings.watch()
     history = HistoryStore(c.JupyterHub.db_url, settings)
     schedulers[0].tidy.append(history.forget_old)
     schedulers[0].history = history

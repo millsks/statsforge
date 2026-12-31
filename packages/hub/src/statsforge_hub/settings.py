@@ -237,6 +237,11 @@ class Settings:
     audit: dict = field(default_factory=dict)  # folder, for a copy of the audit records in files
     fingerprint: str = ""  # of the file these came from, which may have changed since
 
+    @property
+    def current(self) -> Settings:
+        """Themselves. ``LiveSettings`` has the ones of this moment."""
+        return self
+
     def git_for(self, team: Team) -> dict | None:
         """What a session needs to know to use Git."""
         if not team.git:

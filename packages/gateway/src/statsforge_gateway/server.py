@@ -9,8 +9,9 @@ import tempfile
 from psycopg.conninfo import make_conninfo
 from statsforge_hub import audit, logs
 from statsforge_hub.certificates import CertificateError
+from statsforge_hub.live_settings import LiveSettings
 from statsforge_hub.secretfiles import SecretError, SecretFiles
-from statsforge_hub.settings import GATEWAY_PORT, load_settings, storage_folder
+from statsforge_hub.settings import GATEWAY_PORT, storage_folder
 from tornado import web
 
 from .access import AccessDenied, HubClient, find_target, is_run, listen, record
@@ -26,7 +27,7 @@ CHUNK = 1 << 20
 
 class Handler(web.RequestHandler):
     def initialize(self, settings, hub, stores, max_bytes, history=None, repeats=None):
-        self.statsforge, self.hub, self.stores, self.max_bytes = settings, hub, stores, max_bytes
+        self.statsforge, self.hub, self.stores, self.max_bytes = settings.current, hub, stores, max_bytes
         self.repeats = repeats
         self.history, self.program = history, self.request.headers.get("X-Statsforge-Program", "")
 
@@ -214,7 +215,7 @@ def addresses(options: dict, secrets: SecretFiles):
 
 
 async def serve():
-    settings = load_settings(os.environ["STATSFORGE_SETTINGS"])
+    settings = LiveSettings(os.environ["STATSFORGE_SETTINGS"])
     logs.setup(settings, "data-gateway")
     secrets = SecretFiles.from_environment()
     options = settings.data
@@ -244,14 +245,27 @@ async def serve():
     audit.start(settings, "data-gateway")
     listen(app, settings, options, GATEWAY_PORT)
     tidying = asyncio.ensure_future(repeats.delete_old_copies())
-    try:
+
+    async def check():
+        run = asyncio.get_running_loop().run_in_executor
         try:
-            await asyncio.get_running_loop().run_in_executor(None, database.check_rules)
+            await run(None, database.check_rules)
         except RequestError as error:
             log.error("The data rules couldn't be checked: %s", error)
         if "s3" in stores:
-            folders = [storage_folder(library) for library in settings.libraries("s3")]
-            await asyncio.get_running_loop().run_in_executor(None, stores["s3"].check, folders)
+            await run(None, stores["s3"].check, [storage_folder(library) for library in settings.libraries("s3")])
+
+    checks = set()
+
+    def settings_changed(old, new):
+        database.use_rules(new.rules)
+        checks.add(task := asyncio.ensure_future(check()))
+        task.add_done_callback(checks.discard)
+
+    settings.follow(settings_changed)
+    settings.watch()
+    try:
+        await check()
         await asyncio.Event().wait()
     finally:
         tidying.cancel()

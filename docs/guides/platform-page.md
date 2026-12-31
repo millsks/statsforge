@@ -41,9 +41,11 @@ The [audit records](audit.md) have a `session.stop` or `job.end` with the admini
 
 ## Change the settings
 
-The page changes nothing. Teams, limits, packs and sources stay in `statsforge.toml`, so each change can be reviewed in Git and carried from one environment to the next.
+The page changes nothing. Teams, limits, packs and sources stay in `statsforge.toml`, so each change can be reviewed in Git and carried from one environment to the next. Most changes there [need no restart](change-settings.md).
 
-At the top, the page has the first characters of the SHA-256 of the settings that are in use. Compare them with your file to see whether your change has arrived:
+If the file has changed but isn't in use, the top of the page says why, such as a mistake in it.
+
+The page also has the first characters of the SHA-256 of the settings that are in use. Compare them with your file to see whether your change has arrived:
 
 ```
 sha256sum statsforge.toml

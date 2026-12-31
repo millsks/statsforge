@@ -35,6 +35,8 @@ SYSTEM = "statsforge"
 # event: what it means, the kind of target, and the details it can have besides the caller's address
 EVENTS = {
     "service.start": ("A part of Statsforge started, with these settings", "service", ("settings",)),
+    "settings.change": ("New settings came into use without a restart", "file", ("settings", "changes", "changed")),
+    "settings.refuse": ("A changed settings file wasn't used, and why", "file", ()),
     "sign-in": ("Someone signed in, or was turned away", "", ()),
     "sign-out": ("Someone signed out", "", ()),
     "session.start": ("Someone started a session, or was turned away", "pack", ("access",)),

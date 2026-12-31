@@ -1736,3 +1736,68 @@ def test_every_part_logs_in_one_format(site):
     (kernel, *_) = [one for one in records if one["scope"]["name"] == "IPKernelApp"]
     assert kernel["severity_text"] == "WARN" and kernel["attributes"]["user.name"]
     assert kernel["attributes"]["statsforge.team"]
+
+
+def test_settings_change_without_a_restart(site):
+    """A new team, a limit, a data rule, and a team that goes away. A mistake changes nothing, and the page shows it."""
+    url, folder = site
+    file, users = folder / "statsforge.toml", folder / ".dev" / "users.json"
+    before, people = file.read_text(), users.read_text()
+    pat, _ = sign_in(url, "pat")
+    page = f"{url}/hub/platform"
+
+    def change(*pairs, more="", until):
+        text = before + more
+        for old, new in pairs:
+            assert old in text, old
+            text = text.replace(old, new, 1)
+        file.write_text(text)
+        for _ in range(60):
+            if until():
+                return
+            time.sleep(0.5)
+        raise AssertionError(pat.get(page).text)
+
+    def shows(words, tab=""):
+        return lambda: words in pat.get(page + tab).text
+
+    new, title = "retail-banking/brand-new", 'title = "Credit Risk"'
+    team = '\n[organizations.retail-banking.teams.brand-new]\ntitle = "Brand New"\n'
+    rule = '\n[data.rules.alerts]\nschema = "fraud"\ntables = ["alerts"]\nhide = ["amount"]\n'
+    read = "from statsforge_sas import lib\nprint(sorted(lib('warehouse')['alerts'].read().columns))"
+    try:
+        users.write_text(json.dumps({**json.loads(people), "lou": ["statsforge:retail-banking:brand-new:member"]}))
+        lou, _ = sign_in(url, "lou")
+        assert start(lou, url, "lou", new).status_code == 403
+        change(more=team, until=shows("Brand New", "/teams"))
+        assert isinstance(start(lou, url, "lou", new), str)
+        assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+        assert "amount" in in_session(folder, "ana", FRAUD, read)
+
+        change((title, f'{title}\nidle_hours = "long"'), more=team, until=shows("idle_hours must be a number"))
+        change(('format = "json"', 'format = "text"'), more=team, until=shows("need a restart: logs.format"))
+        cam, _ = sign_in(url, "cam")
+        assert "logs.format" not in cam.get(page).text  # not hers to know
+
+        change((title, f"{title}\nmax_hours = 7"), more=rule, until=shows("7 hours at the latest", "/teams"))
+        assert "earlier settings are still in use" not in pat.get(page).text
+        assert "Brand New" not in pat.get(f"{page}/teams").text
+        for _ in range(40):  # each part reads the file for itself
+            if "amount" not in (said := in_session(folder, "ana", FRAUD, read)):
+                break
+            time.sleep(0.5)
+        assert "'region'" in said and "'amount'" not in said, said
+        for part in ("hub", "data-gateway", "package-gateway"):
+            changes = [one for one in audited(folder, "settings.change") if one["resource"]["service.name"] == part]
+            assert "data.rules.alerts.hide" in changes[-1]["attributes"]["statsforge.changes"]
+        assert start(lou, url, "lou", new, name="again").status_code == 403
+        for _ in range(150):
+            if audited(folder, "session.stop", {"statsforge.reason": "The team is no longer set up."}):
+                break
+            time.sleep(0.5)
+        else:
+            raise AssertionError("The session of a team that is gone still runs")
+    finally:
+        stop_all(url, "ana")
+        users.write_text(people)
+        change(until=lambda: "7 hours at the latest" not in pat.get(f"{page}/teams").text)

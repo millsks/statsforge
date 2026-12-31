@@ -19,7 +19,7 @@ AWAY = "The Git server isn't answering. Try again shortly."
 
 class _Page(BaseHandler):
     def initialize(self, accounts: GitAccounts):
-        self.accounts, self.statsforge = accounts, accounts.settings
+        self.accounts, self.statsforge = accounts, accounts.settings.current
 
     @property
     def place(self) -> str:

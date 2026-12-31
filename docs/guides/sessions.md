@@ -26,7 +26,7 @@ idle_hours = 8
 max_hours = 72
 ```
 
-A change applies to sessions that start after the hub restarts. The hub also applies a new `max_hours` to sessions that are already running.
+A change [needs no restart](change-settings.md). A new `idle_hours` applies to sessions that start afterward, and a new `max_hours` to those that are already running too.
 
 ## What counts as use
 
