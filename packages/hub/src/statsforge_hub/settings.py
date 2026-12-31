@@ -125,6 +125,7 @@ class Team:
     history_days: float = 0  # how long to keep records of how results were made. 0 keeps them.
     keep_inputs_days: float = 0  # how long to keep copies of what jobs read, to repeat a run. 0 keeps none.
     keep_packages_days: float = 0  # how long to keep the packages that a job's run installed. 0 keeps none.
+    matching_cycles: int = 3  # how many in a row have to match SAS before a program can switch to Python
     storage_size: str = "50Gi"  # the team's shared folder, on Kubernetes
     jobs: JobAccount | None = None  # without one, the team can't schedule anything
     git: dict[str, tuple[str, ...]] = field(default_factory=dict)  # server: organizations or repositories there
@@ -342,6 +343,13 @@ def load_packs(directory: Path) -> dict[str, Pack]:
             raise SettingsError(f"{manifest}: name must be a slug that matches its folder")
         packs[pack.name] = pack
     return packs
+
+
+def _cycles(where: str, *levels: dict) -> int:
+    value = next(level["matching_cycles"] for level in levels if "matching_cycles" in level)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 60:
+        raise SettingsError(f"{where}: matching_cycles is a whole number from 1 to 60")
+    return value
 
 
 def _place(path: Path) -> str:
@@ -852,6 +860,7 @@ def load_settings(path: str | Path) -> Settings:
         "history_days": 0,
         "keep_inputs_days": 0,
         "keep_packages_days": 0,
+        "matching_cycles": 3,
         "usage_days": 400,
         **data.get("hub", {}),
     }
@@ -905,6 +914,7 @@ def load_settings(path: str | Path) -> Settings:
                 history_days=_hours(here, "history_days", team, org, hub),
                 keep_inputs_days=_hours(here, "keep_inputs_days", team, org, hub),
                 keep_packages_days=_hours(here, "keep_packages_days", team, org, hub),
+                matching_cycles=_cycles(here, team, org, hub),
                 storage_size=_size(here, "storage_size", team.get("storage_size", team_size)),
                 jobs=_jobs(f"{here}.jobs", f"{org_name}/{team_name}", team.get("jobs"), email, channels),
                 git=_team_git(f"{here}.git", team.get("git", {}), git_servers),

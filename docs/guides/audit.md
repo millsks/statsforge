@@ -125,6 +125,15 @@ Statsforge sends no timings to a tracing system.
 | `job.end` | A run ended | `run`, `state` |
 | `job.alert` | An alert was sent, or given up | `run`, `kind`, `channel` |
 | `job.alert-test` | Someone sent a test alert | Nothing more |
+| `program.add` | SAS programs were added to a team's list, or scanned again | `added`, `changed` |
+| `program.change` | A SAS program got another owner, state or replacement | `state` |
+| `program.check` | Results were compared with SAS | `check`, `cycle`, `matches`, `run`, `state` |
+| `program.ask` | Someone asked to switch a program to its Python version | `state` |
+| `program.approve` | Someone approved that switch | `state` |
+| `program.refuse` | Someone didn't approve it | `state` |
+| `program.back` | A program went back to its SAS version | `state` |
+| `program.drop` | A SAS program isn't needed any more | `state` |
+| `program.retire` | A SAS program was retired | `state` |
 | `page.publish` | A page was published, or replaced | `version`, `fingerprint`, `run` |
 | `page.share` | A page was opened to people outside the team, or closed again | `shared` |
 | `page.view` | Someone opened a page | `version` |

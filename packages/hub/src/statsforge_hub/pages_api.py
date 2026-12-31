@@ -13,8 +13,7 @@ from tornado import web
 
 from . import audit
 from .claims import PLATFORM_GROUP, VIEWER, is_slug
-from .job_access import is_account
-from .jobs import SERVER, claims_in
+from .jobs import claims_in
 from .jobs_api import _Handler
 from .launch import has_write_role
 from .pages import LONGEST_TITLE, PageRefused, PageStore, Reader, claims_needed
@@ -27,22 +26,11 @@ NOT_FOUND = "There is no such page, or you can't open it. Ask the team that sent
 
 
 class _Pages(_Handler):
+    readers = "Readers can open pages, but not publish or change them."
+
     def initialize(self, scheduler, pages: PageStore):
         super().initialize(scheduler)
         self.pages = pages
-
-    def member(self, write: bool = True):
-        """The person or job behind the request, the team, and the run if it is a job."""
-        user, server, key = self.session()
-        groups, team = {group.name for group in user.groups}, self.scheduler.settings.team(key)
-        if team is None or key not in groups:
-            raise web.HTTPError(403, "You no longer have access to this team.")
-        if write and not has_write_role(key, groups):
-            raise web.HTTPError(403, "Readers can open pages, but not publish or change them.")
-        run = self.store.run(server.removeprefix(SERVER)) if is_account(user.name) else None
-        if is_account(user.name) and (run is None or run["team"] != key):
-            raise web.HTTPError(403, "This session has no job to run.")
-        return user, team, run, groups
 
     def shown(self, page: dict) -> dict:
         kept = ("name", "title", "shared", "published_by", "job", "created", "updated", "version", "size")

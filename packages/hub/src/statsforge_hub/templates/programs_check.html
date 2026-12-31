@@ -1,0 +1,19 @@
+{% extends "page.html" %}
+{% block main %}
+  <div class="container">
+    <p class="mb-1"><a href="{{ place }}">SAS programs</a> / <a href="{{ place }}/{{ team.key }}">{{ team.title }}</a> /
+      <a href="{{ place }}/{{ team.key }}/{{ program.id }}">{{ program.name }}</a></p>
+    <h1 class="h2">Comparison {{ check.id }}: {% if check.matches %}matches SAS{% else %}doesn't match SAS{% endif %}</h1>
+    <p>Cycle {{ check.cycle }}{% if check.output %}, {{ check.output }}{% endif %}. Recorded {{ check.at.strftime("%Y-%m-%d %H:%M") }} UTC
+      {% if check.job %}by the job {{ check.job }} (run {{ check.run }}), written by {{ check.person }}{% else %}by {{ check.person }}, by hand{% endif %}.</p>
+    {% if not check.from_file %}<div class="alert alert-warning">The SAS side was a table in memory and not a SAS file, so nothing shows that it came from SAS.</div>{% endif %}
+    {% for part in check.report %}
+      {% if part[0] == "heading" %}<h2 class="h5 mt-4">{{ part[1] }}</h2>
+      {% elif part[0] == "list" %}<ul>{% for one in part[1] %}<li>{{ one }}</li>{% endfor %}</ul>
+      {% elif part[0] == "table" %}<div class="table-responsive"><table class="table table-sm">
+        <thead><tr>{% for one in part[1] %}<th scope="col">{{ one }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in part[2] %}<tr>{% for one in row %}<td class="text-break">{{ one }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+      {% else %}<p>{{ part[1] }}</p>{% endif %}
+    {% endfor %}
+  </div>
+{% endblock main %}

@@ -19,7 +19,7 @@ If a change isn't in use, the [page for administrators](platform-page.md) says w
 | Change | In use |
 | --- | --- |
 | New team or organization | At once. People need the claim too. |
-| Session limit, `max_hours`, packs of an organization | At once |
+| Session limit, `max_hours`, `matching_cycles`, packs of an organization | At once |
 | Memory, CPUs, `idle_hours`, a new library | For sessions that start afterward |
 | Data rules, and database or object storage libraries that are removed or no longer allow saving | At the next read or save, in running sessions too |
 | SAS drives that are removed | When the session ends, because they are attached at its start |

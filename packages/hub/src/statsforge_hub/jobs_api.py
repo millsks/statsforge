@@ -29,6 +29,7 @@ MOST_LOG, MOST_OUTPUT, MOST_PACKAGES = 1 << 20, 20 << 20, 5 << 20
 class _Handler(APIHandler):
     traced = True
     asked_team = why_refused = ""
+    readers = "Readers can look, but not change anything."
 
     def initialize(self, scheduler):
         self.scheduler, self.store = scheduler, scheduler.store
@@ -56,6 +57,19 @@ class _Handler(APIHandler):
             raise web.HTTPError(403, "This session isn't running.")
         team = self.asked_team = (spawner.user_options or {}).get("team", "")
         return user, name, team
+
+    def member(self, write: bool = True):
+        """The person or job behind the request, the team, and the run if it is a job."""
+        user, server, key = self.session()
+        groups, team = {group.name for group in user.groups}, self.scheduler.settings.team(key)
+        if team is None or key not in groups:
+            raise web.HTTPError(403, "You no longer have access to this team.")
+        if write and not has_write_role(key, groups):
+            raise web.HTTPError(403, self.readers)
+        run = self.store.run(server.removeprefix(SERVER)) if is_account(user.name) else None
+        if is_account(user.name) and (run is None or run["team"] != key):
+            raise web.HTTPError(403, "This session has no job to run.")
+        return user, team, run, groups
 
     def person(self, write: bool = True):
         """For managing jobs. A job can't do that, or one could give itself a longer life."""

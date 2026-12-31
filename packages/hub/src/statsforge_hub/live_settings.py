@@ -30,6 +30,7 @@ LIVE = (
     "hub.idle_hours",
     "hub.keep_inputs_days",
     "hub.keep_packages_days",
+    "hub.matching_cycles",
     "hub.max_hours",
     "hub.sessions_per_user",
     "hub.usage_days",

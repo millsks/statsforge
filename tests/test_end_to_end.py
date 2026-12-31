@@ -1932,3 +1932,73 @@ def test_a_team_publishes_a_page_for_people_without_sessions(site):
     stop_all(url, "ana")
     for event, person in (("publish", "ana"), ("share", "ana"), ("view", "vic"), ("take-down", "pat")):
         assert audited(folder, f"page.{event}", {"user.name": person, "statsforge.target.name": "daily-alerts"}), event
+
+
+def test_a_sas_program_is_followed_until_it_is_retired(site):
+    """From the scanner's report, through a job that compares, to an approval by someone else in the browser."""
+    url, folder = site
+    ana, _ = sign_in(url, "ana")
+    cam, _ = sign_in(url, "cam")
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    scan = folder / "scan.csv"
+    command = [sys.executable, "-c", "from statsforge.main import main; raise SystemExit(main())", "scan"]
+    subprocess.run([*command, str(ROOT / "examples/sas-programs"), "--report", str(scan)], check=True, timeout=60)
+    use = "import pandas as pd\nfrom statsforge_sas import compare, jobs, programs\n"
+    name = "01_monthly_summary.sas"
+    said = in_session(folder, "ana", FRAUD, use + f"print(programs.add({str(scan)!r}))\nprint(programs.look({name!r}))")
+    assert "new, 0 changed" in said and "Owner: nobody yet" in said, said
+    begin = f"programs.change({name!r}, owner='ana', python='team/summary.py', state='side by side')\n"
+    assert "0 of 3" in in_session(folder, "ana", FRAUD, use + f"print({begin.strip()})")
+
+    # A job runs the Python version and compares it with what SAS made.
+    program = folder / "summary.py"
+    program.write_text(
+        use + "table = pd.DataFrame({'MONTH': [1, 2], 'TOTAL': [4711.25, 815.5]})\n"
+        f"for cycle in jobs.parameters()['cycles']:\n"
+        f"    programs.add_check({name!r}, compare(table, table, key='MONTH'), cycle=cycle)\n"
+        f"try:\n    programs.ask({name!r})\nexcept jobs.JobError as error:\n    print(error)\n"
+    )
+    run = f"jobs.create('monthly-check', {str(program)!r}, parameters={{'cycles': ['2026-10', '2026-11']}})\n"
+    said = in_session(folder, "ana", FRAUD, use + run + "jobs.log(jobs.run('monthly-check', wait=True))")
+    assert "The other steps are for people" in said, said
+    said = in_session(folder, "ana", FRAUD, use + f"programs.ask({name!r})")
+    assert "2 of the last cycles in a row match, and 3 have to" in said, said
+    file = str(ROOT / "examples/libraries/fraud/alerts.xpt")
+    by_hand = f"programs.add_check({name!r}, compare({file!r}, {file!r}), cycle='2026-12')\n"
+    by_hand += f"print(programs.ask({name!r}))"
+    said = in_session(folder, "ana", FRAUD, use + by_hand)
+    assert "waiting for approval" in said, said
+    address = re.search(rf"{url}/hub/programs/\S+", said)[0]
+
+    def decide(browser, step, note=""):
+        form = {"_xsrf": xsrf(browser, "/hub/"), "step": step, "note": note}
+        return browser.post(address, data=form, timeout=30)
+
+    assert "Someone else has to decide" in ana.get(address, timeout=30).text
+    refused = decide(ana, "approve")
+    assert refused.status_code == 409 and "Someone else has to approve it" in refused.text
+    shown = cam.get(address, timeout=30).text
+    assert "Approve the switch" in shown and "the job monthly-check" in shown
+    assert shown.count("Not from a SAS file") == 2 and "nothing shows that those numbers came from SAS" in shown
+    report = cam.get(f"{url}{re.search(r'href="(/hub/programs/[^"]+/[0-9]+)"', shown)[1]}", timeout=30).text
+    assert "matches SAS" in report and "SHA-256" in report and "in memory" not in report
+    assert "Switched" in decide(cam, "approve", "Three month-ends match").text
+    assert "Three month-ends match" in cam.get(address, timeout=30).text
+
+    # Everyone on the team sees it, another team doesn't, and the platform's administrator sees how far each team is.
+    fay, _ = sign_in(url, "fay")
+    ben, _ = sign_in(url, "ben")
+    pat, _ = sign_in(url, "pat")
+    vic, _ = sign_in(url, "vic")
+    assert fay.get(address, timeout=30).status_code == 200 and decide(fay, "refuse", "x").status_code == 403
+    for browser in (ben, vic):
+        assert browser.get(address, timeout=30).status_code == 404
+        assert "Fraud Analytics" not in browser.get(f"{url}/hub/programs", timeout=30).text
+    assert "Fraud Analytics" in pat.get(f"{url}/hub/programs", timeout=30).text
+    assert name in fay.get(f"{url}/hub/programs/{FRAUD}?state=switched", timeout=30).text
+    said = in_session(folder, "ana", FRAUD, use + f"print(programs.retire({name!r}, kept='Git, sas-archive'))")
+    assert f"{name}: retired" in said, said
+    in_session(folder, "ana", FRAUD, use + "jobs.delete('monthly-check')")
+    stop_all(url, "ana")
+    for step, person in (("ask", "ana"), ("approve", "cam"), ("retire", "ana")):
+        assert audited(folder, f"program.{step}", {"user.name": person, "statsforge.target.name": name}), step
