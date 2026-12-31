@@ -362,68 +362,6 @@ def audited(folder, event: str = "", about: dict | None = None) -> list[dict]:
     ]
 
 
-def test_everything_that_matters_is_in_the_audit_records(site):
-    """Across the hub and both gateways, with one format and one trace for each run."""
-    url, folder = site
-    browser = stop_all(url, "ana")
-    assert isinstance(start(browser, url, "ana", FRAUD), str)
-    assert start(browser, url, "ana", CREDIT, "other").status_code == 403
-    sign_in(url, "dee")
-    code = """
-from pathlib import Path
-from statsforge_sas import jobs, lib
-warehouse = lib("warehouse")
-warehouse["alerts"].read(limit=2)
-Path("/tmp/audited.py").write_text("from statsforge_sas import lib; print(len(lib('warehouse')['alerts'].read()))")
-jobs.create("audited", "/tmp/audited.py", replace=True)
-print("run", jobs.run("audited", wait=True))
-"""
-    run = in_session(folder, "ana", FRAUD, code).split()[-1]
-    # Someone with a session asks another team's library.
-    given = session_environment(folder, "ana", FRAUD)
-    theirs = f"{given['STATSFORGE_DATA_URL']}/v1/libraries/lake-of-credit/tables"
-    token = {"Authorization": f"token {given['JUPYTERHUB_API_TOKEN']}"}
-    assert requests.get(theirs, headers=token, timeout=30, verify=given["STATSFORGE_CA"]).status_code == 404
-    browser.get(f"{url}/hub/logout", timeout=30)
-
-    who = {"user.name": "ana"}
-    for event, about in (
-        ("service.start", {"statsforge.target.name": "hub"}),
-        ("service.start", {"statsforge.target.name": "data-gateway"}),
-        ("service.start", {"statsforge.target.name": "package-gateway"}),
-        ("sign-in", who | {"statsforge.result": "success"}),
-        ("sign-in", {"user.name": "dee", "statsforge.result": "refused"}),
-        ("sign-out", who),
-        ("session.start", who | {"statsforge.team": FRAUD, "statsforge.access": "write"}),
-        ("session.start", who | {"statsforge.team": CREDIT, "statsforge.result": "refused"}),
-        ("data.read", who | {"statsforge.target.name": "warehouse.alerts", "statsforge.rows": 2}),
-        ("data.look", who | {"statsforge.target.name": "lake-of-credit", "statsforge.result": "refused"}),
-        ("job.save", who | {"statsforge.target.name": "audited"}),
-    ):
-        assert audited(folder, event, about), (event, about)
-    assert isinstance(stop_all(url, "ana"), requests.Session) and audited(folder, "session.stop", who)
-
-    # The hub started it, the data gateway read for it, and the hub saw it end.
-    (began,) = audited(folder, "job.start", {"statsforge.run": run})
-    same = [one for one in audited(folder) if one["trace_id"] == began["trace_id"]]
-    assert {one["event_name"] for one in same} >= {"statsforge.job.start", "statsforge.data.read", "statsforge.job.end"}
-    assert {one["resource"]["service.name"] for one in same} == {"hub", "data-gateway"}
-
-    numbers = {}
-    for one in audited(folder):
-        assert set(one) == {
-            *("timestamp", "severity_text", "severity_number", "event_name", "body", "trace_id", "span_id"),
-            *("trace_flags", "scope", "resource", "attributes"),
-        }
-        assert one["scope"]["name"] == "statsforge.audit" and one["resource"]["deployment.environment.name"] == "dev"
-        numbers.setdefault(one["resource"]["service.instance.id"], []).append(
-            one["attributes"]["statsforge.record.sequence"]
-        )
-    assert all(found == list(range(1, len(found) + 1)) for found in numbers.values())
-    log = (folder / "log.txt").read_text()
-    assert "The audit event" not in log and "no audit event" not in log
-
-
 def in_session(folder, user, team, code):
     """Every line that the code printed, or its error."""
     environment = session_environment(folder, user, team)
@@ -670,7 +608,8 @@ def test_another_scheduler_runs_a_job_and_reads_its_result(site):
             break
         time.sleep(1)
     assert result.status_code == 200 and result.json()["state"] == "succeeded"
-    assert '"user": "scheduler:statsforge-dev-scheduler"' in (folder / "log.txt").read_text()
+    who = {"user.name": "scheduler:statsforge-dev-scheduler", "statsforge.actor.type": "scheduler"}
+    assert audited(folder, "job.ask", who)
 
 
 MANIFEST = """
@@ -861,8 +800,7 @@ def test_claims_decide_which_rows_and_columns(site):
             if (sees := run_in_session(folder, "ivy", FRAUD, CUSTOMERS)) == "[] nan [True]":
                 break
         assert sees == "[] nan [True]"
-        log = (folder / "log.txt").read_text()
-        assert '"user": "hal"' in log and '"rules": ["customers"]' in log
+        assert audited(folder, "data.read", {"user.name": "hal", "statsforge.rules": ["customers"]})
     finally:
         for name in people:
             stop_all(url, name)
@@ -1662,3 +1600,68 @@ def test_a_run_done_again_changes_nothing_and_says_what_differs(site, tmp_path):
     assert audited(folder, "job.repeat") and audited(folder, "data.compare")
     kept = [path for path in (folder / ".dev/copies").rglob("*.arrow")]
     assert len(kept) >= 2 and all(FRAUD in str(path) for path in kept)
+
+
+def test_everything_that_matters_is_in_the_audit_records(site):
+    """Across the hub and both gateways, with one format and one trace for each run."""
+    url, folder = site
+    browser = stop_all(url, "ana")
+    assert isinstance(start(browser, url, "ana", FRAUD), str)
+    assert start(browser, url, "ana", CREDIT, "other").status_code == 403
+    sign_in(url, "dee")
+    code = """
+from pathlib import Path
+from statsforge_sas import jobs, lib
+warehouse = lib("warehouse")
+warehouse["alerts"].read(limit=2)
+Path("/tmp/audited.py").write_text("from statsforge_sas import lib; print(len(lib('warehouse')['alerts'].read()))")
+jobs.create("audited", "/tmp/audited.py", replace=True)
+run = jobs.run("audited", wait=True)
+jobs.delete("audited")
+print("run", run)
+"""
+    run = in_session(folder, "ana", FRAUD, code).split()[-1]
+    # Someone with a session asks another team's library.
+    given = session_environment(folder, "ana", FRAUD)
+    theirs = f"{given['STATSFORGE_DATA_URL']}/v1/libraries/lake-of-credit/tables"
+    token = {"Authorization": f"token {given['JUPYTERHUB_API_TOKEN']}"}
+    assert requests.get(theirs, headers=token, timeout=30, verify=given["STATSFORGE_CA"]).status_code == 404
+    browser.get(f"{url}/hub/logout", timeout=30)
+
+    who = {"user.name": "ana"}
+    for event, about in (
+        ("service.start", {"statsforge.target.name": "hub"}),
+        ("service.start", {"statsforge.target.name": "data-gateway"}),
+        ("service.start", {"statsforge.target.name": "package-gateway"}),
+        ("sign-in", who | {"statsforge.result": "success"}),
+        ("sign-in", {"user.name": "dee", "statsforge.result": "refused"}),
+        ("sign-out", who),
+        ("session.start", who | {"statsforge.team": FRAUD, "statsforge.access": "write"}),
+        ("session.start", who | {"statsforge.team": CREDIT, "statsforge.result": "refused"}),
+        ("data.read", who | {"statsforge.target.name": "warehouse.alerts", "statsforge.rows": 2}),
+        ("data.look", who | {"statsforge.target.name": "lake-of-credit", "statsforge.result": "refused"}),
+        ("job.save", who | {"statsforge.target.name": "audited"}),
+        ("job.delete", who | {"statsforge.target.name": "audited"}),
+    ):
+        assert audited(folder, event, about), (event, about)
+    assert isinstance(stop_all(url, "ana"), requests.Session) and audited(folder, "session.stop", who)
+
+    # The hub started it, the data gateway read for it, and the hub saw it end.
+    (began,) = audited(folder, "job.start", {"statsforge.run": run})
+    same = [one for one in audited(folder) if one["trace_id"] == began["trace_id"]]
+    assert {one["event_name"] for one in same} >= {"statsforge.job.start", "statsforge.data.read", "statsforge.job.end"}
+    assert {one["resource"]["service.name"] for one in same} == {"hub", "data-gateway"}
+
+    numbers = {}
+    for one in audited(folder):
+        assert set(one) == {
+            *("timestamp", "severity_text", "severity_number", "event_name", "body", "trace_id", "span_id"),
+            *("trace_flags", "scope", "resource", "attributes"),
+        }
+        assert one["scope"]["name"] == "statsforge.audit" and one["resource"]["deployment.environment.name"] == "dev"
+        numbers.setdefault(one["resource"]["service.instance.id"], []).append(
+            one["attributes"]["statsforge.record.sequence"]
+        )
+    assert all(found == list(range(1, len(found) + 1)) for found in numbers.values())
+    log = (folder / "log.txt").read_text()
+    assert "The audit event" not in log and "no audit event" not in log
