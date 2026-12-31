@@ -3,6 +3,8 @@
 import asyncio
 import copy
 import logging
+import os
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -111,6 +113,31 @@ def test_a_file_that_is_gone_for_a_moment(site):
     site.save(site.text)
     site.look()
     assert not site.live.problem
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Links need extra rights there")
+def test_a_file_that_kubernetes_changes(site):
+    """It writes a new folder, lets a link lead there, and deletes the earlier one."""
+    folder = site.file.parent
+    for number, text in (("1", site.text), ("2", site.text.replace(LIMIT, MORE))):
+        (folder / number).mkdir()
+        (folder / number / "statsforge.toml").write_text(text)
+    site.file.unlink()
+    (folder / "data").symlink_to("1")
+    site.file.symlink_to("data/statsforge.toml")
+    live = LiveSettings(site.file)
+
+    async def looks():
+        await live.look()
+        (folder / "next").symlink_to("2")
+        (folder / "next").replace(folder / "data")
+        shutil.rmtree(folder / "1")
+        for _ in range(2):
+            await live.look()
+
+    asyncio.run(looks())
+    assert live.team(FRAUD).max_sessions == 9 and not live.problem
+    assert live.path.read_text() == site.file.read_text()
 
 
 def test_a_changed_pack_and_a_comment(site):

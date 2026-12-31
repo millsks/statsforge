@@ -7,6 +7,7 @@ for themselves, always come to the same answer.
 
 import asyncio
 import logging
+import os
 import tomllib
 from pathlib import Path
 
@@ -86,7 +87,8 @@ class LiveSettings:
     """
 
     def __init__(self, path: str | Path):
-        path = Path(path).resolve()
+        # Not where a link leads now. Kubernetes changes a file by letting its link lead somewhere else.
+        self._file = path = Path(os.path.abspath(path))
         self._used = self._seen = self._judged = _read(path)
         self.current: Settings = load_settings(path)
         self.problem = ""  # why a newer file isn't in use
@@ -118,7 +120,7 @@ class LiveSettings:
 
     async def look(self):
         try:
-            found = await asyncio.to_thread(_read, self.path)
+            found = await asyncio.to_thread(_read, self._file)
         except OSError as error:  # perhaps it's being replaced right now
             if not self.problem:
                 self._refuse(f"The file can't be read: {error.strerror}")
@@ -135,12 +137,12 @@ class LiveSettings:
             self.problem = ""
             return
         try:
-            new = await asyncio.to_thread(load_settings, self.path)
+            new = await asyncio.to_thread(load_settings, self._file)
             changes = _changes(self._used, found)
         except Exception as error:  # a mistake in the file never stops what is running
             self._refuse(str(error) or type(error).__name__)
             return
-        if await asyncio.to_thread(_read, self.path) != found:
+        if await asyncio.to_thread(_read, self._file) != found:
             self._judged = None  # changed again meanwhile
             return
         if waiting := [name for name in changes if not _is_live(name)]:

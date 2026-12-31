@@ -1,6 +1,7 @@
 """Settings file and pack catalog. Both are checked when the hub starts."""
 
 import hashlib
+import os
 import re
 import tomllib
 from dataclasses import dataclass, field, replace
@@ -830,7 +831,7 @@ def _projects(data: dict, sources: dict[str, Source]) -> dict:
 
 
 def load_settings(path: str | Path) -> Settings:
-    path = Path(path).resolve()
+    path = Path(os.path.abspath(path))  # a link stays one, because Kubernetes changes where it leads
     content = path.read_bytes()
     data = tomllib.loads(content.decode())
     hub = {
