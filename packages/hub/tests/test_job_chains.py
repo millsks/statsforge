@@ -24,7 +24,9 @@ CREDIT, FRAUD, Hub, add, kinds, mailing = (
 
 @pytest.fixture
 def store(tmp_path):
-    return JobStore(f"sqlite:///{tmp_path}/hub.sqlite")
+    found = JobStore(f"sqlite:///{tmp_path}/hub.sqlite")
+    yield found
+    found.engine.dispose()
 
 
 @pytest.fixture

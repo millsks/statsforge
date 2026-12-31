@@ -204,7 +204,9 @@ def test_a_token_needs_known_keys_and_the_right_audience():
 
 @pytest.fixture
 def store(tmp_path):
-    return JobStore(f"sqlite:///{tmp_path}/hub.sqlite")
+    found = JobStore(f"sqlite:///{tmp_path}/hub.sqlite")
+    yield found
+    found.engine.dispose()
 
 
 def add(store, name="daily", team=FRAUD, **values):
@@ -558,9 +560,12 @@ def test_tables_from_an_earlier_version_get_the_new_columns(tmp_path):
             connection.execute(sqlalchemy.text(f"ALTER TABLE statsforge_jobs DROP COLUMN {column}"))
         connection.execute(sqlalchemy.text("ALTER TABLE statsforge_job_runs DROP COLUMN handled"))
         connection.execute(sqlalchemy.text("DROP TABLE statsforge_job_alerts"))
-    job = JobStore(url).job(FRAUD.key, "daily")
+    newer = JobStore(url)
+    job = newer.job(FRAUD.key, "daily")
     assert (job["retries"], job["notify"], job["late_after"], job["name"]) == (0, frozenset(), 0, "daily")
-    JobStore(url)  # nothing left to do
+    again = JobStore(url)  # nothing left to do
+    for one in (old, newer, again):
+        one.engine.dispose()
 
 
 # --- Email

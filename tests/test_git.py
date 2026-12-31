@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import contextlib
 import io
 import json
 import logging
@@ -137,6 +138,7 @@ async def running(folder, lasts=28800, **options):
             for server in servers:
                 server.stop()
             CryptKeeper.clear_instance()
+            accounts.engine.dispose()
 
 
 def test_clone_commit_and_push_without_a_token_in_the_session(tmp_path, caplog):
@@ -352,7 +354,7 @@ def test_the_token_is_encrypted_and_useless_with_another_key(tmp_path):
     async def check():
         async with running(tmp_path) as place:
             await place.connect("ana")
-            with sqlite3.connect(tmp_path / "hub.db") as database:
+            with contextlib.closing(sqlite3.connect(tmp_path / "hub.db")) as database:
                 assert b"ghu_" not in database.execute("SELECT secret FROM statsforge_git_accounts").fetchone()[0]
             CryptKeeper.clear_instance()
             CryptKeeper.instance(keys=["cd" * 32])

@@ -20,7 +20,9 @@ FRAUD = SETTINGS.team("retail-banking/fraud-analytics")
 
 @pytest.fixture
 def store(tmp_path):
-    return HistoryStore(f"sqlite:///{tmp_path}/hub.sqlite", SETTINGS)
+    found = HistoryStore(f"sqlite:///{tmp_path}/hub.sqlite", SETTINGS)
+    yield found
+    found.engine.dispose()
 
 
 def maker(name, team=FRAUD.key, kind="by hand", **more):
