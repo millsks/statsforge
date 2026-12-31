@@ -6,7 +6,6 @@ only to a repeated run, which changes nothing, and only when the source says tha
 
 import asyncio
 import hashlib
-import json
 import logging
 import os
 import re
@@ -15,6 +14,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import aiohttp
+from statsforge_hub import audit
 
 log = logging.getLogger("statsforge.packages")
 LOOK_EVERY = 300  # seconds; also a moment after a run gets a package
@@ -123,7 +123,7 @@ class KeptPackages:
             needed = {one["sha256"] for one in answer["packages"]}
             for file in (file for file in have if file.suffix[1:] not in needed):
                 await asyncio.to_thread(file.unlink, True)
-                self._audit("package-deleted", file)
+                self._audit("package.copy-delete", file)
         self._failed = {file: until for file, until in self._failed.items() if until > time.monotonic()}
 
     def _is_a_teams(self, address: str) -> bool:
@@ -160,7 +160,7 @@ class KeptPackages:
             self._say_once(file, "Can't keep a copy of %s from %s: %s", path, source.name, reason)
             part.unlink(missing_ok=True)
             return
-        self._audit("package-kept", file)
+        self._audit("package.keep", file)
 
     def _say_once(self, key: Path, message: str, *about):
         if time.monotonic() > self._failed.get(key, 0):
@@ -168,8 +168,8 @@ class KeptPackages:
             self._failed[key] = time.monotonic() + TRY_AGAIN_AFTER
 
     def _audit(self, event: str, file: Path):
-        about = {"source": file.relative_to(self.folder).parts[0], "file": file.name.rpartition(".")[0]}
-        log.info("audit %s", json.dumps({"event": event, **about}))
+        source, name = file.relative_to(self.folder).parts[0], file.name.rpartition(".")[0]
+        audit.write(event, audit.SYSTEM, target=name, source=source)
 
 
 def _age(file: Path) -> float:

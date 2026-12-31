@@ -62,7 +62,7 @@ class MakeSbom(_History):
             )
         except SbomError as error:
             raise web.HTTPError(409, str(error)) from None
-        self.audit("sbom", user=user.name, team=key, about=name)
+        self.audit("sbom.make", user.name, self.scheduler.settings.team(key), about)
         self.answer(
             {
                 "document": made.document,

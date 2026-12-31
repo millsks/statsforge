@@ -263,7 +263,7 @@ class Repeat(_History):
             "image": "" if earlier["lock_hash"] else earlier["image"],
         }
         run = self.store.add_repeat({name: earlier[name] for name in kept} | about)
-        self.audit("job-repeat", user=user, team=team.key, job=earlier["job"], run=run["id"], repeats=run_id)
+        self.audit("job.repeat", user, team, earlier["job"], run=run["id"], repeats=run_id)
         self.scheduler.look_now()
         self.answer({"id": run["id"]}, 201)
 

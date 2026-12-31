@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 
 import aiohttp
+from statsforge_hub import audit
 from statsforge_hub.certificates import CertificateError
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import PACKAGES_PORT, Source, load_settings
@@ -26,7 +27,7 @@ from tornado import web
 from yarl import URL
 
 from . import git
-from .access import RUN, AccessDenied, HubClient, is_run, listen
+from .access import RUN, AccessDenied, HubClient, is_run, listen, record
 from .kept_packages import GONE, KeptPackages
 from .team_packages import MOST_BYTES, PackageError, TeamPackages, repodata
 
@@ -203,14 +204,17 @@ class Packages(web.RequestHandler):
     def initialize(self, settings, hub, shared, client, kept=None):
         self.statsforge, self.hub, self.shared, self.client, self.kept = settings, hub, shared, client, kept
 
+    caller = None
+
     async def get(self, kind, name, path):
+        audit.begin(self.request.headers.get("traceparent"))
         token, personal = read_credentials(self.request.headers.get("Authorization", ""))
-        caller = await self.hub.caller(token)
+        caller = self.caller = await self.hub.caller(token)
         source = self.statsforge.sources.get(name)
         team = self.statsforge.team(caller.team)
         allowed = source and source.kind == kind and source.open_to(caller.team)
         if not allowed or not team or not self.statsforge.projects_for(team):
-            raise SourceError(404, f"No package source {name!r} for this team.")
+            raise AccessDenied(404, f"No package source {name!r} for this team.")
         credential = authorization(source, self.shared, personal)
 
         index = None
@@ -229,12 +233,16 @@ class Packages(web.RequestHandler):
         if self.kept and is_run(caller):
             self.kept.used(caller.server)
         from_us = await self.fetch(source, target, credential, index, kept)
-        if self.get_status() == 200 and file:
-            details = {"user": caller.username, "team": caller.team, "source": name, "file": path.rpartition("/")[2]}
-            details |= {"kept_copy": True} if from_us else {}
-            log.info("audit %s", json.dumps({"event": "package", **details}))
+        if self.get_status() == 200 and file and self.request.method == "GET":
+            self.audit(**({"kept_copy": True} if from_us else {}))
+        elif self.get_status() == 403:  # such as a policy that blocks unsafe packages
+            self.audit(result=audit.REFUSED, reason=f"The source {name!r} doesn't allow it.")
 
     head = get
+
+    def audit(self, **about):
+        _, name, path = self.path_args
+        record("package.download", self.caller, self.request, target=path.rpartition("/")[2], source=name, **about)
 
     async def fetch(self, source, target, credential, index, kept: Path | None) -> bool:
         """Whether it was our own copy, because the source doesn't have the file any more or doesn't answer."""
@@ -303,6 +311,8 @@ class Packages(web.RequestHandler):
         self.clear()
         self.set_status(error.status if known else status_code)
         self.finish({"message": message})
+        if _refused(error, self.get_status()):
+            self.audit(result=audit.REFUSED, reason=message)
 
     def log_exception(self, kind, value, trace):
         if isinstance(value, (aiohttp.ClientError, TimeoutError)):
@@ -311,34 +321,45 @@ class Packages(web.RequestHandler):
             super().log_exception(kind, value, trace)
 
 
+def _refused(error, status: int) -> bool:
+    return status in (401, 403) or (isinstance(error, AccessDenied) and status < 500)
+
+
 class Team(web.RequestHandler):
     """One team's channel. Its members publish to it, and the settings say who else can read which packages."""
 
     def initialize(self, settings, hub, store):
         self.statsforge, self.hub, self.store = settings, hub, store
 
+    caller = None
+
     async def allow(self, owner: str):
+        audit.begin(self.request.headers.get("traceparent"))
         token, _ = read_credentials(self.request.headers.get("Authorization", ""))
-        caller = await self.hub.caller(token)
+        caller = self.caller = await self.hub.caller(token)
         team = self.statsforge.team(caller.team)
         shared = self.statsforge.shared_packages(owner, caller.team)
         if not team or not self.statsforge.projects_for(team) or shared == ():
-            raise PackageError(404, f"No team packages at {owner!r} for this team.")
+            raise AccessDenied(404, f"No team packages at {owner!r} for this team.")
         return caller, shared
 
     async def run(self, function, *arguments):
         return await asyncio.to_thread(function, *arguments)
 
-    def audit(self, event, caller, owner, file):
-        details = {"user": caller.username, "team": caller.team, "source": owner, "file": file}
-        log.info("audit %s", json.dumps({"event": event, **details}))
+    def audit(self, event, **about):
+        owner, *file = self.path_args
+        record(event, self.caller, self.request, target=file[-1] if file else "", source=owner, **about)
 
     def write_error(self, status_code, **kwargs):
         error = kwargs.get("exc_info", (None, None))[1]
         known = isinstance(error, (AccessDenied, PackageError))
         self.clear()
         self.set_status(error.status if known else status_code)
-        self.finish({"message": str(error) if known else "The package gateway had a problem."})
+        message = str(error) if known else "The package gateway had a problem."
+        self.finish({"message": message})
+        if _refused(error, self.get_status()):
+            event = "package.publish" if self.request.method == "PUT" else "package.download"
+            self.audit(event, result=audit.REFUSED, reason=message)
 
     def log_exception(self, kind, value, trace):
         if not isinstance(value, (AccessDenied, PackageError)):
@@ -367,10 +388,9 @@ class TeamFile(Team):
         if self.request.method == "PUT":
             # Check access before accepting any data.
             self.request.connection.set_max_body_size(MOST_BYTES)
-            owner, file = self.path_args
-            self.caller, _ = await self.allow(owner)
+            owner, _ = self.path_args
+            await self.allow(owner)
             if self.caller.team != owner or not self.caller.can_write:
-                self.audit("publish-refused", self.caller, owner, file)
                 raise PackageError(403, "Only members of a team can publish its packages, and readers can't.")
             self.receiving = await self.run(self.store.receiving)
             self.stream = self.receiving.open("wb")
@@ -383,7 +403,7 @@ class TeamFile(Team):
     async def put(self, owner, file):
         self.stream.close()
         entry = await self.run(self.store.publish, owner, file, self.receiving, self.caller.username)
-        self.audit("publish", self.caller, owner, file)
+        self.audit("package.publish")
         self.finish(entry)
 
     def _tidy(self):
@@ -398,7 +418,7 @@ class TeamFile(Team):
         self._tidy()
 
     async def get(self, owner, file):
-        caller, shared = await self.allow(owner)
+        _, shared = await self.allow(owner)
         stored, entry = await self.run(self.store.file, owner, file)
         if not _visible([entry], shared):
             raise PackageError(404, "There is no such package.")
@@ -411,7 +431,7 @@ class TeamFile(Team):
             while chunk := await self.run(stream.read, CHUNK):
                 self.write(chunk)
                 await self.flush()
-        self.audit("package", caller, owner, file)
+        self.audit("package.download")
         return self.finish()
 
     head = get
@@ -495,6 +515,7 @@ async def serve():
     async with make_client() as client:
         kept = make_kept(settings, hub, shared, client)
         app = make_app(settings, hub, shared, client, kept)
+        audit.start(settings, "package-gateway")
         listen(app, settings, options, PACKAGES_PORT)
         looking = asyncio.create_task(kept.look_often()) if kept else None  # noqa: F841 - or it could be forgotten
         await asyncio.Event().wait()
@@ -504,7 +525,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     try:
         asyncio.run(serve())
-    except (CertificateError, SecretError) as error:
+    except (audit.AuditError, CertificateError, SecretError) as error:
         raise SystemExit(str(error)) from None
 
 

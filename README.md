@@ -22,7 +22,7 @@ All of the data is made up. [See more examples](docs/demos/README.md), such as s
 | **Connects data** | SAS files, PostgreSQL and object storage, through a gateway that holds the passwords |
 | **Runs jobs** | On a schedule, after each other, or from Autosys and Control-M, with alerts by email, Teams, Slack or an API |
 | **Moves work to production** | Git in JupyterLab, and reviewed releases from DEV to PROD with your own pipeline |
-| **Answers auditors** | How each result was made, an old run done again, and exactly which packages it used, with their known vulnerabilities |
+| **Answers auditors** | Who did what, how each result was made, an old run done again, and exactly which packages it used, with their known vulnerabilities |
 | **Makes reports** | Excel, PowerPoint, Word, PDF and HTML |
 | **Installs from conda-forge** | Everything comes through Pixi, so your company can build its own image and use its own Artifactory |
 
@@ -104,6 +104,7 @@ Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a vis
 - [Move work from development to production](docs/guides/staging.md)
 - [Limit rows and columns](docs/guides/data-rules.md)
 - [See how a result was made](docs/guides/history.md), and do an old run again
+- [Audit records](docs/guides/audit.md): who did what, for Splunk or any other logging system
 - [Packages and vulnerabilities](docs/guides/sboms.md): SBOMs for a run, a release or the whole platform
 
 **Work on it**

@@ -36,6 +36,7 @@ class Hub:
         spawner = SimpleNamespace(
             db=self.db,
             orm_spawner=row,
+            name="",
             pending=pending,
             log=logging.getLogger("test"),
             apply_launch=lambda launch, settings: None,

@@ -74,7 +74,7 @@ class AccessRecheck:
         if now - since >= self.authenticator.expired_sign_in_hours * 3600:
             for name in _sessions(user):
                 self.log.warning("Stopping a session: %s hasn't signed in again", user.name)
-                self.authenticator.stop_session(user, name)
+                self.authenticator.stop_session(user, name, "They haven't signed in again.")
 
 
 def stop_long_sessions(authenticator, users, longest, now=None):
@@ -87,7 +87,7 @@ def stop_long_sessions(authenticator, users, longest, now=None):
             started = spawner.orm_spawner.started
             if hours and started and now - started.replace(tzinfo=UTC) >= timedelta(hours=hours):
                 authenticator.log.warning("Stopping a session: %s's has run for %s hours", user.name, hours)
-                authenticator.stop_session(user, name)
+                authenticator.stop_session(user, name, f"It has run for {hours:g} hours.")
 
 
 def _sessions(user) -> list[str]:

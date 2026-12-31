@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 from tornado.ioloop import PeriodicCallback
 
+from . import audit
 from .job_store import JobStore, now
 from .secretfiles import SecretError, SecretFiles
 from .settings import Channel, Email, Settings, safe_address
@@ -261,13 +262,17 @@ class _Sender:
 
     def sent(self, alert: dict):
         self.store.alert_done(alert["id"])
-        about = {"event": "job-alert", "team": alert["team"], "job": alert["job_name"], "run": alert["run_id"]}
-        self.log.info("audit %s", json.dumps(about | {"kind": alert["kind"], "channel": self.name}))
+        self._audit(alert)
 
     def refused(self, alert: dict, why: str):
         about = alert["job_name"] or "a test"
         self.log.error("An alert about %s of %s didn't go out through %s: %s", about, alert["team"], self.name, why)
         self.store.alert_done(alert["id"], problem=why[:500])
+        self._audit(alert, result=audit.FAILED, reason=why)
+
+    def _audit(self, alert: dict, **more):
+        about = {"target": alert["job_name"], "run": alert["run_id"], "kind": alert["kind"], "channel": self.name}
+        audit.write("job.alert", audit.SYSTEM, alert["team"], **about, **more)
 
 
 class Mailer(_Sender):

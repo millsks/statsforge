@@ -141,7 +141,8 @@ async def running(folder, lasts=28800, **options):
             accounts.engine.dispose()
 
 
-def test_clone_commit_and_push_without_a_token_in_the_session(tmp_path, caplog):
+def test_clone_commit_and_push_without_a_token_in_the_session(tmp_path, capsys, caplog):
+    tokens = []
     caplog.set_level(logging.INFO)
 
     async def check():
@@ -172,14 +173,16 @@ def test_clone_commit_and_push_without_a_token_in_the_session(tmp_path, caplog):
             for file in [one for one in tmp_path.rglob("*") if one.is_file()]:
                 assert token.encode() not in file.read_bytes(), file
             assert token not in caplog.text
+            tokens.append(token)
 
     asyncio.run(check())
-    assert '"event": "git-push", "user": "ana"' in caplog.text and '"repository": "acme-fraud/reports"' in caplog.text
+    said = capsys.readouterr().out
+    (pushed,) = [one for one in map(json.loads, said.splitlines()) if one["event_name"] == "statsforge.git.push"]
+    assert pushed["attributes"]["user.name"] == "ana" and tokens[0] not in said
+    assert pushed["attributes"]["statsforge.target.name"] == "acme-fraud/reports"
 
 
-def test_only_the_places_that_a_team_may_use(tmp_path, caplog):
-    caplog.set_level(logging.INFO)
-
+def test_only_the_places_that_a_team_may_use(tmp_path, capsys):
     async def check():
         async with running(tmp_path) as place:
             for person in ("ana", "fay"):
@@ -219,7 +222,12 @@ def test_only_the_places_that_a_team_may_use(tmp_path, caplog):
             assert "Scheduled jobs can't use Git" in await refused("job", "clone", address, "by-job")
 
     asyncio.run(check())
-    assert caplog.text.count('"event": "git-refused"') >= 2
+    records = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    reasons = " ".join(
+        one["attributes"].get("statsforge.reason", "") for one in records if one["severity_text"] == "WARN"
+    )
+    for reason in ("can use only these", "can't use a Git server", "is public", "Readers can", "Scheduled jobs can't"):
+        assert reason in reasons, reason
 
 
 def test_a_request_made_by_hand_is_checked_too(tmp_path):

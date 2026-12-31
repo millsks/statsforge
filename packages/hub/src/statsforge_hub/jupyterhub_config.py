@@ -5,7 +5,9 @@ import secrets as random_secrets
 from base64 import b64encode
 from pathlib import Path
 
-from statsforge_hub import certificates
+from jupyterhub.log import log_request
+
+from statsforge_hub import audit, certificates
 from statsforge_hub.auth import StatsforgeAuthenticator, sign_in_options
 from statsforge_hub.database import before_start, hub_address
 from statsforge_hub.dburl import HubDatabaseError, check_schema
@@ -13,7 +15,7 @@ from statsforge_hub.git_accounts import GitAccounts
 from statsforge_hub.git_api import handlers as git_handlers
 from statsforge_hub.history import HistoryStore
 from statsforge_hub.history_api import handlers as history_handlers
-from statsforge_hub.hooks import make_apply_user_options, make_options_form, options_from_form
+from statsforge_hub.hooks import make_apply_user_options, make_options_form, options_from_form, session_stopped
 from statsforge_hub.job_access import JOB_SECRETS, job_secret
 from statsforge_hub.job_alerts import senders as alert_senders
 from statsforge_hub.job_callers import handlers as caller_handlers
@@ -150,6 +152,11 @@ def expected_run(username, server):
     return schedulers[0].expected(username, server) if schedulers else None
 
 
+def job_name(run_id):
+    found = schedulers[0].store.run(run_id) if schedulers else None
+    return found["job_name"] if found else ""
+
+
 def job_access_seen(team, groups):
     if schedulers:
         schedulers[0].access_seen(team, groups)
@@ -160,7 +167,8 @@ c.StatsforgeAuthenticator.settings = settings
 c.StatsforgeAuthenticator.read_job_secret = lambda team: job_secrets.get(job_secret(team))
 c.StatsforgeAuthenticator.job_access_seen = job_access_seen
 c.StatsforgeAuthenticator.when_ready = start_scheduler
-c.Spawner.apply_user_options = make_apply_user_options(settings, expected_run)
+c.Spawner.apply_user_options = make_apply_user_options(settings, expected_run, job_name)
+c.Spawner.post_stop_hook = session_stopped
 c.Spawner.default_url = "/lab"
 
 target = hub.get("spawner", "local")
@@ -188,6 +196,13 @@ elif target == "kubernetes":
     c.ConfigurableHTTPProxy.api_url = settings.kubernetes.get("proxy_api_url", f"{http}://127.0.0.1:{PROXY_API_PORT}")
 else:
     raise SystemExit(f"Unknown spawner {target!r}. Use 'local' or 'kubernetes'.")
+
+# What was refused anywhere in the hub goes into the audit records, with everything else. See docs/guides/audit.md.
+c.JupyterHub.tornado_settings = {"log_function": lambda handler: audit.log_request(handler, log_request)}
+try:
+    audit.start(settings, "hub")
+except audit.AuditError as error:
+    raise SystemExit(str(error)) from None
 
 c.ConfigurableHTTPProxy.pid_file = str(config_dir / "proxy.pid")
 # For other applications that sign in through the hub. Nothing does, so a new key at each start is fine, but it

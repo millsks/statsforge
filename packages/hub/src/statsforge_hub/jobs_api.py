@@ -12,7 +12,7 @@ import signal
 from jupyterhub.apihandlers.base import APIHandler
 from tornado import web
 
-from . import job_chains
+from . import audit, job_chains
 from .job_access import JobAccessRefused, is_account
 from .job_alerts import TEST
 from .job_options import check, check_code
@@ -27,8 +27,20 @@ MOST_LOG, MOST_OUTPUT, MOST_PACKAGES = 1 << 20, 20 << 20, 5 << 20
 
 
 class _Handler(APIHandler):
+    traced = True
+    asked_team = why_refused = ""
+
     def initialize(self, scheduler):
         self.scheduler, self.store = scheduler, scheduler.store
+
+    async def prepare(self):
+        audit.begin(self.request.headers.get("traceparent"))
+        await super().prepare()
+
+    def write_error(self, status_code, **about):
+        error = about.get("exc_info", (None, None))[1]
+        self.why_refused = getattr(error, "log_message", "") or ""
+        super().write_error(status_code, **about)
 
     def session(self):
         """The person or account behind the request, the name of their session, and its team."""
@@ -42,7 +54,7 @@ class _Handler(APIHandler):
         spawner = user.spawners[name] if owner == user.name and name in user.orm_spawners else None
         if spawner is None or not (spawner.ready or spawner.pending in ("spawn", "check")):
             raise web.HTTPError(403, "This session isn't running.")
-        team = (spawner.user_options or {}).get("team", "")
+        team = self.asked_team = (spawner.user_options or {}).get("team", "")
         return user, name, team
 
     def person(self, write: bool = True):
@@ -83,8 +95,8 @@ class _Handler(APIHandler):
         except SettingsError as error:
             raise web.HTTPError(400, str(error)) from None
 
-    def audit(self, event: str, **about):
-        self.log.info("audit %s", json.dumps({"event": event, **about}))
+    def audit(self, event: str, user: str, team, target: str, **details):
+        audit.write(event, user, team.key, target=target, address=self.request.remote_ip or "", **details)
 
     def answer(self, content, status: int = 200):
         self.set_status(status)
@@ -165,7 +177,7 @@ class Job(_Handler):
             self.store.change_job(existing["id"], enabled=True, **values)
         else:
             self.store.add_job(team=team.key, name=name, enabled=True, **values)
-        self.audit("job-save", user=author, team=team.key, job=name, code=values["code_hash"])
+        self.audit("job.save", author, team, name, code=values["code_hash"])
         self.answer(_shown(self.job(team, name), account), 200 if existing else 201)
 
     def _checked(self, name, body: dict, team) -> dict:
@@ -199,7 +211,7 @@ class Job(_Handler):
         self.store.delete_job(job["id"])
         for run in [run for run in self.store.active() if run["job_id"] == job["id"]]:
             await self.scheduler.stop(run, user)
-        self.audit("job-delete", user=user, team=team.key, job=name)
+        self.audit("job.delete", user, team, name)
         self.answer({})
 
 
@@ -212,7 +224,7 @@ class _Starts(_Handler):
         if any(run["job_id"] == job["id"] for run in self.store.active()):
             raise web.HTTPError(409, "The job is already waiting or running.")
         run = self.store.add_run(job, about.pop("due", None) or now(), asked_by=user, **about)
-        self.audit("job-ask", user=user, team=team.key, job=job["name"], run=run["id"])
+        self.audit("job.ask", user, team, job["name"], run=run["id"])
         self.scheduler.look_now()
         self.answer(_shown_run(run), 201)
 
@@ -229,7 +241,7 @@ class JobAction(_Starts):
         else:
             following = next_time(job["schedule"], job["time_zone"], now()) if action == "resume" else None
             self.store.change_job(job["id"], enabled=action == "resume", next_at=following, followed_at=now())
-        self.audit(f"job-{action}", user=user, team=team.key, job=name)
+        self.audit(f"job.{action}", user, team, name)
         self.answer(_shown(self.job(team, name)))
 
     async def _approve(self, user, team, groups, job):
@@ -256,7 +268,7 @@ class TryAlert(_Handler):
         notify = self.recipients((self.get_json_body() or {}).get("notify", []), team)
         about = {"title": team.title, "asked_by": user}
         self.store.add_test(self.scheduler.addressed(TEST, about, notify, team))
-        self.audit("job-alert-test", user=user, team=team.key, notify=notify)
+        self.audit("job.alert-test", user, team, ", ".join(notify))
         self.answer({})
 
 

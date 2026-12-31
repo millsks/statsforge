@@ -8,12 +8,13 @@ from weakref import WeakValueDictionary
 
 from jupyterhub.utils import maybe_future
 from oauthenticator.generic import GenericOAuthenticator
-from oauthenticator.oauth2 import OAuthLoginHandler
+from oauthenticator.oauth2 import OAuthLoginHandler, OAuthLogoutHandler
 from tornado import web
 from tornado.httpclient import HTTPClientError
 from tornado.ioloop import PeriodicCallback
 from traitlets import Any, Callable, Enum, Float, Instance, List, Set, Unicode
 
+from . import audit
 from .claims import CLAIM_GROUP, EntitlementRules, as_list
 from .job_access import JobAccessRefused, JobSignIn, account_team, groups_for, is_account, refused
 from .launch import has_write_role
@@ -29,6 +30,8 @@ ADDRESSES = {
 
 # Set while a sign-in is being refreshed. It collects failures that say nothing about the person.
 _outages: ContextVar[list | None] = ContextVar("outages", default=None)
+# Who the sign-in service says is signing in. JupyterHub asks in a task of its own, which can only fill what is there.
+_asked_as: ContextVar[list | None] = ContextVar("asked_as", default=None)
 
 
 class SignInUnavailable(web.HTTPError):
@@ -83,6 +86,14 @@ def sign_in_options(settings) -> dict:
     }
 
 
+class LogoutHandler(OAuthLogoutHandler):
+    async def default_handle_logout(self):
+        if user := self.current_user:
+            audit.begin(self.request.headers.get("traceparent"))
+            audit.write("sign-out", user.name, address=self.request.remote_ip or "")
+        await super().default_handle_logout()
+
+
 class LoginHandler(OAuthLoginHandler):
     async def get(self):
         await self.authenticator.find_addresses()
@@ -91,6 +102,7 @@ class LoginHandler(OAuthLoginHandler):
 
 class StatsforgeAuthenticator(GenericOAuthenticator):
     login_handler = LoginHandler
+    logout_handler = LogoutHandler
 
     server_url = Unicode(
         config=True, help="Where the sign-in service describes itself. Its other addresses come from there."
@@ -199,7 +211,35 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         teams = {name for item in found for name in (item.key, f"{item.key}:{item.role}")}
         return teams | {CLAIM_GROUP + entry for entry in as_list(entries) if entry in self.data_claims}
 
+    async def get_authenticated_user(self, handler, data):
+        """Every sign-in goes through here. This only writes down how it went."""
+        audit.begin(handler.request.headers.get("traceparent"))
+        asked_as = []
+        _asked_as.set(asked_as)
+        address = handler.request.remote_ip or ""
+
+        def name() -> str:
+            return asked_as[-1] if asked_as else ""
+
+        try:
+            found = await super().get_authenticated_user(handler, data)
+        except Exception as error:
+            result = audit.REFUSED if getattr(error, "status_code", 0) in (401, 403) else audit.FAILED
+            problem = getattr(error, "log_message", "") or type(error).__name__
+            audit.write("sign-in", name(), address=address, result=result, reason=problem)
+            handler.audited = True
+            raise
+        if found:
+            audit.write("sign-in", found["name"], address=address)
+        else:
+            problem = "No team in Statsforge fits this person's entitlements." if name() else "Not accepted."
+            audit.write("sign-in", name(), address=address, result=audit.REFUSED, reason=problem)
+            handler.audited = True
+        return found
+
     async def check_allowed(self, username, auth_model):
+        if (asked_as := _asked_as.get()) is not None:
+            asked_as.append(username)
         if is_account(username):
             self.log.warning("Refused a sign-in: %r is a name that only jobs can have", username)
             return False
@@ -359,14 +399,15 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
                 continue
             if team not in groups:
                 self.log.warning("Stopping a session: %s no longer belongs to %s", user.name, team)
-                self.stop_session(user, name)
+                self.stop_session(user, name, "They no longer belong to the team.")
             # Folders are attached at launch, so a session that can write has to stop to lose that. One that
             # doesn't say what it can do is treated as if it can write.
             elif getattr(spawner, "can_write", None) is not False and not has_write_role(team, groups):
                 self.log.warning("Stopping a session: %s can no longer write to %s", user.name, team)
-                self.stop_session(user, name)
+                self.stop_session(user, name, "They can no longer change the team's data.")
 
-    def stop_session(self, user, name):
+    def stop_session(self, user, name, why: str):
+        user.spawners[name].stop_reason = why
         task = asyncio.ensure_future(user.stop(name))
         self._stopping.add(task)
         task.add_done_callback(self._stopping.discard)

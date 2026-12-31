@@ -1,0 +1,268 @@
+"""Records for security and audit: who did what, as one line of JSON each.
+
+They go to the process's normal output, where a company's log collector finds them, and to a file if the settings name a
+folder. Statsforge never connects to a logging system itself, so it keeps working when that one is down.
+
+The fields are those of OpenTelemetry's log data model, and what is our own starts with ``statsforge.``. EVENTS lists
+the details that each event can have. Anything else is left out, so that no data, password or token gets into a record
+by mistake. See docs/guides/audit.md.
+"""
+
+import hashlib
+import itertools
+import json
+import logging
+import os
+import re
+import secrets
+import socket
+import sys
+import threading
+import time
+import uuid
+from contextvars import ContextVar
+from datetime import UTC, datetime
+from importlib.metadata import version
+from logging.handlers import WatchedFileHandler
+from pathlib import Path
+
+log = logging.getLogger("statsforge.audit")
+SCOPE = {"name": "statsforge.audit", "version": "1"}  # collectors go by the name. Raise the version if a field changes.
+SUCCESS, REFUSED, FAILED = "success", "refused", "failed"
+SEVERITY = {SUCCESS: ("INFO", 9), REFUSED: ("WARN", 13), FAILED: ("ERROR", 17)}  # OpenTelemetry's numbers
+LONGEST, MOST = 500, 50  # characters of a text, and entries of a list
+# What the start of a name says. People can't sign in with one of these.
+ACTORS = {"job:": "job", "scheduler:": "scheduler", "releaser:": "pipeline"}
+SYSTEM = "statsforge"
+
+# event: what it means, the kind of target, and the details it can have besides the caller's address
+EVENTS = {
+    "service.start": ("A part of Statsforge started, with these settings", "service", ("settings",)),
+    "sign-in": ("Someone signed in, or was turned away", "", ()),
+    "sign-out": ("Someone signed out", "", ()),
+    "session.start": ("Someone started a session, or was turned away", "pack", ("access",)),
+    "session.stop": ("A session ended, and why if Statsforge stopped it", "session", ()),
+    "request.refused": ("Someone asked for something that they may not do", "request", ("status", "claimed")),
+    "data.read": ("Rows of a table were read", "table", ("rows", "rules", "status")),
+    "data.totals": ("Totals of a table were read", "table", ("rows", "rules", "status")),
+    "data.look": ("Someone tried to look at a library or the columns of a table", "table", ("status",)),
+    "data.write": ("A table was saved", "table", ("rows", "mode", "status")),
+    "data.compare": ("A repeated run compared a table, and saved nothing", "table", ("rows", "mode", "status")),
+    "data.copy-delete": ("An old copy of what a job read was deleted", "copy", ()),
+    "package.download": ("A package was fetched", "package", ("source", "kept_copy")),
+    "package.publish": ("A team published a package", "package", ("source",)),
+    "package.keep": ("A copy of a package was kept for old runs", "package", ("source",)),
+    "package.copy-delete": ("A kept copy of a package was deleted", "package", ("source",)),
+    "git.connect": ("Someone connected their Git account", "git-server", ("account",)),
+    "git.disconnect": ("Someone disconnected their Git account", "git-server", ()),
+    "git.fetch": ("Commits were fetched", "repository", ("server", "bytes")),
+    "git.push": ("Commits were pushed", "repository", ("server", "bytes")),
+    "job.save": ("A job was made or changed", "job", ("code",)),
+    "job.approve": ("Someone approved a job that sees more than its author", "job", ()),
+    "job.pause": ("A job was paused", "job", ()),
+    "job.resume": ("A job was resumed", "job", ()),
+    "job.delete": ("A job was deleted", "job", ()),
+    "job.ask": ("Someone asked for a run now", "job", ("run",)),
+    "job.repeat": ("Someone asked for an old run to be done again", "job", ("run", "repeats")),
+    "job.start": ("A run started", "job", ("run", "pack")),
+    "job.end": ("A run ended", "job", ("run", "state")),
+    "job.alert": ("An alert was sent, or given up", "job", ("run", "kind", "channel")),
+    "job.alert-test": ("Someone sent a test alert", "channel", ()),
+    "release.send": ("A pipeline sent a release", "release", ("commit",)),
+    "release.use": ("A release came into use", "release", ("commit",)),
+    "release.approve": ("Someone approved a release", "release", ("commit",)),
+    "release.reject": ("Someone rejected a release", "release", ("commit",)),
+    "release.rollback": ("An earlier release came back into use", "release", ("commit",)),
+    "sbom.make": ("Someone made a list of packages", "sbom", ()),
+}
+
+_trace: ContextVar[tuple[str, str] | None] = ContextVar("statsforge_trace", default=None)
+TRACEPARENT = re.compile(r"[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}(-.*)?")
+
+
+class AuditError(Exception):
+    pass
+
+
+# --- Traces, in the way of W3C and OpenTelemetry ----------------------------------------------
+
+
+def begin(traceparent: str | None = None, run: str = ""):
+    """At the start of a request. Goes on with the caller's trace, or starts one. A run always has its own."""
+    found = TRACEPARENT.fullmatch(traceparent or "")
+    trace = found[1] if found and int(found[1], 16) and int(found[2], 16) else secrets.token_hex(16)
+    _trace.set((trace_of_run(run) if run else trace, secrets.token_hex(8)))
+
+
+def in_run(run: str):
+    """This request belongs to a job's run, whatever trace it came with."""
+    _trace.set((trace_of_run(run), (_trace.get() or ("", secrets.token_hex(8)))[1]))
+
+
+def trace_of_run(run: str) -> str:
+    """The same for everyone who knows the run, so nobody has to pass it on, and its code can't change it."""
+    return hashlib.sha256(f"statsforge run {run}".encode()).hexdigest()[:32]
+
+
+def traceparent() -> str:
+    """For a request to another part of Statsforge."""
+    trace, span = _trace.get() or (secrets.token_hex(16), secrets.token_hex(8))
+    return f"00-{trace}-{span}-01"
+
+
+# --- Records ----------------------------------------------------------------------------------
+
+
+class _Log:
+    def __init__(self):
+        self.file: WatchedFileHandler | None = None
+        host = socket.gethostname()
+        self.resource = {
+            "service.namespace": "statsforge",
+            "service.name": "",
+            "service.version": version("statsforge-hub"),
+            "service.instance.id": f"{host}-{os.getpid()}-{int(time.time())}",
+            "deployment.environment.name": "",
+            "host.name": host,
+        }
+        self._count, self._lock, self._broken = itertools.count(1), threading.Lock(), False
+
+    def write(self, record: dict):
+        # The number and the line belong together, or a line could seem lost that only came later.
+        with self._lock:
+            record["attributes"]["statsforge.record.sequence"] = next(self._count)
+            line = json.dumps(record, ensure_ascii=False)
+            whole = self._to(sys.stdout, line)
+            if self.file is not None:
+                whole = self._to_file(line) and whole
+            self._broken = self._broken and not whole
+
+    def _to_file(self, line: str) -> bool:
+        try:
+            self.file.reopenIfNeeded()  # after something like logrotate has moved it
+        except OSError as error:
+            return self._problem(error)
+        return self._to(self.file.stream, line)
+
+    def _to(self, stream, line: str) -> bool:
+        try:
+            stream.write(f"{line}\n")
+            stream.flush()
+        except (AttributeError, OSError, ValueError) as error:
+            return self._problem(error)
+        return True
+
+    def _problem(self, error: Exception) -> bool:
+        """Work goes on. The missing numbers show later which records were lost."""
+        if not self._broken:
+            log.error("Audit records can't be written: %s", error)
+        self._broken = True
+        return False
+
+
+_log = _Log()
+
+
+def start(settings, service: str):
+    """Once, when a process starts. A folder that can't be written to is a mistake that someone has to see."""
+    _log.resource |= {"service.name": service, "deployment.environment.name": settings.hub["environment"]}
+    if folder := settings.audit.get("folder"):
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True, mode=0o750)
+            _log.file = WatchedFileHandler(Path(folder) / f"{service}.jsonl", encoding="utf-8")
+        except OSError as error:
+            raise AuditError(f"audit.folder: can't write there: {error}") from None
+    write("service.start", SYSTEM, target=service, settings=hashlib.sha256(settings.path.read_bytes()).hexdigest())
+
+
+def write(
+    event: str,
+    actor: str,
+    team: str = "",
+    *,
+    target: str = "",
+    session: str = "",
+    result: str = SUCCESS,
+    reason: str = "",
+    run: str = "",
+    address: str = "",
+    **details,
+):
+    """``run`` puts the record in the trace of a job's run. It is also a detail where the event has one."""
+    if event not in EVENTS:
+        log.error("There is no audit event called %r, so it was written without its details", event)
+    _, kind, known = EVENTS.get(event, ("", "", ()))
+    if run and "run" in known:
+        details["run"] = run
+    if unknown := set(details) - set(known):
+        log.error("The audit event %s can't have %s, so that was left out", event, ", ".join(sorted(unknown)))
+    trace, span = _trace.get() or (secrets.token_hex(16), secrets.token_hex(8))
+    about = {
+        "user.name": actor,
+        "client.address": address,
+        "statsforge.actor.type": _type(actor),
+        "statsforge.result": result,
+        "statsforge.reason": reason,
+        "statsforge.team": team,
+        "statsforge.session": session,
+        "statsforge.target.type": kind if target else "",
+        "statsforge.target.name": target,
+        **{f"statsforge.{name}": details[name] for name in known if name in details},
+        "statsforge.record.id": str(uuid.uuid4()),
+    }
+    text, number = SEVERITY[result]
+    body = f"{actor or 'someone unknown'}: {event} {target}".rstrip()
+    record = {
+        "timestamp": f"{datetime.now(UTC).replace(tzinfo=None).isoformat(timespec='milliseconds')}Z",
+        "severity_text": text,
+        "severity_number": number,
+        "event_name": f"statsforge.{event}",
+        "body": _plain(body if result == SUCCESS else f"{body} {result}{f'. {reason}' if reason else ''}"),
+        "trace_id": trace_of_run(run) if run else trace,
+        "span_id": span,
+        "trace_flags": "01",
+        "scope": SCOPE,
+        "resource": _log.resource,
+        "attributes": {name: _plain(value) for name, value in about.items() if value not in (None, "", [], ())},
+    }
+    _log.write(record)
+
+
+def log_request(handler, usual):
+    """JupyterHub calls this at the end of every request. It sees what was refused anywhere in the hub."""
+    usual(handler)
+    status = handler.get_status()
+    if status not in (401, 403) or getattr(handler, "audited", False):
+        return
+    if not getattr(handler, "traced", False):
+        begin(handler.request.headers.get("traceparent"))
+    user = getattr(handler, "_jupyterhub_user", None)
+    write(
+        "request.refused",
+        getattr(user, "name", "") or "",
+        getattr(handler, "asked_team", ""),
+        target=f"{handler.request.method} {handler.request.path}",
+        result=REFUSED,
+        reason=getattr(handler, "why_refused", ""),
+        address=handler.request.remote_ip or "",
+        status=status,
+        claimed=getattr(handler, "claimed", ""),
+    )
+
+
+def _type(name: str) -> str:
+    if not name:
+        return "unknown"
+    if name == SYSTEM:
+        return "system"
+    return next((kind for start, kind in ACTORS.items() if name.startswith(start)), "person")
+
+
+def _plain(value):
+    if isinstance(value, bool | int | float):
+        return value
+    if isinstance(value, list | tuple | set | frozenset):
+        found = sorted(value) if isinstance(value, set | frozenset) else list(value)
+        return [_plain(str(one)) for one in found[:MOST]]
+    text = str(value)
+    return text if len(text) <= LONGEST else f"{text[:LONGEST]}..."

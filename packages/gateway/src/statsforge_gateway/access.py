@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import quote, urlencode
 
-from statsforge_hub import certificates
+from statsforge_hub import audit, certificates
 from statsforge_hub.claims import CLAIM_GROUP, WRITER_ROLES
 from statsforge_hub.settings import Settings, storage_folder
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
@@ -39,6 +39,15 @@ class Caller:
 
 def is_run(caller: Caller) -> bool:
     return caller.username.startswith(ACCOUNT) and caller.server.startswith(RUN)
+
+
+def record(event: str, caller: Caller | None, request, **about):
+    """An audit record of what a session asked a gateway for. Without a caller, nobody knows who it was."""
+    if caller and is_run(caller):
+        audit.in_run(caller.server.removeprefix(RUN))
+    who = (caller.username, caller.team) if caller else ("", "")
+    session = caller.server if caller else ""
+    audit.write(event, *who, session=session, address=request.remote_ip or "", **about)
 
 
 @dataclass(frozen=True)
@@ -123,7 +132,11 @@ class HubClient:
             f"{self.api_url}{path}",
             method="GET" if body is None else "POST",
             body=None if body is None else json.dumps(body),
-            headers={"Authorization": f"token {token}", "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"token {token}",
+                "Content-Type": "application/json",
+                "traceparent": audit.traceparent(),
+            },
             request_timeout=20,
             connect_timeout=5,
             ssl_options=self.tls,
