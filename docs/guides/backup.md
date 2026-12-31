@@ -13,6 +13,7 @@ Statsforge doesn't make backups. Your company's own tools do that, for the datab
 | [Scheduled jobs](jobs.md) | The tables that start with `statsforge_job`, in the `statsforge` schema in PostgreSQL | Gone, with their code, schedules, approvals and logs. So are [releases](staging.md), but your pipeline can send them again. |
 | [How results were made](history.md) | The tables that start with `statsforge_history`, in the same schema | Gone. Nothing can bring them back. |
 | [Copies of what jobs read](history.md#keep-copies-of-the-data) | The place in `data.copies`, if you set one | Gone. Old runs can only be repeated with the data of today. |
+| [Packages of old runs](history.md#keep-the-packages) | The folder in `package_gateway.copies`, if you set one | They are fetched again, except those that their source has deleted. |
 | The hub's other records | The same schema | People sign in again and connect their [Git accounts](git.md) again, and running sessions have to be stopped. Nothing else. |
 | Settings, `pixi.toml`, `pixi.lock` and packs | Your platform folder, in Git | You'd have to write them again |
 | The image | Your registry | Build it again from the platform folder |

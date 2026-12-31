@@ -122,6 +122,7 @@ class Team:
     max_hours: float = 0
     history_days: float = 0  # how long to keep records of how results were made. 0 keeps them.
     keep_inputs_days: float = 0  # how long to keep copies of what jobs read, to repeat a run. 0 keeps none.
+    keep_packages_days: float = 0  # how long to keep the packages that a job's run installed. 0 keeps none.
     storage_size: str = "50Gi"  # the team's shared folder, on Kubernetes
     jobs: JobAccount | None = None  # without one, the team can't schedule anything
     git: dict[str, tuple[str, ...]] = field(default_factory=dict)  # server: organizations or repositories there
@@ -609,6 +610,21 @@ def _copies(gateway: dict, organizations: dict, storage: dict, folder: Path):
             raise SettingsError(f"data.copies: {ours} and the library at {theirs} can't be inside each other")
 
 
+def _package_copies(gateway: dict, organizations: dict, folder: Path):
+    """The folder where the package gateway keeps its own copies of packages."""
+    place = gateway.get("copies")
+    for team in (team for organization in organizations.values() for team in organization.teams.values()):
+        if team.keep_packages_days and not place:
+            raise SettingsError(f"{team.key}: keep_packages_days needs a folder for them: set package_gateway.copies")
+        if team.keep_packages_days and 0 < team.history_days < team.keep_packages_days:
+            raise SettingsError(f"{team.key}: history_days has to be at least keep_packages_days, or 0")
+    if place is None:
+        return
+    if not isinstance(place, str) or not place or "://" in place:
+        raise SettingsError("package_gateway.copies: use a folder")
+    gateway["copies"] = str((folder / place).resolve())
+
+
 def storage_folder(library: dict) -> str:
     """The bucket and folder of an object storage library."""
     return "/".join(part for part in (library["bucket"], library.get("prefix")) if part)
@@ -771,6 +787,7 @@ def load_settings(path: str | Path) -> Settings:
         "max_hours": 0,
         "history_days": 0,
         "keep_inputs_days": 0,
+        "keep_packages_days": 0,
         **data.get("hub", {}),
     }
     app_schema = hub["db_schema"]
@@ -821,6 +838,7 @@ def load_settings(path: str | Path) -> Settings:
                 max_hours=_hours(here, "max_hours", team, org, hub),
                 history_days=_hours(here, "history_days", team, org, hub),
                 keep_inputs_days=_hours(here, "keep_inputs_days", team, org, hub),
+                keep_packages_days=_hours(here, "keep_packages_days", team, org, hub),
                 storage_size=_size(here, "storage_size", team.get("storage_size", team_size)),
                 jobs=_jobs(f"{here}.jobs", f"{org_name}/{team_name}", team.get("jobs"), email, channels),
                 git=_team_git(f"{here}.git", team.get("git", {}), git_servers),
@@ -864,7 +882,8 @@ def load_settings(path: str | Path) -> Settings:
         if not known or membership.team not in known.teams:
             raise SettingsError(f"oidc.entitlement_names: no team called {membership.key!r}")
 
-    package_gateway = data.get("package_gateway", {})
+    package_gateway = dict(data.get("package_gateway", {}))
+    _package_copies(package_gateway, organizations, path.parent)
     sources = _sources(data.get("package_sources", {}), organizations)
     team_packages = _team_packages(data.get("team_packages", {}), sources, organizations, path.parent)
     if sources or team_packages:

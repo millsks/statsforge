@@ -2,6 +2,9 @@
 
 import asyncio
 import base64
+import functools
+import hashlib
+import http.server
 import io
 import json
 import os
@@ -11,8 +14,11 @@ import signal
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import warnings
+import zipfile
+from compression import zstd
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -33,6 +39,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+SMALL = "http://127.0.0.1:18099/small"  # a channel that loses its only package
+
+
 @pytest.fixture(scope="module")
 def site(tmp_path_factory, postgres, maybe_s3_server):
     folder = tmp_path_factory.mktemp("site")
@@ -46,7 +55,9 @@ def site(tmp_path_factory, postgres, maybe_s3_server):
     settings = (ROOT / "statsforge.toml").read_text().replace('packs = ["', f'packs = ["{NEXT}", "')
     settings = settings.replace(":8000", ":18000").replace(":8090", ":18090")
     settings = settings.replace("[data]\n", '[data]\ncopies = ".dev/copies"\n', 1)
-    keeps = 'title = "Fraud Analytics"\nkeep_inputs_days = 30'
+    settings = settings.replace("[package_gateway]\n", '[package_gateway]\ncopies = ".dev/kept"\n', 1)
+    settings += f'\n[package_sources.small]\nkind = "conda"\nurl = "{SMALL}"\n'
+    keeps = 'title = "Fraud Analytics"\nkeep_inputs_days = 30\nkeep_packages_days = 30'
     settings = settings.replace('title = "Fraud Analytics"', keeps, 1)
     settings = settings.replace("port = 8025", "port = 18025").replace(":8091", ":18091")
     settings = settings.replace(":8082", ":18082").replace("port = 8082", "port = 18082")
@@ -1248,7 +1259,51 @@ def test_git_in_a_session_without_a_password_or_token(site, tmp_path):
     assert not secret.search(log.encode())
 
 
-def test_a_release_with_packages_of_its_own(site, tmp_path):
+def small_package() -> tuple[bytes, dict]:
+    """A conda package with one text file in it."""
+
+    def packed(files):
+        sink = io.BytesIO()
+        with tarfile.open(fileobj=sink, mode="w") as archive:
+            for name, content in files.items():
+                about = tarfile.TarInfo(name)
+                about.size = len(content)
+                archive.addfile(about, io.BytesIO(content))
+        return zstd.compress(sink.getvalue())
+
+    text = b"still here"
+    index = {"name": "vanishing", "version": "1.0", "build": "0", "build_number": 0, "depends": []}
+    index |= {"subdir": "noarch", "noarch": "generic"}
+    path = {"_path": "share/vanishing.txt", "path_type": "hardlink", "size_in_bytes": len(text)}
+    path["sha256"] = hashlib.sha256(text).hexdigest()
+    paths = {"paths": [path], "paths_version": 1}
+    about = {"info/index.json": json.dumps(index).encode(), "info/paths.json": json.dumps(paths).encode()}
+    sink = io.BytesIO()
+    with zipfile.ZipFile(sink, "w") as package:
+        package.writestr("metadata.json", '{"conda_pkg_format_version": 2}')
+        package.writestr("pkg-vanishing-1.0-0.tar.zst", packed({"share/vanishing.txt": text}))
+        package.writestr("info-vanishing-1.0-0.tar.zst", packed(about))
+    return sink.getvalue(), index
+
+
+@pytest.fixture
+def small_channel(tmp_path):
+    folder = tmp_path / "channels/small/noarch"
+    folder.mkdir(parents=True)
+    content, index = small_package()
+    file = folder / "vanishing-1.0-0.conda"
+    file.write_bytes(content)
+    index |= {"sha256": hashlib.sha256(content).hexdigest(), "size": len(content)}
+    (folder / "repodata.json").write_text(json.dumps({"packages": {}, "packages.conda": {file.name: index}}))
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path / "channels"))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 18099), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield file
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_release_with_packages_of_its_own(site, tmp_path, small_channel):
     """Another Python than the pack's, exactly as its lock file says, for a program and for a notebook."""
     url, folder = site
     assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
@@ -1256,9 +1311,9 @@ def test_a_release_with_packages_of_its_own(site, tmp_path):
     (work / "models").mkdir(parents=True)
     secret.write_text("dev-only-not-a-secret-for-jobs")
     (work / "models/pixi.toml").write_text(
-        '[workspace]\nname = "own"\nchannels = ["conda-forge"]\n'
+        '[workspace]\nname = "own"\nchannels = ["conda-forge", "' + SMALL + '"]\n'
         'platforms = ["linux-64", "linux-aarch64", "osx-arm64"]\n'
-        '[dependencies]\npython = "3.13.*"\nipykernel = "*"\n[pypi-dependencies]\ncowsay = "*"\n'
+        '[dependencies]\npython = "3.13.*"\nipykernel = "*"\nvanishing = "*"\n[pypi-dependencies]\ncowsay = "*"\n'
     )
     show = "import cowsay, sys, helper; print('python', sys.version_info[:2], helper.x, 'data-science' in sys.prefix)"
     (work / "helper.py").write_text("x = 7")
@@ -1302,6 +1357,26 @@ def test_a_release_with_packages_of_its_own(site, tmp_path):
     log = (folder / "log.txt").read_text()
     for file in ("python-3.13", "cowsay-"):
         assert re.search(rf'"user": "job:[^"]*", "team": "{FRAUD}", "source": "[a-z-]+", "file": "{file}', log), file
+    # A package disappears from its channel. The job stops, and only a repeat of an old run gets the copy.
+    first = in_session(folder, "ana", FRAUD, ask + "print(jobs.runs('own-program').iloc[0]['run'])").split()[-1]
+    kept = folder / ".dev/kept"
+    for _ in range(60):
+        if list(kept.glob("small/noarch/vanishing-*")) and list(kept.glob("conda-forge/*/python-3.13*")):
+            break
+        time.sleep(1)
+    else:
+        pytest.fail((folder / "log.txt").read_text()[-3000:])
+    small_channel.unlink()
+    for place in (Path.home() / ".cache", folder):
+        for found in list(place.rglob("vanishing-1.0-0*")):
+            if kept not in found.parents:
+                shutil.rmtree(found) if found.is_dir() else found.unlink(missing_ok=True)
+    ran = in_session(folder, "ana", FRAUD, ask + "jobs.log(jobs.run('own-program'))\n" + WAIT_AND_SHOW)
+    assert "couldn't be installed, so the job didn't start" in ran and "[failed]" in ran, ran
+    ran = in_session(folder, "ana", FRAUD, ask + f"print(jobs.repeat({first!r}))")
+    assert "done again: succeeded" in ran, ran
+    log = (folder / "log.txt").read_text()
+    assert re.search(r'"source": "small", "file": "vanishing-1.0-0.conda", "kept_copy": true', log), log[-3000:]
     # Someone changed what is wanted, and forgot the lock file. Nothing is made up instead.
     file = work / "models/pixi.toml"
     file.write_text(file.read_text() + 'rich = "*"\n')

@@ -81,7 +81,7 @@ Keep the name of the `hub` container. The hub uses it to find the image that ses
 | `/var/lib/statsforge/team-packages` | packages | What teams publish as [team packages](team-packages.md) |
 | `/var/run/secrets/kubernetes.io/serviceaccount` | hub | The service account token. Turn off automatic mounting for the pod, so no other container gets it. |
 
-If a team has to [keep copies of what its jobs read](history.md#keep-copies-of-the-data) and you have no object storage, the `gateway` container also needs a claim for the folder in `data.copies`.
+If a team has to [keep copies of what its jobs read](history.md#keep-copies-of-the-data) and you have no object storage, the `gateway` container also needs a claim for the folder in `data.copies`. To [keep the packages of old runs](history.md#keep-the-packages), the `packages` container needs one for the folder in `package_gateway.copies`.
 
 Sessions of teams with a [pipeline](staging.md) also get an empty folder at `/work/releases`, which holds a copy of what was released. The hub adds it, so your chart doesn't have to.
 

@@ -1,5 +1,6 @@
 """What the data gateway and sessions tell the hub about results, and what people ask about them."""
 
+import asyncio
 import json
 import re
 from importlib import metadata
@@ -12,6 +13,7 @@ from .history import BY_HAND, CHECK, JOB, READ, REPORT, SAVE, HistoryStore, by_h
 from .job_access import is_account
 from .jobs import SERVER
 from .jobs_api import _Handler
+from .needed import Needed
 
 PROGRAM = re.compile(r"[0-9a-f]{32}|")
 FINGERPRINT = re.compile(r"file:[0-9a-f]{64}")
@@ -201,6 +203,18 @@ class ForGateway(_History):
         self.answer({"not_needed": self.history.not_needed(team, copies) if team else []})
 
 
+class Packages(ForGateway):
+    """Which packages the package gateway has to keep a copy of."""
+
+    def initialize(self, scheduler, history: HistoryStore, needed: Needed):
+        super().initialize(scheduler, history)
+        self.needed = needed
+
+    async def get(self):
+        self._check()
+        self.answer(await asyncio.to_thread(self.needed.packages))
+
+
 class Repeat(_History):
     """Do a run again as it was, to see whether it comes to the same result."""
 
@@ -262,5 +276,6 @@ def handlers(history: HistoryStore, scheduler) -> list:
         ("/api/statsforge/history/reported", Reported, about),
         ("/api/statsforge/history/repeats/([0-9a-f]{16})", ForGateway, about),
         ("/api/statsforge/history/(copies)", ForGateway, about),
+        ("/api/statsforge/history/packages", Packages, about | {"needed": Needed(history.settings, history)}),
         ("/api/statsforge/runs/([0-9a-f]{16})/repeat", Repeat, about),
     ]

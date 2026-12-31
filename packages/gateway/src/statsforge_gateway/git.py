@@ -18,8 +18,7 @@ from statsforge_hub.settings import GitServer
 from tornado import web
 from tornado.httpclient import HTTPClientError
 
-from .access import AccessDenied
-from .history import ACCOUNT
+from .access import ACCOUNT, AccessDenied
 
 log = logging.getLogger("statsforge.git")
 CHUNK = 1 << 18

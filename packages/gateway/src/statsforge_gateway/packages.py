@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import zlib
+from contextlib import asynccontextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urldefrag, urljoin, urlsplit
@@ -25,7 +26,8 @@ from tornado import web
 from yarl import URL
 
 from . import git
-from .access import AccessDenied, HubClient, listen
+from .access import RUN, AccessDenied, HubClient, is_run, listen
+from .kept_packages import GONE, KeptPackages
 from .team_packages import MOST_BYTES, PackageError, TeamPackages, repodata
 
 log = logging.getLogger("statsforge.packages")
@@ -165,14 +167,41 @@ def follow(target: str, location: str, credential: str | None) -> tuple[str, str
     return following, None
 
 
+@asynccontextmanager
+async def ask(client, source: Source, target: str, credential: str | None, headers: dict, method: str = "GET"):
+    """The source's answer, and the address that it came from in the end."""
+    # Asks Artifactory to send files itself, so the gateway needs no access to its cloud storage.
+    headers = headers | {"Accept-Encoding": "identity", "X-JFrog-Download-Redirect-To": "None"}
+    for _ in range(6):
+        sent = headers | ({"Authorization": credential} if credential else {})
+        # Storage services sign the exact address, so it has to be sent without being re-encoded.
+        address = URL(target, encoded=True)
+        async with client.request(method, address, headers=sent, allow_redirects=False) as answer:
+            if answer.status not in (301, 302, 303, 307, 308) or "Location" not in answer.headers:
+                yield answer, target
+                return
+            # Repositories often keep files in a storage service. The credential must not follow.
+            target, credential = follow(target, answer.headers["Location"], credential)
+    raise SourceError(502, f"The source {source.name!r} redirected too many times.")
+
+
+def place_of(settings, source: Source, path: str, credential: str | None) -> tuple[str, str | None]:
+    """The address of a file at its source, and the credential to send there."""
+    if source.kind == "conda":
+        target = f"{source.url}/{check_path(path)}"
+    else:
+        target = Index(source, settings.address(source)).theirs(path.removeprefix("files/"))
+    return target, credential if _origin(target) == _origin(source.url) else None
+
+
 def _origin(address: str) -> tuple:
     parts = urlsplit(address)
     return parts.scheme, parts.netloc
 
 
 class Packages(web.RequestHandler):
-    def initialize(self, settings, hub, shared, client):
-        self.statsforge, self.hub, self.shared, self.client = settings, hub, shared, client
+    def initialize(self, settings, hub, shared, client, kept=None):
+        self.statsforge, self.hub, self.shared, self.client, self.kept = settings, hub, shared, client, kept
 
     async def get(self, kind, name, path):
         token, personal = read_credentials(self.request.headers.get("Authorization", ""))
@@ -185,43 +214,53 @@ class Packages(web.RequestHandler):
         credential = authorization(source, self.shared, personal)
 
         index = None
-        if kind == "conda":
-            target = f"{source.url}/{check_path(path)}"
-        elif path.startswith("files/"):
-            target = Index(source, self.statsforge.address(source)).theirs(path.removeprefix("files/"))
+        if kind == "conda" or path.startswith("files/"):
+            target, credential = place_of(self.statsforge, source, path, credential)
         elif found := re.fullmatch(r"simple/([A-Za-z0-9._-]+)/?", path):
             index = Index(source, self.statsforge.address(source))
             target = f"{source.url}/{found[1]}/"
         else:
             raise SourceError(404, "That isn't a package address.")
-        if _origin(target) != _origin(source.url):
-            credential = None
-        await self.fetch(source, target, credential, index)
-        if self.get_status() == 200 and path.endswith((".conda", ".tar.bz2", ".whl", ".tar.gz", ".zip")):
+        file = path.endswith((".conda", ".tar.bz2", ".whl", ".tar.gz", ".zip"))
+        kept = self.kept.find(source, path) if self.kept and file and is_run(caller) else None
+        if kept and not (await self.hub.repeat(caller.server.removeprefix(RUN)))["repeat"]:
+            # A withdrawn package can be a dangerous one. Only a repeated run gets it, because that changes nothing.
+            kept = None
+        if self.kept and is_run(caller):
+            self.kept.used(caller.server)
+        from_us = await self.fetch(source, target, credential, index, kept)
+        if self.get_status() == 200 and file:
             details = {"user": caller.username, "team": caller.team, "source": name, "file": path.rpartition("/")[2]}
+            details |= {"kept_copy": True} if from_us else {}
             log.info("audit %s", json.dumps({"event": "package", **details}))
 
     head = get
 
-    async def fetch(self, source, target, credential, index):
+    async def fetch(self, source, target, credential, index, kept: Path | None) -> bool:
+        """Whether it was our own copy, because the source doesn't have the file any more or doesn't answer."""
         headers = {name: self.request.headers[name] for name in SENT if name in self.request.headers}
-        headers["Accept-Encoding"] = "identity"
         if index:
-            headers = {"Accept": f"{JSON_INDEX}, text/html;q=0.5", "Accept-Encoding": "identity"}
-        # Asks Artifactory to send files itself, so the gateway needs no access to its cloud storage.
-        headers["X-JFrog-Download-Redirect-To"] = "None"
+            headers = {"Accept": f"{JSON_INDEX}, text/html;q=0.5"}
         method = "GET" if index else self.request.method
-        for _ in range(6):
-            sent = headers | ({"Authorization": credential} if credential else {})
-            # Storage services sign the exact address, so it has to be sent without being re-encoded.
-            address = URL(target, encoded=True)
-            async with self.client.request(method, address, headers=sent, allow_redirects=False) as answer:
-                if answer.status in (301, 302, 303, 307, 308) and "Location" in answer.headers:
-                    # Repositories often keep files in a storage service. The credential must not follow.
-                    target, credential = follow(target, answer.headers["Location"], credential)
-                    continue
-                return await self.pass_on(source, target, answer, index)
-        raise SourceError(502, f"The source {source.name!r} redirected too many times.")
+        try:
+            async with ask(self.client, source, target, credential, headers, method) as (answer, target):
+                if not kept or answer.status not in GONE:
+                    await self.pass_on(source, target, answer, index)
+                    return False
+        except aiohttp.ClientConnectionError:
+            if not kept or self._headers_written:
+                raise
+        await self.send_copy(kept)
+        return True
+
+    async def send_copy(self, file: Path):
+        with file.open("rb") as stream:
+            self.set_header("Content-Type", "application/octet-stream")
+            self.set_header("Content-Length", file.stat().st_size)
+            while self.request.method != "HEAD" and (chunk := await asyncio.to_thread(stream.read, CHUNK)):
+                self.write(chunk)
+                await self.flush()
+        await self.finish()
 
     async def pass_on(self, source, target, answer, index):
         if answer.status in (401, 403):
@@ -413,8 +452,22 @@ class SharedSecrets:
                 log.warning("No password for the %r source. Expected a file at %s", source.name, file)
 
 
-def make_app(settings, hub, shared, client) -> web.Application:
-    context = {"settings": settings, "hub": hub, "shared": shared, "client": client}
+def make_kept(settings, hub, shared, client) -> KeptPackages | None:
+    folder = settings.package_gateway.get("copies")
+    if not folder:
+        return None
+
+    @asynccontextmanager
+    async def download(source, path):
+        target, credential = place_of(settings, source, path, authorization(source, shared, {}))
+        async with ask(client, source, target, credential, {}) as (answer, _):
+            yield answer
+
+    return KeptPackages(folder, settings, hub, download)
+
+
+def make_app(settings, hub, shared, client, kept=None) -> web.Application:
+    context = {"settings": settings, "hub": hub, "shared": shared, "client": client, "kept": kept}
     routes = [("/health", Health), (r"/(conda|pypi)/([a-z0-9-]+)/(.+)", Packages, context)]
     if settings.team_packages:
         context = {"settings": settings, "hub": hub, "store": TeamPackages(settings.team_packages["folder"])}
@@ -440,8 +493,10 @@ async def serve():
     shared = SharedSecrets(Path(os.environ.get("STATSFORGE_SOURCE_SECRETS", "/etc/statsforge-sources")))
     shared.warn(settings)
     async with make_client() as client:
-        app = make_app(settings, hub, shared, client)
+        kept = make_kept(settings, hub, shared, client)
+        app = make_app(settings, hub, shared, client, kept)
         listen(app, settings, options, PACKAGES_PORT)
+        looking = asyncio.create_task(kept.look_often()) if kept else None  # noqa: F841 - or it could be forgotten
         await asyncio.Event().wait()
 
 

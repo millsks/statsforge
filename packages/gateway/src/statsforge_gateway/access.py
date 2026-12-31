@@ -17,6 +17,8 @@ from statsforge_hub.settings import Settings, storage_folder
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 
 SERVER_SCOPE = "access:servers!server="
+ACCOUNT = "job:"  # what the hub calls the account of a team's jobs, before the team's name
+RUN = "run-"  # what a job's session is called, followed by the run's ID
 
 
 class AccessDenied(Exception):
@@ -33,6 +35,10 @@ class Caller:
     claims: frozenset[str] = frozenset()  # only those that a data rule mentions
     server: str = ""  # which of their sessions, and since when
     started: str = ""
+
+
+def is_run(caller: Caller) -> bool:
+    return caller.username.startswith(ACCOUNT) and caller.server.startswith(RUN)
 
 
 @dataclass(frozen=True)
@@ -136,6 +142,10 @@ class HubClient:
     async def not_needed(self, team: str, copies: list[str]) -> list[str]:
         body = {"team": team, "copies": copies}
         return (await self._get_once("/statsforge/history/copies", self._token, body))["not_needed"]
+
+    async def packages_needed(self) -> dict:
+        """The packages in the lock files of runs that have to stay repeatable."""
+        return await self._get("/statsforge/history/packages", self._token)
 
     async def git_token(self, person: str, server: str, renew: bool) -> dict:
         """Someone's token for a Git server. Only a gateway can ask."""
