@@ -4,14 +4,20 @@ import asyncio
 import json
 import os
 import sys
+import time
 from contextlib import suppress
 
 from jupyter_server.base.handlers import APIHandler
 from jupyter_server.utils import url_path_join
 from tornado import web
 
+from .catalog import WRITTEN, find, write
+from .jobs import JobError
+
 KINDS = {"sas": "SAS files", "postgres": "Database", "s3": "Object storage"}
 MOST_SECONDS = 120
+INDEX_SECONDS = 300
+MOST_FOUND = 100
 AT_ONCE = 3  # each takes memory from the same session
 
 
@@ -101,13 +107,84 @@ class RowsHandler(DataHandler):
         await self._answer(request)
 
 
+class Index:
+    """What the catalog knows, kept for a few minutes so that a search answers at once."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock, self.found, self.until, self.turn = clock, None, 0.0, asyncio.Lock()
+
+    async def get(self, ask, again: bool = False) -> dict:
+        async with self.turn:
+            if again or self.found is None or self.clock() > self.until:
+                answer = await ask({"index": True})
+                if "tables" not in answer:
+                    return answer
+                self.found = answer
+                # The rest of a long list comes with the next search.
+                self.until = self.clock() + (INDEX_SECONDS if answer["complete"] else 0)
+            return self.found
+
+    def forget(self):
+        self.found = None
+
+
+class SearchHandler(DataHandler):
+    def initialize(self, turns, index):
+        super().initialize(turns)
+        self.index = index
+
+    @web.authenticated
+    async def get(self):
+        found = await self.index.get(self._ask, again=self.get_query_argument("again", "") == "1")
+        if getattr(self, "gone", False):
+            return
+        if "tables" not in found:
+            self.set_status(400)
+            self.finish(found)
+            return
+        matches = find(found["tables"], self.get_query_argument("words", ""))
+        shown = [{**one, "columns": len(one["columns"])} for one in matches[:MOST_FOUND]]
+        self.finish(
+            {"tables": shown, "more": len(matches) - len(shown), "complete": found["complete"], "notes": found["notes"]}
+        )
+
+
+class AboutHandler(SearchHandler):
+    """What is known about one table, and a way to describe it."""
+
+    @web.authenticated
+    async def get(self):
+        found = await self.index.get(self._ask)
+        if getattr(self, "gone", False):
+            return
+        wanted = self.get_query_argument("library"), self.get_query_argument("table").lower()
+        about = next((one for one in found.get("tables", []) if (one["library"], one["table"].lower()) == wanted), {})
+        self.finish({"about": about, "sensitivity": found.get("sensitivity", [])})
+
+    @web.authenticated
+    async def post(self):
+        given = self.get_json_body() or {}
+        entry = {name: str(given[name]) for name in ("library", "table", *WRITTEN) if name in given}
+        try:
+            await asyncio.to_thread(write, [entry])
+        except JobError as error:
+            self.set_status(400)
+            self.finish({"message": str(error)})
+            return
+        self.index.forget()
+        self.finish({})
+
+
 def add_viewer(server):
     base, turns = server.web_app.settings["base_url"], {"turns": asyncio.Semaphore(AT_ONCE)}
+    index = turns | {"index": Index()}
     server.web_app.add_handlers(
         ".*$",
         [
             (url_path_join(base, "statsforge", "libraries"), LibrariesHandler),
             (url_path_join(base, "statsforge", "tables"), TablesHandler, turns),
             (url_path_join(base, "statsforge", "rows"), RowsHandler, turns),
+            (url_path_join(base, "statsforge", "search"), SearchHandler, index),
+            (url_path_join(base, "statsforge", "about"), AboutHandler, index),
         ],
     )

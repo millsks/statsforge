@@ -148,6 +148,11 @@ class HubClient:
         """What was read and saved. Only a gateway can say."""
         await self._get_once("/statsforge/history/records", self._token, {"events": events})
 
+    async def descriptions(self, team: str, library: str) -> list[dict]:
+        """What the team wrote about its tables. It can be about columns that this person may not see."""
+        query = urlencode({"team": team, "library": library})
+        return (await self._get(f"/statsforge/catalog?{query}", self._token))["entries"]
+
     async def sizes(self, schemas: dict[str, int]):
         await self._get_once("/statsforge/usage/tables", self._token, {"schemas": schemas})
 

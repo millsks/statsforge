@@ -72,6 +72,7 @@ class SasFile:
     formats: dict  # column -> SAS format, such as "DATE9."
     codes: dict = field(default_factory=dict)  # column -> special missing values, such as "A" for .A
     rows: int | None = None  # in the whole file, if it says so
+    label: str = ""  # of the dataset
 
 
 def read_sas_file(path, columns=None, rows=0, encoding=None, catalog=None, names_only=False, words=None) -> SasFile:
@@ -104,7 +105,7 @@ def read_stored(path: Path, columns=None, rows=0, skip=0, encoding=None, names_o
         formats = dict(zip(frame.columns, formats.values(), strict=True))
     if columns is not None:
         frame = frame[find_names(frame.columns, columns, path.name)]  # in the order that was asked for
-    result = SasFile(frame, labels, formats, rows=about.number_rows)
+    result = SasFile(frame, labels, formats, rows=about.number_rows, label=about.file_label or "")
     if options.get("user_missing"):
         for name in about.missing_user_values:
             _separate_codes(result, name)

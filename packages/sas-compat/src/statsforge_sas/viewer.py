@@ -310,7 +310,12 @@ def main():
     """Read one request from standard input and answer it."""
     try:
         asked = json.load(sys.stdin)
-        answer = {"tables": tables(**asked)} if "table" not in asked else rows(**asked)
+        if asked.get("index"):
+            from . import catalog
+
+            answer = catalog.index()
+        else:
+            answer = {"tables": tables(**asked)} if "table" not in asked else rows(**asked)
     except (DataError, KeyError, ValueError, OSError) as error:
         message = str(error.args[0]) if isinstance(error, KeyError) and error.args else str(error)
         answer = {"message": message}

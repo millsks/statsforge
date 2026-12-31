@@ -78,14 +78,27 @@ def test_browsing_and_filtering(lab):
 
         side.get_by_role("button", name="fraud").click()
         side.get_by_role("button", name="alerts").wait_for()
-        side.get_by_label("Find a table").fill("sma")
-        assert not side.get_by_role("button", name="alerts").is_visible()
-        side.get_by_label("Find a table").fill("")
+        search = side.get_by_label("Search tables and columns")
+        search.fill("region dollars")  # a column's name and another one's label
+        side.get_by_role("button", name="fraud.alerts").wait_for()
+        side.get_by_text("Columns: REGION, AMOUNT").wait_for()
+        side.get_by_text("warehouse can't be searched now").wait_for()
+        assert not side.get_by_role("button", name="fraud.small").is_visible()
+        picture(page, "viewer-search")
+        search.fill("nothing like this")
+        side.get_by_text("No table has all of these words.").wait_for()
+        search.fill("")
         side.get_by_role("button", name="warehouse").click()
         side.get_by_text("No data gateway is configured").wait_for()
 
         side.get_by_role("button", name="alerts").click()
         table = page.locator(".sf-table")
+        table.get_by_text("Nobody has described this table yet.").wait_for()
+        table.get_by_role("button", name="Describe").click()
+        table.get_by_label("Owner").fill("Fraud team")
+        table.get_by_role("button", name="Save").click()
+        table.get_by_text("This only works in a Statsforge session.").wait_for()  # there is no hub here
+        table.get_by_role("button", name="Describe").click()
         status = table.get_by_role("status")
         page.get_by_text("The first 500 rows").wait_for()
         assert table.locator("thead th").nth(2).inner_text().split("\n") == ["AMOUNT", "Amount in dollars"]

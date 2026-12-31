@@ -21,6 +21,9 @@ TOKEN_AUTH_METHODS = ("client_secret_post", "client_secret_basic")
 _ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@([A-Za-z0-9.-]+)")
 
 
+SENSITIVITY = ("Public", "Internal", "Confidential", "Restricted")
+
+
 class SettingsError(ValueError):
     pass
 
@@ -235,6 +238,7 @@ class Settings:
     git_servers: dict[str, GitServer] = field(default_factory=dict)
     platform_entitlements: frozenset[str] = frozenset({PLATFORM_ENTITLEMENT})  # who administers the whole platform
     vulnerabilities: dict = field(default_factory=lambda: {"releases": "warn"})
+    catalog: dict = field(default_factory=lambda: {"sensitivity": SENSITIVITY})  # words for how sensitive data is
     logs: dict = field(default_factory=lambda: {"format": "text"})  # or json, one line for each message
     audit: dict = field(default_factory=dict)  # folder, for a copy of the audit records in files
     fingerprint: str = ""  # of the file these came from, which may have changed since
@@ -571,6 +575,14 @@ def _platform_entitlements(oidc: dict, teams: EntitlementRules) -> frozenset[str
     if taken := [one for one in given if teams.parse([one])]:
         raise SettingsError(f"oidc.platform_admins: {taken[0]!r} already is a role in a team")
     return frozenset(given)
+
+
+def _catalog(data: dict) -> dict:
+    words = data.get("sensitivity", list(SENSITIVITY))
+    good = isinstance(words, list) and words and all(isinstance(one, str) and 0 < len(one) <= 40 for one in words)
+    if set(data) - {"sensitivity"} or not good or len(set(words)) < len(words):
+        raise SettingsError("catalog: sensitivity is a list of different words, the least sensitive first")
+    return {"sensitivity": tuple(words)}
 
 
 def _logs(data: dict, hub: dict) -> dict:
@@ -986,6 +998,7 @@ def load_settings(path: str | Path) -> Settings:
         git_servers=git_servers,
         platform_entitlements=_platform_entitlements(oidc, entitlements),
         vulnerabilities=_vulnerabilities(data.get("vulnerabilities", {})),
+        catalog=_catalog(data.get("catalog", {})),
         logs=_logs(data.get("logs", {}), hub),
         audit=_audit(data.get("audit", {}), path.parent),
         fingerprint=hashlib.sha256(content).hexdigest(),

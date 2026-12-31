@@ -31,7 +31,7 @@ def ask_hub(method: str, path: str, **options) -> requests.Response:
     """Ask the hub, with this session's own token. The hub knows from it who is asking, and for which team."""
     address, token = os.environ.get("JUPYTERHUB_API_URL"), os.environ.get("JUPYTERHUB_API_TOKEN")
     if not (address and token):
-        raise JobError("Jobs only work in a Statsforge session.")
+        raise JobError("This only works in a Statsforge session.")
     certificate = os.environ.get("JUPYTERHUB_SSL_CERTFILE"), os.environ.get("JUPYTERHUB_SSL_KEYFILE")
     return requests.request(
         method,

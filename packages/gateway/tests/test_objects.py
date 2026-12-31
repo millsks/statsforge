@@ -252,3 +252,16 @@ def test_problems_are_logged_at_the_start(s3_server, caplog):
         assert caplog.text == ""
         connect(s3_server).check(["no-such-bucket/fraud"])
         assert "no-such-bucket/fraud doesn't work" in caplog.text
+
+
+def test_the_catalog_of_a_folder(s3_server, storage, monkeypatch):
+    fresh = connect(s3_server)
+    monkeypatch.setattr("statsforge_gateway.objects.CATALOG_SECONDS", -1)
+    assert fresh.catalog(ANA, FOLDER) == ([], False)
+    monkeypatch.setattr("statsforge_gateway.objects.CATALOG_SECONDS", 60)
+    found, complete = fresh.catalog(ANA, FOLDER)
+    tables = {one["table"]: [name for name, _, _ in one["columns"]] for one in found}
+    assert complete and tables["Alerts"][:2] == ["id", "amount"] and tables["broken"] == []
+    assert "parts" in tables and "secrets" not in tables and "notes" not in tables
+    monkeypatch.setattr("statsforge_gateway.objects.CATALOG_SECONDS", -1)  # now it knows them
+    assert fresh.catalog(ANA, FOLDER) == (found, True)

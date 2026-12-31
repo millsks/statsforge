@@ -231,3 +231,22 @@ def test_mistakes_are_logged_at_the_start(open_with, caplog, rule, message):
     with caplog.at_level(logging.ERROR, "statsforge.gateway"):
         open_with(rule).check_rules()
     assert (message in caplog.text) if message else (caplog.text == "")
+
+
+def test_the_catalog_has_only_names_that_someone_may_see(open_with):
+    """Not the name of a hidden column, nor of a table that they can't use at all."""
+
+    def names(caller, *rules):
+        found, complete = open_with(*rules).catalog(caller, "fraud")
+        assert complete
+        return {one["table"]: [name for name, _, _ in one["columns"]] for one in found}
+
+    every = names(person())
+    assert "ssn" in every["customers"] and "Alerts" in every and "accounts" not in every
+    hide = DataRule("no-ssn", "fraud", ("customers",), unless=("app:ssn",), hide=("ssn",))
+    assert names(person(), hide)["customers"] == [name for name in every["customers"] if name != "ssn"]
+    assert names(person("app:ssn"), hide) == every
+    nothing = DataRule("nothing", "fraud", ("customers",), hide=tuple(every["customers"]))
+    assert set(names(person(), nothing)) == set(every) - {"customers"}
+    old = DataRule("old", "fraud", ("customers",), hide=("gone",))
+    assert "customers" not in names(person(), old)  # nobody can tell what the rule meant to hide

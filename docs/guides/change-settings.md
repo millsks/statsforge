@@ -25,6 +25,7 @@ If a change isn't in use, the [page for administrators](platform-page.md) says w
 | SAS drives that are removed | When the session ends, because they are attached at its start |
 | Package sources, Git servers and what teams may use of them | At once. For a source or server that is new to a team, people start a new session. |
 | Job accounts and their limits, alert channels, email | At once |
+| Words for how sensitive data is | At once |
 | Names of entitlements, administrators of the platform | At once. Everyone's claims are looked at again soon. |
 | A team that is removed | Its sessions and runs stop within a minute, and unsaved work is lost. Its files stay. |
 
