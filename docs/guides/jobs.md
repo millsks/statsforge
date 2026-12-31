@@ -312,6 +312,93 @@ The hub makes three tables beside its own, in the same schema: `statsforge_jobs`
 
 Every change and every run is written as a line that starts with `audit`: `job-save`, `job-approve`, `job-pause`, `job-resume`, `job-delete`, `job-ask`, `job-start`, `job-end` and `job-alert`. Each names the team, the job and who asked. The data gateway logs what a job reads and saves under the account's name, such as `job:retail-banking:fraud-analytics`.
 
+## Start jobs from another scheduler
+
+If your company runs everything from Autosys, Control-M or something else, let it start Statsforge jobs too. Create the job here without a schedule, and let the other scheduler decide when.
+
+### Give the scheduler access
+
+1. Ask your IdP team for a client for the scheduler, with the client credentials grant, as for a [team's job account](#set-up-a-teams-job-account). It needs its own client ID, and an entitlement as `member` for each team whose jobs it runs.
+2. Name it in the team's settings, and restart:
+
+```toml
+[organizations.retail-banking.teams.fraud-analytics.jobs]
+client_id = "statsforge-fraud-jobs"
+schedulers = ["autosys-prod"]
+```
+
+It needs both, the entitlement and the setting. It can run the team's jobs, stop them and read their results, and nothing else. The job itself still runs with the team's own account.
+
+### With a command
+
+This suits a scheduler that runs commands on a utility server. The command starts the job, waits for it, prints its log, and ends with a code that says how it went.
+
+```
+statsforge job run retail-banking/fraud-analytics daily-report
+```
+
+It comes with the `statsforge` package, needs only Python 3.11 or later, and runs on Linux, macOS and Windows. Set these on the server, or use the options with the same names:
+
+| Variable | Option | |
+| --- | --- | --- |
+| `STATSFORGE_URL` | `--url` | The address that people use |
+| `STATSFORGE_CLIENT_ID` | `--client-id` | The scheduler's client |
+| `STATSFORGE_CLIENT_SECRET` | `--secret-file` | Its secret. A file that only the scheduler's account can read is safer than a variable. |
+| `STATSFORGE_TOKEN_URL` | `--token-url` | Optional. The command then gets a token from your IdP, and Statsforge never sees the secret. |
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The job succeeded |
+| 1 | It failed, or someone stopped it |
+| 2 | The command was typed wrong |
+| 3 | Statsforge refused, for example because there is no such job, or it's already running |
+| 4 | Statsforge didn't answer for 10 minutes |
+| 5 | It wasn't done after `--hours`, so the command stopped it |
+
+An Autosys job could look like this:
+
+```
+insert_job: fraud_daily_report
+job_type: CMD
+machine: utility01
+owner: svc_autosys
+command: statsforge job run retail-banking/fraud-analytics daily-report --secret-file /etc/statsforge/client-secret
+date_conditions: 1
+days_of_week: mo,tu,we,th,fr
+start_times: "17:00"
+alarm_if_fail: 1
+```
+
+- **Stopping it there stops the job here.** The command passes that on when it gets `SIGTERM`.
+- **A restart of Statsforge doesn't fail it.** The command keeps asking, and never starts a job twice.
+- **`--due 2026-12-30T17:00:00-06:00`** sets what `jobs.scheduled_time()` returns, for running a day again. Without it, that is the moment the job was asked for.
+- **`--followers`** also starts the [jobs after it](#run-jobs-in-order) in Statsforge.
+
+### With a web address
+
+This suits a scheduler that makes web calls. Sign in with the client's ID and secret as HTTP Basic, or send a token from your IdP as `Bearer`.
+
+```
+base=https://statsforge.example.com/hub/api/statsforge/teams/retail-banking/fraud-analytics
+curl -u "autosys-prod:$SECRET" -X POST -H 'Content-Type: application/json' -d '{}' $base/jobs/daily-report/run
+curl -u "autosys-prod:$SECRET" $base/runs/3f2a9c.../result
+```
+
+| Call | What it does |
+| --- | --- |
+| `POST /jobs/<job>/run` | Starts the job, and answers with the run's `id`. The body can hold `due`, `followers` and `key`. |
+| `GET /runs/<id>` | How it's going: `state`, `reason`, `log`, the times, and whether it's `done` |
+| `GET /runs/<id>/result` | The same, but the status says it: 202 while it runs, 200 if it succeeded, 409 if not |
+| `DELETE /runs/<id>` | Stops it |
+
+- **`key` is any text that is different for each run you want.** If the answer to a call gets lost, call again with the same key. You get the same run, and nothing starts twice.
+- **Retries are followed.** If the job tries again after a failure, the first `id` leads to the last try.
+- **The log is left out** if a [data rule](data-rules.md) hides something from the scheduler's client.
+
+**Alerts:** Statsforge sends none for these runs, because the other scheduler has its own. Everything is in the [hub's log](#in-the-hubs-log), as `scheduler:autosys-prod`.
+
+**None of this has been tried with a real Autosys or Control-M yet.**
+
 ## Not built yet
 
-Starting a job from a company scheduler such as Autosys is in [issue 52](https://github.com/millsks/statsforge/issues/52). There is no page for jobs in the browser yet, only these functions.
+There is no page for jobs in the browser yet, only these functions.

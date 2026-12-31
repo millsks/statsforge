@@ -275,6 +275,28 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         self.job_access_seen(team, groups)
         return groups
 
+    async def scheduler_groups(self, team, allowed, client="", secret="", token="") -> tuple[str, set[str]]:
+        """Which client a company's scheduler is, and what it may reach in this team."""
+        await self.find_addresses()
+        try:
+            if token:
+                claims = await self._job_sign_in.read(token, self.jwks_url, self.issuer)
+                client = claims.get("client_id") or claims.get("azp")
+                if client not in allowed:
+                    raise JobAccessRefused(f"The team doesn't name {client!r} as a scheduler.")
+                entries = claims.get(self.entitlements_claim)
+            else:
+                where = self.entitlements_claim, self.token_url, self.jwks_url, self.issuer, bool(self.basic_auth)
+                entries = await self._job_sign_in.sign_in(client, secret, *where)
+        except HTTPClientError as error:
+            if refused(error):
+                raise JobAccessRefused(f"The sign-in service refused {client!r}.") from error
+            raise SignInUnavailable from error
+        except (OSError, ValueError) as error:
+            self.log.error("Can't check a scheduler: %s", error)
+            raise SignInUnavailable from error
+        return client, groups_for(team, entries, self.entitlements, self.data_claims)
+
     async def _refresh(self, user, handler, **kwargs):
         if is_account(user.name):
             return await self._refresh_job(user, handler)

@@ -40,6 +40,7 @@ class JobAccount:
     max_hours: float = 12
     keep_runs: int = 50  # of each job
     notify: tuple[str, ...] = ()  # who hears about every job of the team
+    schedulers: tuple[str, ...] = ()  # clients of the company's own scheduler that may run them
 
 
 @dataclass(frozen=True)
@@ -312,9 +313,9 @@ def _jobs(where: str, team: str, options, email: Email | None, channels: dict) -
     if options is None:
         return None
     if not isinstance(options, dict) or set(options) - {
-        *("client_id", "max_running", "max_hours", "keep_runs", "notify")
+        *("client_id", "max_running", "max_hours", "keep_runs", "notify", "schedulers")
     }:
-        raise SettingsError(f"{where}: use only client_id, max_running, max_hours, keep_runs and notify")
+        raise SettingsError(f"{where}: use only client_id, max_running, max_hours, keep_runs, notify and schedulers")
     client = options.get("client_id")
     if not isinstance(client, str) or not client.strip():
         raise SettingsError(f"{where}: set client_id, the name of the team's own client at the identity provider")
@@ -325,6 +326,10 @@ def _jobs(where: str, team: str, options, email: Email | None, channels: dict) -
         whole["notify"] = check_notify(options.get("notify", []), team, email, channels)
     except SettingsError as error:
         raise SettingsError(f"{where}: {error}") from None
+    schedulers = options.get("schedulers", [])
+    if not isinstance(schedulers, list) or not all(isinstance(one, str) and one for one in schedulers):
+        raise SettingsError(f"{where}: schedulers is a list of client IDs")
+    whole["schedulers"] = tuple(schedulers)
     return JobAccount(client, max_hours=_positive(where, options, "max_hours", 12), **whole)
 
 
@@ -698,6 +703,15 @@ def load_settings(path: str | Path) -> Settings:
         raise SettingsError("jobs: each team needs a client_id of its own, or one team's jobs could act for another")
 
     oidc = _sign_in(data.get("oidc", {}))
+    callers = {
+        one
+        for org in organizations.values()
+        for team in org.teams.values()
+        if team.jobs
+        for one in team.jobs.schedulers
+    }
+    if callers & {*clients, oidc.get("client_id")}:
+        raise SettingsError("jobs: schedulers need a client_id of their own, not one that people or jobs sign in with")
     if oidc.get("client_id") in clients:
         raise SettingsError("jobs: use a client_id of its own, and not the one that people sign in with")
     try:

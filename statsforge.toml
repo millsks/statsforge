@@ -57,6 +57,7 @@ mem_limit = "4G"
 libraries.fraud = { kind = "sas", path = "examples/libraries/fraud" }
 libraries.warehouse = { kind = "postgres", schema = "fraud" }
 jobs.client_id = "statsforge-dev-fraud-jobs"  # the team's scheduled jobs sign in as this
+jobs.schedulers = ["statsforge-dev-scheduler"]  # and `statsforge job run` as this
 
 [organizations.commercial-banking]
 title = "Commercial Banking"

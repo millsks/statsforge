@@ -534,6 +534,51 @@ jobs.run("arrive", followers=True)
     assert "has run again since then" in in_session(folder, "ana", FRAUD, ask + f"jobs.rerun({failed!r})")
 
 
+def test_another_scheduler_runs_a_job_and_reads_its_result(site):
+    url, folder = site
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    lines = ["from statsforge_sas import jobs", "print('for', jobs.scheduled_time())"]
+    (folder / "outside.py").write_text("\n".join([*lines, "raise SystemExit(jobs.parameters()['code'])"]))
+    ask = f"from statsforge_sas import jobs\nfile = {str(folder / 'outside.py')!r}\n"
+    made = "jobs.create('good', file, parameters={'code': 0})\n"
+    made += "jobs.create('bad', file, parameters={'code': 3}, retries=1, retry_minutes=0)"
+    assert in_session(folder, "ana", FRAUD, ask + made) == ""
+    secret = folder / "scheduler-secret"
+    secret.write_text("dev-only-not-a-secret-for-jobs")
+
+    def command(team, job, *more):
+        code = "from statsforge.main import main; raise SystemExit(main())"
+        signed = ["--url", url, "--client-id", "statsforge-dev-scheduler", "--secret-file", str(secret)]
+        line = [sys.executable, "-c", code, "job", "run", team, job, *signed, *more]
+        done = subprocess.run(line, capture_output=True, text=True, timeout=200)
+        return done.returncode, done.stdout + done.stderr
+
+    code, said = command(FRAUD, "good", "--due", "2026-12-30T17:00:00-06:00")
+    assert code == 0 and "for 2026-12-30 23:00:00+00:00" in said, said
+    code, said = command(FRAUD, "bad", "--token-url", "http://127.0.0.1:18090/token")
+    assert code == 1 and "ended with code 3" in said, said
+    # Its own entitlements, and the other team's settings, keep it to one team.
+    assert command(CREDIT, "good")[0] == 3
+    assert command(FRAUD, "nothing")[0] == 3
+
+    base = f"{url}/hub/api/statsforge/teams/{FRAUD}"
+    ours = {"auth": ("statsforge-dev-scheduler", secret.read_text())}
+    for wrong in ({}, {"auth": ("statsforge-dev-scheduler", "wrong")}, {"auth": ("statsforge-dev", "x")}):
+        assert requests.post(f"{base}/jobs/good/run", json={}, **wrong, timeout=60).status_code == 401
+    # The same key gives the same run, even once it has ended.
+    first, second = (
+        requests.post(f"{base}/jobs/good/run", json={"key": "k"}, **ours, timeout=60).json()["id"] for _ in range(2)
+    )
+    assert first == second
+    for _ in range(60):
+        result = requests.get(f"{base}/runs/{first}/result", **ours, timeout=60)
+        if result.status_code != 202:
+            break
+        time.sleep(1)
+    assert result.status_code == 200 and result.json()["state"] == "succeeded"
+    assert '"user": "scheduler:statsforge-dev-scheduler"' in (folder / "log.txt").read_text()
+
+
 def test_a_job_that_can_see_more_needs_approval_from_someone_who_can_too(site):
     url, folder = site
     file, member = folder / ".dev" / "users.json", "statsforge:retail-banking:fraud-analytics:member"

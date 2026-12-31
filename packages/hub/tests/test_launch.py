@@ -279,12 +279,16 @@ def test_wrong_object_storage_settings_stop_the_hub(tmp_path, change):
         ('jobs = { client_id = "a", max_running = 1.5 }', "whole"),
         ('jobs = { client_id = "a", max_hours = -1 }', "positive"),
         ("jobs = true", "use only"),
+        ('jobs = { client_id = "a", schedulers = "x" }', "list of client IDs"),
+        ('jobs = { client_id = "a", schedulers = ["a"] }', "client_id of their own"),
+        ('jobs = { client_id = "a", schedulers = ["statsforge-dev"] }', "client_id of their own"),
         ('jobs.client_id = "statsforge-dev-credit-jobs"', "client_id of its own"),
         ('jobs.client_id = "statsforge-dev"', "people sign in with"),
     ],
 )
 def test_a_teams_job_account_has_to_make_sense(tmp_path, line, message):
     text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    text = text.replace("jobs.schedulers", "# jobs.schedulers")
     before = 'jobs.client_id = "statsforge-dev-fraud-jobs"'
     assert before in text
     (tmp_path / "statsforge.toml").write_text(text.replace(before, line), encoding="utf-8")
@@ -314,6 +318,7 @@ def test_a_teams_job_account_has_to_make_sense(tmp_path, line, message):
 )
 def test_the_mail_server_has_to_make_sense(tmp_path, old, new, message):
     text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    text = text.replace("jobs.schedulers", "# jobs.schedulers")
     assert old in text
     (tmp_path / "statsforge.toml").write_text(text.replace(old, new), encoding="utf-8")
     (tmp_path / "packs").symlink_to(ROOT / "packs")
