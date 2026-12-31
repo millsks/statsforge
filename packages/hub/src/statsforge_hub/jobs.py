@@ -14,7 +14,7 @@ from cronsim import CronSim, CronSimError
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 from tornado.ioloop import PeriodicCallback
 
-from . import job_chains
+from . import audit, job_chains
 from .claims import CLAIM_GROUP
 from .job_access import JobAccessRefused, account_name
 from .job_alerts import EMAIL, LATE, QUIET_FOR, WORKS
@@ -366,9 +366,9 @@ class Scheduler:
         return ended
 
     def audit(self, run: dict, state: str, reason: str = "", by: str = ""):
-        about = {"event": "job-end", "team": run["team"], "job": run["job_name"], "run": run["id"], "state": state}
-        about |= ({"reason": reason} if reason else {}) | ({"user": by} if by else {})
-        self.log.info("audit %s", json.dumps(about))
+        result = audit.SUCCESS if state == SUCCEEDED or by else audit.FAILED
+        about = {"target": run["job_name"], "run": run["id"], "state": state, "reason": reason, "result": result}
+        audit.write("job.end", by or audit.SYSTEM, run["team"], **about)
 
     async def stop(self, run: dict, by: str) -> bool:
         if not self.store.change_run(run["id"], state=STOPPED, reason=f"Stopped by {by}."):

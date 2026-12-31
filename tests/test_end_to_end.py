@@ -350,6 +350,80 @@ def test_claims_decide_object_storage_access(site, s3_server):
     assert not any(key in given for key in (keys[1], "object-storage"))
 
 
+def audited(folder, event: str = "", about: dict | None = None) -> list[dict]:
+    """The audit records of one event with these attributes. They are lines among all others in the log."""
+    lines = (folder / "log.txt").read_text().splitlines()
+    records = [json.loads(line) for line in lines if line.startswith('{"timestamp"')]
+    return [
+        one
+        for one in records
+        if (not event or one["event_name"] == f"statsforge.{event}")
+        and (about or {}).items() <= one["attributes"].items()
+    ]
+
+
+def test_everything_that_matters_is_in_the_audit_records(site):
+    """Across the hub and both gateways, with one format and one trace for each run."""
+    url, folder = site
+    browser = stop_all(url, "ana")
+    assert isinstance(start(browser, url, "ana", FRAUD), str)
+    assert start(browser, url, "ana", CREDIT, "other").status_code == 403
+    sign_in(url, "dee")
+    code = """
+from pathlib import Path
+from statsforge_sas import jobs, lib
+warehouse = lib("warehouse")
+warehouse["alerts"].read(limit=2)
+Path("/tmp/audited.py").write_text("from statsforge_sas import lib; print(len(lib('warehouse')['alerts'].read()))")
+jobs.create("audited", "/tmp/audited.py", replace=True)
+print("run", jobs.run("audited", wait=True))
+"""
+    run = in_session(folder, "ana", FRAUD, code).split()[-1]
+    # Someone with a session asks another team's library.
+    given = session_environment(folder, "ana", FRAUD)
+    theirs = f"{given['STATSFORGE_DATA_URL']}/v1/libraries/lake-of-credit/tables"
+    token = {"Authorization": f"token {given['JUPYTERHUB_API_TOKEN']}"}
+    assert requests.get(theirs, headers=token, timeout=30, verify=given["STATSFORGE_CA"]).status_code == 404
+    browser.get(f"{url}/hub/logout", timeout=30)
+
+    who = {"user.name": "ana"}
+    for event, about in (
+        ("service.start", {"statsforge.target.name": "hub"}),
+        ("service.start", {"statsforge.target.name": "data-gateway"}),
+        ("service.start", {"statsforge.target.name": "package-gateway"}),
+        ("sign-in", who | {"statsforge.result": "success"}),
+        ("sign-in", {"user.name": "dee", "statsforge.result": "refused"}),
+        ("sign-out", who),
+        ("session.start", who | {"statsforge.team": FRAUD, "statsforge.access": "write"}),
+        ("session.start", who | {"statsforge.team": CREDIT, "statsforge.result": "refused"}),
+        ("data.read", who | {"statsforge.target.name": "warehouse.alerts", "statsforge.rows": 2}),
+        ("data.look", who | {"statsforge.target.name": "lake-of-credit", "statsforge.result": "refused"}),
+        ("job.save", who | {"statsforge.target.name": "audited"}),
+    ):
+        assert audited(folder, event, about), (event, about)
+    assert isinstance(stop_all(url, "ana"), requests.Session) and audited(folder, "session.stop", who)
+
+    # The hub started it, the data gateway read for it, and the hub saw it end.
+    (began,) = audited(folder, "job.start", {"statsforge.run": run})
+    same = [one for one in audited(folder) if one["trace_id"] == began["trace_id"]]
+    assert {one["event_name"] for one in same} >= {"statsforge.job.start", "statsforge.data.read", "statsforge.job.end"}
+    assert {one["resource"]["service.name"] for one in same} == {"hub", "data-gateway"}
+
+    numbers = {}
+    for one in audited(folder):
+        assert set(one) == {
+            *("timestamp", "severity_text", "severity_number", "event_name", "body", "trace_id", "span_id"),
+            *("trace_flags", "scope", "resource", "attributes"),
+        }
+        assert one["scope"]["name"] == "statsforge.audit" and one["resource"]["deployment.environment.name"] == "dev"
+        numbers.setdefault(one["resource"]["service.instance.id"], []).append(
+            one["attributes"]["statsforge.record.sequence"]
+        )
+    assert all(found == list(range(1, len(found) + 1)) for found in numbers.values())
+    log = (folder / "log.txt").read_text()
+    assert "The audit event" not in log and "no audit event" not in log
+
+
 def in_session(folder, user, team, code):
     """Every line that the code printed, or its error."""
     environment = session_environment(folder, user, team)
@@ -700,8 +774,7 @@ def test_a_release_goes_from_git_to_jobs_and_to_peoples_folders(site, tmp_path):
     assert "Kept " in ran and "[succeeded]" in ran, ran
     ran = in_session(folder, "ana", FRAUD, ask + "jobs.log(jobs.run('daily-report', wait=True))")
     assert "large alerts in EAST" in ran and "[succeeded]" in ran, ran
-    log = (folder / "log.txt").read_text()
-    assert '"event": "release-rollback"' in log and "releaser:statsforge-dev-pipeline" in log
+    assert audited(folder, "release.rollback", {"user.name": "releaser:statsforge-dev-pipeline"})
 
 
 def test_a_job_that_can_see_more_needs_approval_from_someone_who_can_too(site):
@@ -1257,8 +1330,8 @@ def test_git_in_a_session_without_a_password_or_token(site, tmp_path):
     code, said = git("ana", "fetch", place="reports")
     assert code and "isn't connected" in said, said
     log = (folder / "log.txt").read_text()
-    for event in ("git-connect", "git-push", "git-fetch", "git-disconnect"):
-        assert f'"event": "{event}"' in log
+    for event in ("git.connect", "git.push", "git.fetch", "git.disconnect"):
+        assert audited(folder, event), event
     assert not secret.search(log.encode())
 
 
@@ -1376,9 +1449,9 @@ def test_a_release_with_packages_of_its_own(site, tmp_path, small_channel, vulne
         folder, "ana", FRAUD, ask + "print(jobs.look('own-program'))"
     )
     # The lock file names the public addresses, and everything still came through the gateway.
-    log = (folder / "log.txt").read_text()
+    fetched = [one["attributes"] for one in audited(folder, "package.download", {"statsforge.actor.type": "job"})]
     for file in ("python-3.13", "cowsay-"):
-        assert re.search(rf'"user": "job:[^"]*", "team": "{FRAUD}", "source": "[a-z-]+", "file": "{file}', log), file
+        assert any(one["statsforge.target.name"].startswith(file) for one in fetched), file
     # A package disappears from its channel. The job stops, and only a repeat of an old run gets the copy.
     first = in_session(folder, "ana", FRAUD, ask + "print(jobs.runs('own-program').iloc[0]['run'])").split()[-1]
     kept = folder / ".dev/kept"
@@ -1397,8 +1470,8 @@ def test_a_release_with_packages_of_its_own(site, tmp_path, small_channel, vulne
     assert "couldn't be installed, so the job didn't start" in ran and "[failed]" in ran, ran
     ran = in_session(folder, "ana", FRAUD, ask + f"print(jobs.repeat({first!r}))")
     assert "done again: succeeded" in ran, ran
-    log = (folder / "log.txt").read_text()
-    assert re.search(r'"source": "small", "file": "vanishing-1.0-0.conda", "kept_copy": true', log), log[-3000:]
+    about = {"statsforge.source": "small", "statsforge.kept_copy": True}
+    assert audited(folder, "package.download", about | {"statsforge.target.name": "vanishing-1.0-0.conda"})
     # Exactly which packages that run had, and who else used one of them.
     ask_for = f"from statsforge_sas import sbom\nmade = sbom(run={first!r}, check=True)\n"
     ran = in_session(folder, "ana", FRAUD, ask_for + "print(made, sorted(made.packages['package']))")
@@ -1586,7 +1659,6 @@ def test_a_run_done_again_changes_nothing_and_says_what_differs(site, tmp_path):
     by_hand = session("print(history('warehouse.rep_source').made[0]['record'])").strip()
     assert "Only a job's run can be repeated" in session(f"jobs.repeat({by_hand!r})")
     assert "no record of this run" in session("jobs.repeat('0123456789abcdef')")
-    log = (folder / "log.txt").read_text()
-    assert '"event": "job-repeat"' in log and '"event": "compare"' in log
+    assert audited(folder, "job.repeat") and audited(folder, "data.compare")
     kept = [path for path in (folder / ".dev/copies").rglob("*.arrow")]
     assert len(kept) >= 2 and all(FRAUD in str(path) for path in kept)

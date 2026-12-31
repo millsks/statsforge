@@ -1,11 +1,11 @@
 """Connect the launch rules to JupyterHub's spawner hooks."""
 
-import json
 from html import escape
 
 from jupyterhub import orm
 from tornado import web
 
+from . import audit
 from .job_access import is_account
 from .launch import LaunchDenied, available_teams, resolve_job, resolve_launch
 
@@ -75,7 +75,17 @@ def options_from_form(form):
     return {"team": team, "pack": form.get(f"pack:{team}", [""])[0]}
 
 
-def make_apply_user_options(settings, expected_run=lambda username, server: None):
+def session_stopped(spawner):
+    """JupyterHub calls this after a session has ended, for whatever reason. Jobs have a record of their own."""
+    name, why = spawner.user.name, getattr(spawner, "stop_reason", "")
+    spawner.stop_reason = ""
+    _, began = getattr(spawner, "launch_decision", (None, True))  # JupyterHub also stops one that was refused
+    if began and not is_account(name):
+        actor, team = audit.SYSTEM if why else name, (spawner.user_options or {}).get("team", "")
+        audit.write("session.stop", actor, team, target=f"{name}/{spawner.name}", session=spawner.name, reason=why)
+
+
+def make_apply_user_options(settings, expected_run=lambda username, server: None, job_name=lambda run: ""):
     """``expected_run`` gives the team and pack of a job that the scheduler is starting now."""
 
     def decide(spawner, user_options):
@@ -96,18 +106,20 @@ def make_apply_user_options(settings, expected_run=lambda username, server: None
             launch = decide(spawner, user_options)
         except LaunchDenied as denied:
             spawner.log.warning("Launch denied for %s: %s", spawner.user.name, denied)
+            name, team = spawner.user.name, (user_options or {}).get("team")
+            asked = str((user_options or {}).get("pack") or "")
+            why = {"result": audit.REFUSED, "reason": str(denied), "session": spawner.name}
+            audit.write("session.start", name, team if isinstance(team, str) else "", target=asked, **why)
             error = web.HTTPError(403, str(denied))
             error.jupyterhub_message = str(denied)
             raise error from None
-        audit = {
-            "event": "job-start" if launch.job else "session-start",
-            "user": launch.username,
-            "team": launch.team.key,
-            "pack": f"{launch.pack.name}@{launch.pack.version}",
-        }
+        pack, session = f"{launch.pack.name}@{launch.pack.version}", spawner.name
         if launch.job:
-            audit["run"] = launch.job
-        spawner.log.info("audit %s", json.dumps(audit))
+            about = {"target": job_name(launch.job), "run": launch.job, "pack": pack}
+            audit.write("job.start", launch.username, launch.team.key, session=session, **about)
+        else:
+            about = {"target": pack, "access": "write" if launch.can_write else "read"}
+            audit.write("session.start", launch.username, launch.team.key, session=session, **about)
         spawner.apply_launch(launch, settings)
         spawner.launch_decision = (server, True)
 

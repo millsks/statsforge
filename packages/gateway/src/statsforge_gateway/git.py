@@ -14,11 +14,12 @@ import time
 from urllib.parse import quote
 
 import aiohttp
+from statsforge_hub import audit
 from statsforge_hub.settings import GitServer
 from tornado import web
 from tornado.httpclient import HTTPClientError
 
-from .access import ACCOUNT, AccessDenied
+from .access import ACCOUNT, AccessDenied, record
 
 log = logging.getLogger("statsforge.git")
 CHUNK = 1 << 18
@@ -130,6 +131,7 @@ class Git(web.RequestHandler):
         self.statsforge, self.hub, self.accounts, self.client = settings, hub, accounts, client
 
     async def prepare(self):
+        audit.begin(self.request.headers.get("traceparent"))
         self.received = 0
         name, path, action = self.path_args
         self.caller = await self.hub.caller(read_token(self.request.headers.get("Authorization", "")))
@@ -137,7 +139,7 @@ class Git(web.RequestHandler):
         team = self.statsforge.team(self.caller.team)
         places = team.git.get(name) if team and self.server else None
         if not places:
-            raise GitError(404, f"Your team can't use a Git server called {name!r}.")
+            raise AccessDenied(404, f"Your team can't use a Git server called {name!r}.")
         if self.caller.username.startswith(ACCOUNT):
             raise GitError(403, "Scheduled jobs can't use Git. Send their code in a release.")
         self.repository = repository(path)
@@ -147,7 +149,6 @@ class Git(web.RequestHandler):
             raise GitError(400, "Only Git itself can use this address.")
         self.pushing = self.service == PUSH
         if not allowed(self.repository, places):
-            self.audit("git-refused")
             raise GitError(403, f"Your team can use only these here: {', '.join(places)}.")
         if self.pushing and not self.caller.can_write:
             raise GitError(403, "Readers can clone and pull, but not push.")
@@ -161,7 +162,6 @@ class Git(web.RequestHandler):
         self.credential = await self.find_credential()
         if self.pushing and self.server.client_id and not self.server.public_pushes:
             if await self.accounts.is_public(self.server, self.repository, self.credential["token"]):
-                self.audit("git-refused")
                 raise GitError(403, "This repository is public, so nothing can be pushed to it from here.")
         if not listing:
             self.sending = asyncio.Queue(maxsize=8)
@@ -221,7 +221,7 @@ class Git(web.RequestHandler):
             await asyncio.wait([putting, self.asking], return_when=asyncio.FIRST_COMPLETED)
         answer = await self.asking
         if answer.status == 200:
-            self.audit("git-push" if self.pushing else "git-fetch", size=self.received)
+            self.audit(bytes=self.received)
         await self.pass_on(answer)
 
     async def pass_on(self, answer):
@@ -245,9 +245,12 @@ class Git(web.RequestHandler):
                 self.write(chunk)
                 await self.flush()
 
-    def audit(self, event: str, **more):
-        about = {"user": self.caller.username, "team": self.caller.team, "server": self.server.name}
-        log.info("audit %s", json.dumps({"event": event, **about, "repository": self.repository, **more}))
+    caller, pushing = None, False
+
+    def audit(self, **about):
+        name, path, _ = self.path_args
+        event = "git.push" if self.pushing else "git.fetch"
+        record(event, self.caller, self.request, target=path.removesuffix(".git"), server=name, **about)
 
     def _stop(self):
         if self.asking and not self.asking.done():
@@ -272,6 +275,10 @@ class Git(web.RequestHandler):
             self.set_header("WWW-Authenticate", 'Basic realm="Statsforge"')  # Git asks without a token first
         self.set_header("Content-Type", "text/plain; charset=utf-8")  # Git shows people only plain text
         self.finish(message + "\n")
+        status = self.get_status()
+        challenge = status == 401 and "Authorization" not in self.request.headers
+        if not challenge and (status in (401, 403) or isinstance(error, AccessDenied)):
+            self.audit(result=audit.FAILED if status >= 500 else audit.REFUSED, reason=message)
 
     def log_exception(self, kind, value, trace):
         if isinstance(value, (aiohttp.ClientError, TimeoutError)):

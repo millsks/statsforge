@@ -135,7 +135,7 @@ Sessions need no new rule. Both parts use `HTTPS_PROXY` if you set it for their 
 
 ### In the log
 
-Each line starts with `audit`. The hub writes `git-connect` and `git-disconnect`. The package gateway writes `git-fetch`, `git-push` and `git-refused`, with the person, their team, the repository, and how much was sent.
+The [audit records](audit.md) have `git.connect`, `git.disconnect`, `git.fetch` and `git.push`, with the person, their team, the repository, and how much was sent. What was refused is there too, with the reason.
 
 ### What it does and doesn't protect
 

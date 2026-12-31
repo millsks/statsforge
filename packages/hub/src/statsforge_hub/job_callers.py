@@ -64,7 +64,8 @@ class _Caller(_Starts):
 
     async def caller(self, organization: str, name: str):
         """The client's ID, marked so that it can't be taken for a person, its team and what it may see."""
-        team = self.scheduler.teams().get(f"{organization}/{name}")
+        self.asked_team = f"{organization}/{name}"
+        team = self.scheduler.teams().get(self.asked_team)
         allowed = getattr(team.jobs, self.clients) if team and team.jobs else ()
         kind, _, value = self.request.headers.get("Authorization", "").partition(" ")
         value, sign_in = value.strip(), self.scheduler.authenticator.scheduler_groups
@@ -73,6 +74,7 @@ class _Caller(_Starts):
                 client, groups = await sign_in(team, allowed, token=value)
             elif kind.lower() == "basic":
                 client, secret = self._pair(value)
+                self.claimed = client
                 if client not in allowed:  # before asking the provider, so nobody can try secrets out here
                     self._refuse()
                 groups = self.known.get(team.key, client, secret)

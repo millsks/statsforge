@@ -207,7 +207,7 @@ def sign_in_for_a_job(tmp_path, secret=devidp.JOBS_SECRET, name=FRAUD_JOBS, hand
         authenticator.read_job_secret, seen = lambda team: secret, []
         authenticator.job_access_seen = lambda team, groups: seen.append((team.key, groups))
         authenticator.data_claims = {"pii"}
-        authenticator.stop_session = lambda user, name: seen.append(f"stopped {name}")
+        authenticator.stop_session = lambda user, name, why: seen.append(f"stopped {name}")
         spawner = SimpleNamespace(ready=True, user_options={"team": "retail-banking/fraud-analytics"}, can_write=True)
         user = SimpleNamespace(name=name, spawners={"run-1": spawner})
         try:

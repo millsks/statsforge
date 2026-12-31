@@ -5,6 +5,7 @@ import re
 
 from tornado import web
 
+from . import audit
 from .claims import is_slug
 from .job_access import JobAccessRefused
 from .job_callers import Known, _Caller
@@ -31,7 +32,7 @@ class _Releases:
             apply(release, team, self.scheduler.settings, self.store)
         except JobError as error:
             raise web.HTTPError(409, str(error)) from None
-        self.audit(event, user=by, team=team.key, release=label(release), commit=release["commit"])
+        self.audit(event, by, team, label(release), commit=release["commit"])
         self.scheduler.look_now()
 
     def go_back(self, team, name: str, number, by: str):
@@ -48,7 +49,7 @@ class _Releases:
         if not earlier:
             raise web.HTTPError(409, "There is no such release that was in use before.")
         release = self.store.release(max(earlier, key=lambda one: one["number"])["id"])
-        self._use(release, team, by, "release-rollback")
+        self._use(release, team, by, "release.rollback")
         self.answer(_shown(self.store.release(release["id"])))
 
 
@@ -82,7 +83,9 @@ class SendRelease(_Releases, _Caller):
             self.answer({"state": "checked", "about": found.about, "name": found.name})
             return
         if refused:
-            self.audit("release-refuse", user=client, team=team.key, release=found.name, commit=commit, why=refused)
+            self.audited = True
+            why = " ".join(refused)
+            self.audit("release.send", client, team, found.name, commit=commit, result=audit.REFUSED, reason=why)
             raise web.HTTPError(409, f"This environment refuses the release. {' '.join(refused)}")
         try:
             account = claims_in(await self.scheduler.authenticator.job_groups(team))
@@ -106,10 +109,10 @@ class SendRelease(_Releases, _Caller):
             about=found.about,
             covers=covers,
         )
-        self.audit("release-send", user=client, team=team.key, release=label(release), commit=commit)
+        self.audit("release.send", client, team, label(release), commit=commit)
         # Data rules may hide something from whoever wrote this, as with a job that someone makes by hand.
         if not team.jobs.release_approval and account <= covers:
-            self._use(release, team, client, "release-use")
+            self._use(release, team, client, "release.use")
         self.answer(_shown(self.store.release(release["id"])), 201)
 
     async def look_at_packages(self, bundle: bytes, found) -> list[str]:
@@ -167,7 +170,7 @@ class Release(_Releases, _Handler):
             raise web.HTTPError(409, f"This release isn't waiting for anyone. It is {release['state']}.")
         if action == "reject":
             self.store.change_release(release["id"], state=REJECTED, approved_by=user, decided=now())
-            self.audit("release-reject", user=user, team=team.key, release=label(release))
+            self.audit("release.reject", user, team, label(release), commit=release["commit"])
         else:
             if same_person(user, release["author"], self.emails_of(user)):
                 raise web.HTTPError(403, "Someone other than the author has to approve it.")
@@ -177,7 +180,7 @@ class Release(_Releases, _Handler):
                     403, f"You can't approve it, because it can see more than you: {', '.join(sorted(hidden))}."
                 )
             allowed = {"approved_by": user, "approved_for": account, "decided": now()}
-            self._use(release | allowed, team, user, "release-approve")
+            self._use(release | allowed, team, user, "release.approve")
             self.store.change_release(release["id"], **allowed)
         self.answer(_shown(self.store.release(release["id"])))
 

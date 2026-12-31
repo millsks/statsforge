@@ -7,6 +7,7 @@ from jupyterhub.apihandlers.base import APIHandler
 from jupyterhub.handlers.base import BaseHandler
 from tornado import web
 
+from . import audit
 from .git_accounts import GitAccounts, GitRefused, GitUnavailable, valid_token
 from .jobs_api import _Handler
 from .settings import GitServer
@@ -49,8 +50,8 @@ class _Page(BaseHandler):
         self.finish(await self.render_template("git.html", servers=servers, problem=problem, done=done))
 
     def audit(self, event: str, server: GitServer, **more):
-        details = {"event": event, "user": self.current_user.name, "server": server.name, **more}
-        self.log.info("audit %s", json.dumps(details))
+        address = self.request.remote_ip or ""
+        audit.write(event, self.current_user.name, target=server.name, address=address, **more)
 
 
 class Overview(_Page):
@@ -102,7 +103,7 @@ class Callback(_Page):
         except GitUnavailable as error:
             self.log.warning("Can't connect an account at %s: %s", server.url, error)
             return await self.show(problem=AWAY)
-        self.audit("git-connect", server, account=login)
+        self.audit("git.connect", server, account=login)
         return self.redirect(self.place)
 
 
@@ -117,7 +118,7 @@ class SaveToken(_Page):
         if not valid_token(token) or any(not one.isprintable() or ":" in one for one in (username, email)):
             return await self.show(problem="That isn't a token. Copy all of it, and nothing else.")
         await self.accounts.save_token(self.current_user.name, server, username, token, email)
-        self.audit("git-connect", server, account=username)
+        self.audit("git.connect", server, account=username)
         return self.redirect(self.place)
 
 
@@ -127,7 +128,7 @@ class Disconnect(_Page):
         server = self.statsforge.git_servers.get(name)
         if server:  # also after a team has lost the server
             await self.accounts.forget(self.current_user.name, server)
-            self.audit("git-disconnect", server)
+            self.audit("git.disconnect", server)
         self.redirect(self.place)
 
 

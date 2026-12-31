@@ -231,6 +231,7 @@ class Settings:
     channels: dict[str, Channel] = field(default_factory=dict)
     git_servers: dict[str, GitServer] = field(default_factory=dict)
     vulnerabilities: dict = field(default_factory=lambda: {"releases": "warn"})
+    audit: dict = field(default_factory=dict)  # folder, for a copy of the audit records in files
 
     def git_for(self, team: Team) -> dict | None:
         """What a session needs to know to use Git."""
@@ -532,6 +533,15 @@ def _sign_in(oidc: dict) -> dict:
     if not isinstance(oidc.get("job_scopes", []), list):
         raise SettingsError("oidc.job_scopes is a list")
     return oidc
+
+
+def _audit(data: dict, folder: Path) -> dict:
+    """Records always go to the normal output. A folder adds files, for a computer without a log collector."""
+    if not data:
+        return {}
+    if set(data) != {"folder"} or not isinstance(data["folder"], str) or not data["folder"]:
+        raise SettingsError("audit: set only the folder, or leave it out")
+    return {"folder": str((folder / data["folder"]).resolve())}
 
 
 def _vulnerabilities(data: dict) -> dict:
@@ -924,4 +934,5 @@ def load_settings(path: str | Path) -> Settings:
         channels=channels,
         git_servers=git_servers,
         vulnerabilities=_vulnerabilities(data.get("vulnerabilities", {})),
+        audit=_audit(data.get("audit", {}), path.parent),
     )

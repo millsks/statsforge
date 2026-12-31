@@ -589,7 +589,7 @@ Change a settings file only through a pull request in the platform's repository,
 | `releases` shows an older version | It's looked at once a minute. If it stays, start the session again. |
 | A job works in SIT and fails in PROD | Compare what differs: the data, the job account's entitlements, `[environments.prod]`, and the image's digest |
 
-The hub's log has a line that starts with `audit` for everything: `release-send`, `release-use`, `release-approve`, `release-reject` and `release-rollback`. Each names the release, its commit, and who did it.
+Everything is in the [audit records](audit.md): `release.send`, `release.use`, `release.approve`, `release.reject` and `release.rollback`. Each names the release, its commit, and who did it.
 
 ## Checklists
 

@@ -7,12 +7,13 @@ import os
 import tempfile
 
 from psycopg.conninfo import make_conninfo
+from statsforge_hub import audit
 from statsforge_hub.certificates import CertificateError
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import GATEWAY_PORT, load_settings, storage_folder
 from tornado import web
 
-from .access import AccessDenied, HubClient, find_target, is_run, listen
+from .access import AccessDenied, HubClient, find_target, is_run, listen, record
 from .database import NEW_NAME, Database
 from .history import History, asked, moment
 from .objects import ObjectStorage
@@ -29,6 +30,11 @@ class Handler(web.RequestHandler):
         self.repeats = repeats
         self.history, self.program = history, self.request.headers.get("X-Statsforge-Program", "")
 
+    caller = None
+
+    async def prepare(self):
+        audit.begin(self.request.headers.get("traceparent"))
+
     def check_xsrf_cookie(self):
         pass  # requests are authenticated by a header, never by a cookie
 
@@ -36,15 +42,14 @@ class Handler(web.RequestHandler):
         header = self.request.headers.get("Authorization", "")
         if not header.startswith("token "):
             raise AccessDenied(401, "Sign in through a Statsforge session.")
-        caller = await self.hub.caller(header.removeprefix("token "))
+        caller = self.caller = await self.hub.caller(header.removeprefix("token "))
         target = find_target(self.statsforge, caller, library)
         if write and not target.can_write:
-            self.audit(caller, "write-refused", library=library)
             raise AccessDenied(403, "You can read this library but not change it.")
         return caller, self.stores[target.kind], target.place
 
-    def audit(self, caller, event, **details):
-        log.info("audit %s", json.dumps({"event": event, "user": caller.username, "team": caller.team, **details}))
+    def audit(self, event, **about):
+        record(event, self.caller, self.request, target=".".join(self.path_args), **about)
 
     async def repeat_of(self, caller):
         return await self.repeats.of(caller) if self.repeats else None
@@ -56,7 +61,18 @@ class Handler(web.RequestHandler):
         error = kwargs.get("exc_info", (None, None))[1]
         known = isinstance(error, (AccessDenied, RequestError))
         self.set_status(error.status if known else status_code)
-        self.finish({"message": str(error) if known else "The data gateway had a problem."})
+        message = str(error) if known else "The data gateway had a problem."
+        self.finish({"message": message})
+        self.audit_problem(error, self.get_status(), message)
+
+    def audit_problem(self, error, status: int, message: str):
+        """What was refused, and what went wrong here. A mistake in a request is neither."""
+        # A library of another team is "not there" for this one, and someone who tries should be seen.
+        refused = status in (401, 403) or (status == 404 and isinstance(error, AccessDenied))
+        if refused or status >= 500:
+            event = {"POST": "data.read", "PUT": "data.write"}.get(self.request.method, "data.look")
+            result = audit.REFUSED if refused else audit.FAILED
+            self.audit(event, result=result, reason=message, status=status)
 
     def log_exception(self, kind, value, trace):
         if not isinstance(value, (AccessDenied, RequestError)):
@@ -75,6 +91,7 @@ class Table(Handler):
     """GET describes a table, POST reads it and PUT saves it."""
 
     async def prepare(self):
+        await super().prepare()
         self.body, self.received = None, 0
         if self.request.method == "PUT":
             # Check access before accepting any data.
@@ -113,8 +130,8 @@ class Table(Handler):
             raise RequestError(400, "The request isn't valid JSON.") from None
         with tempfile.SpooledTemporaryFile(max_size=32 << 20) as sink:
             rows, seen, fingerprint, more = await self.read(caller, store, place, library, table, request, sink)
-            event = "totals" if "by" in request or "stats" in request else "read"
-            self.audit(caller, event, library=library, table=table, rows=rows, rules=seen.rules)
+            event = "data.totals" if "by" in request or "stats" in request else "data.read"
+            self.audit(event, rows=rows, rules=seen.rules)
             if self.history:
                 about = asked(request) | {"rows": rows, "fingerprint": fingerprint, "limited": bool(seen.rules)} | more
                 self.history.add(caller, self.program, kind="read", at=began, library=library, table=table, **about)
@@ -149,17 +166,12 @@ class Table(Handler):
             raise RequestError(400, "mode must be create, append or replace.")
         self.body.seek(0)
         repeat = await self.repeat_of(caller)
-        try:
-            if repeat:
-                kind = self.statsforge.team(caller.team).libraries[library]["kind"]
-                rows, fingerprint = await self.run(repeat.save, caller, kind, library, table, mode, self.body)
-            else:
-                rows, fingerprint = await self.run(store.write, caller, place, table, mode, self.body)
-        except RequestError as error:
-            if error.status == 403:
-                self.audit(caller, "write-refused", library=library, table=table, mode=mode)
-            raise
-        self.audit(caller, "compare" if repeat else "write", library=library, table=table, mode=mode, rows=rows)
+        if repeat:
+            kind = self.statsforge.team(caller.team).libraries[library]["kind"]
+            rows, fingerprint = await self.run(repeat.save, caller, kind, library, table, mode, self.body)
+        else:
+            rows, fingerprint = await self.run(store.write, caller, place, table, mode, self.body)
+        self.audit("data.compare" if repeat else "data.write", mode=mode, rows=rows)
         if self.history:
             about = {"library": library, "table": table, "rows": rows, "fingerprint": fingerprint}
             about["asked"] = {"mode": mode}
@@ -227,6 +239,7 @@ async def serve():
     history = History(hub)
     history.start()
     app = make_app(settings, hub, stores, options.get("max_transfer_mb", 2048) << 20, history, repeats)
+    audit.start(settings, "data-gateway")
     listen(app, settings, options, GATEWAY_PORT)
     tidying = asyncio.ensure_future(repeats.delete_old_copies())
     try:
@@ -249,7 +262,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     try:
         asyncio.run(serve())
-    except (CertificateError, SecretError) as error:
+    except (audit.AuditError, CertificateError, SecretError) as error:
         raise SystemExit(str(error)) from None
 
 

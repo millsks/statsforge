@@ -47,11 +47,7 @@ When the gateway starts, it logs an error for a rule that names a table or colum
 
 If a column that a rule names is later renamed or removed, the people it limits can't read that table until the rule is fixed. A table that gets a new name is no longer covered by a rule that lists the old one, so prefer `["*"]` for sensitive columns.
 
-Each read is in the audit log with the rules that applied:
-
-```
-audit {"event": "read", "user": "hal", "team": "retail-banking/fraud-analytics", "library": "warehouse", "table": "customers", "rows": 2, "rules": ["regions"]}
-```
+Each read is in the [audit records](audit.md), as `data.read` or `data.totals`. `statsforge.rules` names the rules that applied.
 
 ## What rules don't protect
 

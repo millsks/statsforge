@@ -313,9 +313,9 @@ Only store things. The hub looks for due jobs every 10 seconds and does the star
 
 The hub makes four tables beside its own, in the same schema: `statsforge_jobs`, `statsforge_job_runs`, `statsforge_job_alerts` and `statsforge_job_releases`. It needs no new rights for that. The tables hold each job's code, parameters and logs, and the files of releases, up to 20 MB each, so [back them up](backup.md).
 
-## In the hub's log
+## In the audit records
 
-Every change and every run is written as a line that starts with `audit`: `job-save`, `job-approve`, `job-pause`, `job-resume`, `job-delete`, `job-ask`, `job-start`, `job-end` and `job-alert`. Those of [releases](staging.md) start with `release-`. Each names the team, the job and who asked. The data gateway logs what a job reads and saves under the account's name, such as `job:retail-banking:fraud-analytics`.
+Every change and every run is in the [audit records](audit.md), as events that start with `job.`. What a job reads and saves is there too, under the account's name, such as `job:retail-banking:fraud-analytics`. All records of one run have the same `trace_id`.
 
 ## Start jobs from another scheduler
 

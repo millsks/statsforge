@@ -6,7 +6,6 @@ a fingerprint to compare. It can read the data as it is now, or the copies of wh
 
 import asyncio
 import hashlib
-import json
 import logging
 import os
 import shutil
@@ -17,6 +16,7 @@ from pathlib import Path
 
 import pyarrow as pa
 from pyarrow import fs
+from statsforge_hub import audit
 
 from .access import RUN, is_run
 from .history import Fingerprint, asked, of_bytes
@@ -231,7 +231,7 @@ class Repeats:
             for start in range(0, len(names), 500):
                 for name in await self.hub.not_needed(team, names[start : start + 500]):
                     await asyncio.to_thread(self.copies.delete, team, name)
-                    log.info("audit %s", json.dumps({"event": "copy-deleted", "team": team, "copy": name}))
+                    audit.write("data.copy-delete", audit.SYSTEM, team, target=name)
 
     def close(self):
         shutil.rmtree(self._folder, ignore_errors=True)

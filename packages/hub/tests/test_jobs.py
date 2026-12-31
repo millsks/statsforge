@@ -24,7 +24,7 @@ import jwt
 import sqlalchemy
 from cryptography.hazmat.primitives.asymmetric import rsa
 from statsforge import devmail
-from statsforge_hub import certificates, job_alerts, jobs
+from statsforge_hub import audit, certificates, job_alerts, jobs
 from statsforge_hub.claims import EntitlementRules
 from statsforge_hub.job_access import JobAccessRefused, JobSignIn, account_name, account_team, groups_for
 from statsforge_hub.job_alerts import Mailer, Poster
@@ -392,15 +392,17 @@ def test_a_run_that_does_not_stop_itself_is_stopped(store, hub):
     assert not hub.sessions
 
 
-def test_stopping_and_the_audit_log(store, hub, caplog):
+def test_stopping_and_the_audit_log(store, hub, capsys):
     run = store.add_run(add(store), now())
     hub.look()
-    with caplog.at_level(logging.INFO):
-        assert asyncio.run(hub.scheduler.stop(store.run(run["id"]), "fay"))
+    assert asyncio.run(hub.scheduler.stop(store.run(run["id"]), "fay"))
     assert not hub.sessions and states(store) == [(STOPPED, "Stopped by fay.")]
-    assert json.loads(caplog.messages[-1].removeprefix("audit ")) == {
-        "event": "job-end", "team": FRAUD.key, "job": "daily", "run": run["id"], "state": "stopped", "user": "fay",
-    }  # fmt: skip
+    record = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert record["event_name"] == "statsforge.job.end" and record["trace_id"] == audit.trace_of_run(run["id"])
+    about = {"user.name": "fay", "statsforge.team": FRAUD.key, "statsforge.target.name": "daily"}
+    assert (about | {"statsforge.run": run["id"], "statsforge.state": "stopped"}).items() <= record[
+        "attributes"
+    ].items()
     assert not asyncio.run(hub.scheduler.stop(store.run(run["id"]), "fay"))
     assert not store.change_run(run["id"], state=SUCCEEDED)  # a run that ended stays as it was
 

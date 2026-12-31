@@ -358,6 +358,16 @@ def test_which_packages_a_run_had(sessions):
     assert worked and "plain" in printed, printed
 
 
+def test_the_containers_write_audit_records(sessions):
+    """Where a log collector reads them, as whole lines of JSON."""
+    python(sessions["ana"].name, "from statsforge_sas import lib\nlib('warehouse')['alerts'].read(limit=1)")
+    for container, event in (("hub", "session.start"), ("gateway", "data.read"), ("packages", "service.start")):
+        printed = cluster.kubectl("logs", "deployment/statsforge", "-c", container)
+        records = [json.loads(line) for line in printed.splitlines() if line.startswith('{"timestamp"')]
+        assert any(one["event_name"] == f"statsforge.{event}" for one in records), printed[-3000:]
+        assert {one["resource"]["deployment.environment.name"] for one in records} == {"sit"}
+
+
 def test_a_table_knows_how_it_was_made(sessions):
     save = "from statsforge_sas import history, lib\nw = lib('warehouse')\n"
     save += "w['from_accounts'].save(w[sorted(w)[0]].read(limit=1), mode='replace')\n"
