@@ -28,9 +28,8 @@ from sqlalchemy import (
     update,
 )
 
-from .claims import VIEWER
+from .claims import VIEWER, claims_in
 from .job_store import add_columns, now
-from .jobs import claims_in
 from .settings import Settings, Team
 
 MOST_SENT, MOST_SHOWN = 20 << 20, 60 << 20  # bytes, compressed and not

@@ -108,3 +108,8 @@ def as_list(values: object) -> list:
     if isinstance(values, str):
         return [values]
     return list(values) if isinstance(values, Iterable) and not isinstance(values, (bytes, dict)) else []
+
+
+def claims_in(groups) -> frozenset[str]:
+    """The entries that data rules mention, out of someone's groups."""
+    return frozenset(group.removeprefix(CLAIM_GROUP) for group in groups if group.startswith(CLAIM_GROUP))
