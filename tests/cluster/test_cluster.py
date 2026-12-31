@@ -305,7 +305,7 @@ def test_git_goes_through_the_gateway_only(sessions, url):
     assert worked and "main -> main" in said, said
     assert not python(ben.name, "import socket; socket.create_connection(('127.0.0.1', 8091), 3)")[0]
     worked, said = execute(sessions["ana"].name, "sh", "-c", f"git clone {address} /tmp/x 2>&1 || true")
-    assert "clone" in said and "main" not in said, said  # her team has no Git server
+    assert "Failed to connect" in said, said  # her team has no Git server, so nothing leads her there
 
 
 def test_teams_publish_packages(sessions):
@@ -576,10 +576,11 @@ dbutil.downgrade(url, scripts.get_revision(scripts.get_current_head()).down_revi
 
 def job(name, works=True):
     """Run one of deploy/k8s/jobs, and return what it printed."""
-    # The made-up sign-in answers only inside the application's pod, so the check can't try the accounts for jobs.
+    # The made-up sign-in and Git server answer only inside the application's pod, so the check can't try those.
     lines = (HERE / "overlay" / "statsforge.toml").read_text().splitlines()
     settings = cluster.SECRETS / "statsforge.toml"
-    settings.write_text("\n".join(line for line in lines if not line.startswith("jobs.")))
+    unreachable = ("jobs.", 'client_id = "statsforge-dev-git"')
+    settings.write_text("\n".join(line for line in lines if not line.startswith(unreachable)))
     files = (settings, HERE / "overlay" / "database-ca.crt")
     cluster.apply("configmap statsforge-job-settings", *(f"--from-file={file}" for file in files))
     cluster.kubectl("delete", "job", name, "--ignore-not-found")
