@@ -18,6 +18,8 @@ It moves the folder to the newest version and locks it. For a certain version, u
 - **It lists every change.** Git can undo them.
 - **It never replaces your `Containerfile`.** If this version has a different one, you get `Containerfile.new` to compare.
 
+Jobs that [lock their own packages](staging.md#lock-the-packages) keep an older `statsforge-sas` until their team updates it. Tell those teams before you upgrade.
+
 Then try it on your own computer:
 
 ```

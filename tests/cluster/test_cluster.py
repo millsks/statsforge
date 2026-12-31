@@ -287,6 +287,35 @@ def test_a_release_needs_approval_and_then_everyone_can_read_it(sessions, hub, u
     assert not execute(sessions["ana"].name, "ls", "/work/releases")[0]  # her team has no pipeline
 
 
+def test_a_job_with_packages_of_its_own(sessions, hub, url, tmp_path):
+    """A lock file from outside the cluster, for a job that can't reach anything outside."""
+    ben = sessions["ben"]
+    entitle(hub, "client:statsforge-dev-pipeline", ["statsforge:commercial-banking:credit-risk:member"])
+    (tmp_path / "secret").write_text("dev-only-not-a-secret-for-jobs")
+    work = tmp_path / "own"
+    work.mkdir()
+    workspace = '[workspace]\nname = "own"\nchannels = ["conda-forge"]\nplatforms = ["linux-64", "linux-aarch64"]\n'
+    wanted = '[dependencies]\npython = "3.13.*"\n[pypi-dependencies]\ncowsay = "*"\n'
+    (work / "pixi.toml").write_text(workspace + wanted)
+    subprocess.run(["pixi", "lock", "--manifest-path", str(work)], check=True, capture_output=True)
+    (work / "own.py").write_text("import cowsay, sys; print('python', sys.version_info[:2])")
+    manifest = 'name = "own"\n[jobs.own]\nfile = "own.py"\npack = "data-science"\nproject = "."\n'
+    (work / "statsforge-jobs.toml").write_text(manifest)
+    for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "first"]):
+        who = ["-c", "user.email=ana@example.com", "-c", "user.name=Ana"]
+        subprocess.run(["git", "-C", str(work), *who, *command], check=True)
+    line = ["release", "push", CREDIT, str(work), "--to", "sit", "--url", url, "--ca-file", str(cluster.AUTHORITY)]
+    line += ["--client-id", "statsforge-dev-pipeline", "--secret-file", str(tmp_path / "secret")]
+    code = "from statsforge.main import main; raise SystemExit(main())"
+    done = subprocess.run([sys.executable, "-c", code, *line], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    approve = "jobs.approve_release(jobs.look_at_release(jobs.releases()['id'][0]))"
+    assert python(ben.name, JOBS + approve) == (True, "")
+    # Longer than one command may take, so ask again.
+    run = python(ben.name, JOBS + "print(jobs.run('own'))")[1].strip()
+    assert "python (3, 13)" in ended(ben, run)
+
+
 def test_git_goes_through_the_gateway_only(sessions, url):
     """The session can't reach the Git server, and still clones and pushes there."""
     ben, address = sessions["ben"], "http://127.0.0.1:8091/acme-credit/models"

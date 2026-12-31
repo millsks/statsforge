@@ -67,6 +67,8 @@ JOBS = Table(
     Column("release_id", String(16), nullable=False, server_default=""),  # empty for a job that someone made by hand
     Column("release_name", String(40), nullable=False, server_default=""),
     Column("release", String(100), nullable=False, server_default=""),  # for people, such as "reports 3 (a1b2c3d)"
+    Column("project", String(200), nullable=False, server_default=""),  # a folder in the release with its own packages
+    Column("lock_hash", String(64), nullable=False, server_default=""),  # of the lock file there
     UniqueConstraint("team", "name"),
 )
 RUNS = Table(
@@ -103,6 +105,8 @@ RUNS = Table(
     Column("handled", Boolean, nullable=False, server_default=true()),  # whether its end has been acted on
     Column("counts", Boolean, nullable=False, server_default=true()),  # whether other jobs follow it
     Column("ask_key", String(64), nullable=False, server_default=""),  # what a caller calls it, so it can ask twice
+    Column("project", String(200), nullable=False, server_default=""),
+    Column("lock_hash", String(64), nullable=False, server_default=""),
     Column("release_id", String(16), nullable=False, server_default=""),
     Column("release", String(100), nullable=False, server_default=""),
 )
@@ -253,6 +257,7 @@ class JobStore:
     def _new_run(self, job, due, asked_by="", state=WAITING, reason="", counts=True, ask_key="") -> dict:
         late = job["late_after"] and not asked_by  # someone who asked for a run is watching it
         kept = ("team", "file", "code_hash", "pack", "time_zone", "parameters", "author", "release_id", "release")
+        kept += ("project", "lock_hash")
         return {
             "id": uuid.uuid4().hex[:16],
             "job_id": job["id"],
@@ -289,6 +294,7 @@ class JobStore:
     def renew(self, run_id: str, job: dict):
         """A release came while this waited, so it runs what the job is now."""
         kept = ("file", "code", "code_hash", "pack", "parameters", "author", "release_id", "release")
+        kept += ("project", "lock_hash")
         self.change_run(run_id, (WAITING,), created=now(), **{name: job[name] for name in kept})
         return self.run(run_id)
 

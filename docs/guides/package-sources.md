@@ -40,6 +40,8 @@ Use a read-only account. With `teams`, access follows the same IdP claims as tea
 
 With `personal`, each person saves their own token once, and the gateway passes it only to that source. It is kept in a file in their home folder that only they can read.
 
+[Scheduled jobs](staging.md#lock-the-packages) can't use `personal` sources, because nobody is there to give a token.
+
 ## Set the usual sources
 
 New projects start with these. They must be open to every team and can't need a personal token.

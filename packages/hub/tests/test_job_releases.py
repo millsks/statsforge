@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import tarfile
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -11,10 +12,10 @@ import pytest
 pytest.importorskip("cronsim", reason="The hub doesn't run here")
 
 from statsforge_hub import job_releases
-from statsforge_hub.job_releases import MANIFEST, apply, label, plan, read_manifest, same_person, unpack
+from statsforge_hub.job_releases import MANIFEST, apply, label, lock_sources, plan, read_manifest, same_person, unpack
 from statsforge_hub.job_store import FAILED, STARTING, WAITING, JobStore, now
 from statsforge_hub.jobs import JobError
-from statsforge_hub.settings import load_settings
+from statsforge_hub.settings import Source, load_settings
 
 spec = importlib.util.spec_from_file_location("jobs_for_releases", Path(__file__).with_name("test_jobs.py"))
 others = importlib.util.module_from_spec(spec)
@@ -223,3 +224,100 @@ def test_who_counts_as_the_author():
     hidden = {"7+ana-dev@users.noreply.github.com"}  # from the account that she connected
     assert same_person("ana", "7+Ana-dev@users.noreply.github.com", hidden)
     assert not same_person("ben", "ana@example.com") and not same_person("ana", "")
+
+
+# --- A job's own packages
+
+LOCK = """version: 7
+environments:
+  default:
+    channels:
+    - url: https://conda.anaconda.org/conda-forge/
+    indexes:
+    - https://pypi.org/simple
+    packages:
+      linux-64:
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026a-0.conda
+"""
+OWN = CHAIN.replace('file = "jobs/load.py"', 'file = "jobs/load.py"\nproject = "models"')
+
+
+def with_project(lock=LOCK, manifest=OWN):
+    return bundle(manifest, **{"models/pixi.toml": "[workspace]", "models/pixi.lock": lock})
+
+
+def test_a_release_brings_its_own_packages(store):
+    use(store, with_project())
+    found = jobs(store)
+    assert (found["load"]["project"], found["report"]["project"]) == ("models", "")
+    first = found["load"]["lock_hash"]
+    run = store.add_run(found["load"], now())
+    assert (run["project"], run["lock_hash"]) == ("models", first)
+    # Other packages are a change, though the program is the same. A run that waits gets them.
+    newer = with_project(LOCK.replace("2026a", "2026b"))
+    assert plan(newer, FRAUD, SETTINGS, store).about["changed"] == ["load"]
+    use(store, newer)
+    changed = jobs(store)["load"]
+    assert changed["lock_hash"] != first and store.renew(run["id"], changed)["lock_hash"] == changed["lock_hash"]
+    # And back to the pack's.
+    use(store, bundle())
+    assert (jobs(store)["load"]["project"], jobs(store)["load"]["lock_hash"]) == ("", "")
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (bundle(OWN), "with a pixi.toml and a pixi.lock"),
+        (with_project(manifest=OWN.replace('"models"', '"../models"')), "with a pixi.toml and a pixi.lock"),
+        (with_project(manifest=OWN.replace('project = "models"', "project = 1")), "with a pixi.toml and a pixi.lock"),
+        (
+            with_project(
+                manifest=OWN.replace("[environments.dev.jobs.load]", '[environments.dev.jobs.load]\nproject="."')
+            ),
+            "can't change file, project",
+        ),
+        (with_project(LOCK.replace("conda-forge/\n", "bioconda/\n")), "bioconda, which isn't a package source here"),
+        (with_project(LOCK.replace("https://pypi.org", "https://pypi.example.com")), "pypi.example.com/simple"),
+    ],
+)
+def test_packages_that_could_not_be_installed_are_found_before(store, content, message):
+    with pytest.raises(JobError, match=message):
+        use(store, content)
+    assert jobs(store) == {}
+
+
+def test_nobody_types_a_token_for_a_job(store):
+    licensed = Source("licensed", "conda", "https://conda.example.com/licensed", "personal")
+    usual = {"channels": ["conda-forge"], "pypi_index": "https://pypi.org/simple"}
+    settings = replace(SETTINGS, sources={"licensed": licensed}, projects=usual)
+    address = settings.address(licensed)
+    assert settings.mirrors(FRAUD) == {}
+    content = with_project(LOCK.replace("https://conda.anaconda.org/conda-forge/\n", f"{address}/\n", 1))
+    with pytest.raises(JobError, match="needs a person's own token"):
+        plan(content, FRAUD, settings, store)
+    shared = replace(settings, sources={"licensed": replace(licensed, sign_in="shared")})
+    assert plan(content, FRAUD, shared, store).about["added"]
+    with pytest.raises(JobError, match="doesn't allow projects"):
+        plan(with_project(), FRAUD, replace(SETTINGS, projects={}), store)
+
+
+def test_the_sources_in_this_repositorys_own_lock_file():
+    """Pixi's format can change, and then nothing would be checked."""
+    found = lock_sources((ROOT / "pixi.lock").read_text(encoding="utf-8"))
+    assert found == {"https://conda.anaconda.org/conda-forge", "https://pypi.org/simple"}
+
+
+def test_lock_files_from_elsewhere_use_the_gateway_too(tmp_path):
+    """Each address that a lock file can hold, and where the gateway has the same thing."""
+    python = Source("own", "pypi", "https://art.example.com/api/pypi/own/simple", "shared")
+    fraud_only = Source("ours", "conda", "https://conda.example.com/ours", teams=("commercial-banking",))
+    settings = replace(SETTINGS, sources=SETTINGS.sources | {"own": python, "ours": fraud_only})
+    gateway = "http://127.0.0.1:8083"
+    assert settings.mirrors(FRAUD) == {
+        "https://conda.anaconda.org/conda-forge": f"{gateway}/conda/conda-forge",
+        "https://pypi.org/simple": f"{gateway}/pypi/pypi/simple",
+        "https://pypi.org": f"{gateway}/pypi/pypi/files/-",
+        "https://files.pythonhosted.org/packages": f"{gateway}/pypi/pypi/files/files.pythonhosted.org/packages",
+        "https://art.example.com/api/pypi/own/simple": f"{gateway}/pypi/own/simple",
+        "https://art.example.com/api/pypi/own": f"{gateway}/pypi/own/files/-",
+    }

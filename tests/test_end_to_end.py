@@ -1243,3 +1243,73 @@ def test_git_in_a_session_without_a_password_or_token(site, tmp_path):
     for event in ("git-connect", "git-push", "git-fetch", "git-disconnect"):
         assert f'"event": "{event}"' in log
     assert not secret.search(log.encode())
+
+
+def test_a_release_with_packages_of_its_own(site, tmp_path):
+    """Another Python than the pack's, exactly as its lock file says, for a program and for a notebook."""
+    url, folder = site
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    work, secret = tmp_path / "own", tmp_path / "secret"
+    (work / "models").mkdir(parents=True)
+    secret.write_text("dev-only-not-a-secret-for-jobs")
+    (work / "models/pixi.toml").write_text(
+        '[workspace]\nname = "own"\nchannels = ["conda-forge"]\n'
+        'platforms = ["linux-64", "linux-aarch64", "osx-arm64"]\n'
+        '[dependencies]\npython = "3.13.*"\nipykernel = "*"\n[pypi-dependencies]\ncowsay = "*"\n'
+    )
+    show = "import cowsay, sys, helper; print('python', sys.version_info[:2], helper.x, 'data-science' in sys.prefix)"
+    (work / "helper.py").write_text("x = 7")
+    (work / "program.py").write_text(show)
+    cell = {"cell_type": "code", "id": "a", "source": show, "metadata": {}, "outputs": [], "execution_count": None}
+    kernel = {"kernelspec": {"name": "pixi-kernel-python3", "display_name": "x", "language": "python"}}
+    book = {"cells": [cell], "metadata": kernel, "nbformat": 4, "nbformat_minor": 5}
+    (work / "book.ipynb").write_text(json.dumps(book))
+    manifest = 'name = "own"\n' + "".join(
+        f'[jobs.{name}]\nfile = "{file}"\npack = "data-science"\nproject = "models"\n'
+        for name, file in (("own-program", "program.py"), ("own-notebook", "book.ipynb"))
+    )
+    (work / "statsforge-jobs.toml").write_text(manifest)
+
+    def send():
+        for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+            who = ["-c", "user.email=ana@example.com", "-c", "user.name=Ana"]
+            subprocess.run(["git", "-C", str(work), *who, *command], check=True)
+        code = "from statsforge.main import main; raise SystemExit(main())"
+        line = ["release", "push", FRAUD, str(work), "--to", "dev", "--url", url]
+        line += ["--client-id", "statsforge-dev-pipeline", "--secret-file", str(secret)]
+        done = subprocess.run([sys.executable, "-c", code, *line], capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    code, said = send()
+    assert code and "there is no pixi.toml with a pixi.lock in 'models'" in said, said
+    subprocess.run(["pixi", "lock", "--manifest-path", str(work / "models")], check=True, capture_output=True)
+    code, said = send()
+    assert code == 0 and "added: own-program, own-notebook" in said, said
+    ask = "from statsforge_sas import jobs\n"
+    ran = in_session(folder, "ana", FRAUD, ask + "jobs.log(jobs.run('own-program', wait=True))")
+    assert "python (3, 13) 7 False" in ran and "[succeeded]" in ran, ran
+    ran = in_session(
+        folder, "ana", FRAUD, ask + f"jobs.output(jobs.run('own-notebook', wait=True), {str(tmp_path / 'out.ipynb')!r})"
+    )
+    assert "python (3, 13) 7 False" in (tmp_path / "out.ipynb").read_text(), ran
+    assert "Packages: its own, in models/pixi.lock" in in_session(
+        folder, "ana", FRAUD, ask + "print(jobs.look('own-program'))"
+    )
+    # The lock file names the public addresses, and everything still came through the gateway.
+    log = (folder / "log.txt").read_text()
+    for file in ("python-3.13", "cowsay-"):
+        assert re.search(rf'"user": "job:[^"]*", "team": "{FRAUD}", "source": "[a-z-]+", "file": "{file}', log), file
+    # Someone changed what is wanted, and forgot the lock file. Nothing is made up instead.
+    file = work / "models/pixi.toml"
+    file.write_text(file.read_text() + 'rich = "*"\n')
+    assert send()[0] == 0
+    ran = in_session(folder, "ana", FRAUD, ask + "jobs.log(jobs.run('own-program'))\n" + WAIT_AND_SHOW)
+    assert "couldn't be installed, so the job didn't start" in ran and "[failed]" in ran, ran
+
+
+WAIT_AND_SHOW = """
+import time
+while (newest := jobs.runs('own-program').iloc[0])['state'] in ('waiting', 'starting', 'running'):
+    time.sleep(1)
+jobs.log(newest['run'])
+"""

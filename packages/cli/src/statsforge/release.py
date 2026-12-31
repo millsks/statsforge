@@ -42,6 +42,11 @@ def check(folder: Path) -> dict:
         file = job.get("file") if isinstance(job, dict) else None
         if not isinstance(file, str) or not (folder / file).is_file():
             raise Refused(f"{name}: there is no file {file!r}.")
+        project = job.get("project")
+        if project is not None and not all(
+            isinstance(project, str) and (folder / project / one).is_file() for one in ("pixi.toml", "pixi.lock")
+        ):
+            raise Refused(f"{name}: there is no pixi.toml with a pixi.lock in {project!r}.")
     for environment, changes in content.get("environments", {}).items():
         if unknown := set(changes.get("jobs", {})) - set(jobs):
             raise Refused(f"environments.{environment} changes {', '.join(sorted(unknown))}, which isn't a job.")

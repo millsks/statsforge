@@ -46,6 +46,8 @@ This puts it in `team/projects`, for everyone in the team. Readers can't change 
 
 To recreate a project somewhere else, copy the folder without `.pixi`. The lock file gives everyone the same versions.
 
+To run a scheduled job with a project's packages, put it in a [release](staging.md#lock-the-packages).
+
 To share functions instead of a whole project, make a [team package](team-packages.md).
 
 ## When to ask for a pack
