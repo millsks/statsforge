@@ -29,6 +29,8 @@ from statsforge_hub.sbom import Sboms
 from statsforge_hub.sbom_api import handlers as sbom_handlers
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import HUB_PORT, PROXY_API_PORT, WEB_PORT
+from statsforge_hub.usage import Usage
+from statsforge_hub.usage_api import handlers as usage_handlers
 
 c = get_config()  # noqa: F821
 
@@ -158,6 +160,9 @@ def start_scheduler(app):
     history = HistoryStore(c.JupyterHub.db_url, settings)
     schedulers[0].tidy.append(history.forget_old)
     schedulers[0].history = history
+    usage = schedulers[0].usage = Usage(c.JupyterHub.db_url, settings)
+    usage.start(app.users)
+    schedulers[0].tidy.append(usage.forget_old)
     sboms = Sboms(settings.vulnerabilities)
     accounts = GitAccounts(settings, secrets, c.JupyterHub.db_url, app.authenticator.log)
     return [
@@ -167,6 +172,7 @@ def start_scheduler(app):
         *git_handlers(accounts, schedulers[0]),
         *history_handlers(history, schedulers[0]),
         *sbom_handlers(schedulers[0], history, sboms),
+        *usage_handlers(schedulers[0], usage),
         *platform_page.handlers(schedulers[0]),
     ]
 

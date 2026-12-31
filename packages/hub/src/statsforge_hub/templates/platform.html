@@ -16,6 +16,16 @@
     <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Stop {{ what }}">Stop</button>
   </form>
 {% endmacro %}
+{% macro used(title, about, team) %}
+  <tr{% if not team %} class="fw-bold"{% endif %}><td>{{ title }}</td><td>{{ about.people }}</td>
+    <td class="d-none d-md-table-cell">{{ "%.1f" | format(about.session_hours) }}</td>
+    <td>{% if team %}{{ about.sessions }} of {{ team.max_sessions }}{% endif %}</td>
+    <td>{% if team %}{% if about.memory %}{{ size(about.memory) }} of {{ size(amount(team.mem_limit)) }}{% else %}Not known{% endif %}{% endif %}</td>
+    <td class="d-none d-md-table-cell">{{ "%.1f" | format(about.reserved) }} GB hours</td>
+    <td class="d-none d-md-table-cell">{{ about.runs }}{% if about.failed %}, {{ about.failed }} failed{% endif %}</td>
+    <td class="d-none d-md-table-cell">{{ "%.1f" | format(about.job_hours) }}</td>
+    <td>{{ size(about.folder) }}</td><td class="d-none d-md-table-cell">{{ size(about.tables) }}</td></tr>
+{% endmacro %}
 {% block main %}
   <div class="container">
     <h1>{% if seen.everything %}Platform{% else %}Your teams{% endif %}</h1>
@@ -63,6 +73,32 @@
             <td>{{ team.mem_limit }}</td><td>{{ team.cpu_limit }}</td></tr>
         {% endfor %}
       {% endcall %}
+    {% elif section == "usage" %}
+      <p>
+        {% for number, title in periods.items() %}
+          {% if number == days %}<strong aria-current="true">{{ title }}</strong>{% else %}<a
+            href="{{ place }}/usage?days={{ number }}">{{ title }}</a>{% endif %}{% if not loop.last %} &middot; {% endif %}
+        {% endfor %}
+        &middot; <a href="{{ place }}/usage.csv?days={{ days }}">Download by day (CSV)</a></p>
+      {% for one in usage %}
+        {% call table(one.about.title, ["Team", "People", "Session hours", "Most sessions", "Most memory", "Reserved",
+          "Runs", "Job hours", "Team folder", "Database"],
+          ["Session hours", "Reserved", "Runs", "Job hours", "Database"]) %}
+          {% for team in one.teams %}{{ used(team.about.title, team.used, team.about) }}{% endfor %}
+          {% if one.whole %}{{ used("Together", one.whole, None) }}{% endif %}
+        {% endcall %}
+      {% endfor %}
+      <dl class="row small">
+        <dt class="col-sm-3">Most sessions</dt><dd class="col-sm-9">The most at the same time, next to the team's limit</dd>
+        <dt class="col-sm-3">Most memory</dt>
+        <dd class="col-sm-9">The most that one session or run used, next to the limit for each. If it's far below the
+          limit, the limit can come down. If it's close, people may be running out.</dd>
+        <dt class="col-sm-3">Reserved</dt>
+        <dd class="col-sm-9">Memory that was set aside for sessions and runs, times the hours that they ran</dd>
+        <dt class="col-sm-3">Team folder, Database</dt>
+        <dd class="col-sm-9">Their size when last measured, about once a day. Object storage and SAS drives aren't
+          included.</dd>
+      </dl>
     {% elif section == "teams" %}
       {% for one in seen.organizations() %}
         <h2 class="h3 mt-4">{{ one.about.title }}</h2>

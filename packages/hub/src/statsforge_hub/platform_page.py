@@ -13,9 +13,17 @@ from tornado import web
 from . import audit
 from .claims import PLATFORM_GROUP
 from .job_access import is_account
-from .settings import DataRule, Settings, Team, storage_folder
+from .settings import DataRule, Settings, Team, amount, storage_folder
+from .usage import size
 
-SECTIONS = {"now": "Running now", "teams": "Teams", "packages": "Packs and packages", "rules": "Data rules"}
+SECTIONS = {
+    "now": "Running now",
+    "usage": "Usage",
+    "teams": "Teams",
+    "packages": "Packs and packages",
+    "rules": "Data rules",
+}
+PERIODS = {1: "Today", 7: "7 days", 30: "30 days", 90: "90 days", 365: "12 months"}
 
 
 def names(groups) -> set[str]:
@@ -181,6 +189,15 @@ class Look(_Page):
             about["said"] = {"session": "The session is stopping.", "run": "The run was stopped."}.get(
                 self.get_query_argument("stopped", "")
             )
+        if section == "usage":
+            usage, days = self.scheduler.usage, self.days()
+            about |= {
+                "days": days,
+                "periods": PERIODS,
+                "size": size,
+                "amount": amount,
+                "usage": self.used(seen, usage, days),
+            }
         if seen.everything:
             settings = self.statsforge
             about["platform"] = {
@@ -191,6 +208,32 @@ class Look(_Page):
             about["problem"] = getattr(self.scheduler.settings, "problem", "")
         self.set_header("Cache-Control", "no-store")
         self.finish(await self.render_template("platform.html", **about))
+
+    def days(self) -> int:
+        given = self.get_query_argument("days", "30")
+        return int(given) if given.isdecimal() and int(given) in PERIODS else 30
+
+    @staticmethod
+    def used(seen: Seen, usage, days: int) -> list[dict]:
+        found = []
+        for organization in seen.organizations():
+            teams = [team["about"] for team in organization["teams"]]
+            each = [{"about": team, "used": usage.of([team.key], days)} for team in teams]
+            whole = usage.of([team.key for team in teams], days) if len(teams) > 1 else None
+            found.append({"about": organization["about"], "teams": each, "whole": whole})
+        return found
+
+
+class Download(Look):
+    """The same by day, for a spreadsheet."""
+
+    @web.authenticated
+    async def get(self):
+        content = self.scheduler.usage.as_csv(self.seen().teams, self.days())
+        self.set_header("Content-Type", "text/csv; charset=utf-8")
+        self.set_header("Content-Disposition", 'attachment; filename="statsforge-usage.csv"')
+        self.set_header("Cache-Control", "no-store")
+        self.finish(content)
 
 
 class StopSession(_Page):
@@ -227,7 +270,8 @@ def handlers(scheduler) -> list:
     about = {"scheduler": scheduler}
     return [
         ("/platform", Look, about),
-        ("/platform/(teams|packages|rules)", Look, about),
+        ("/platform/(usage|teams|packages|rules)", Look, about),
+        ("/platform/usage.csv", Download, about),
         ("/platform/stop-session", StopSession, about),
         ("/platform/stop-run/([0-9a-f]+)", StopRun, about),
     ]

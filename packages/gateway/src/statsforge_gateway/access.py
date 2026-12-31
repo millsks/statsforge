@@ -148,6 +148,9 @@ class HubClient:
         """What was read and saved. Only a gateway can say."""
         await self._get_once("/statsforge/history/records", self._token, {"events": events})
 
+    async def sizes(self, schemas: dict[str, int]):
+        await self._get_once("/statsforge/usage/tables", self._token, {"schemas": schemas})
+
     async def repeat(self, run: str) -> dict:
         """Whether a run only repeats another one, and what that one read."""
         return await self._get(f"/statsforge/history/repeats/{quote(run, safe='')}", self._token)

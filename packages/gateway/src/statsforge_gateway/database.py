@@ -148,6 +148,17 @@ class Database:
                 if covered and not used:
                     log.error("Data rule %r matches no column in %s", rule.name, rule.schema)
 
+    def sizes(self, schemas: list[str]) -> dict[str, int]:
+        """How much room the tables of each schema take, with their indexes. An empty schema isn't in the answer."""
+        with self._transaction(Caller("statsforge", "", False), write=False) as connection:
+            rows = connection.execute(
+                "SELECT n.nspname, sum(pg_total_relation_size(c.oid))::bigint FROM pg_class c "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ANY(%s) AND c.relkind IN ('r', 'm') "
+                "GROUP BY 1",
+                [schemas],
+            )
+            return dict(rows.fetchall())
+
     def tables(self, caller, schema: str) -> list[str]:
         with self._transaction(caller, write=False) as connection:
             return self._tables(connection, schema)

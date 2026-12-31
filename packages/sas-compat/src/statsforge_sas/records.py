@@ -29,27 +29,30 @@ def _in_session() -> bool:
     return all(os.environ.get(name) for name in ("STATSFORGE_TEAM", "JUPYTERHUB_API_URL", "JUPYTERHUB_API_TOKEN"))
 
 
-def _tell(**body) -> str:
+def tell_hub(what: str, body: dict) -> dict | None:
     """Tell the hub, quickly or not at all. Nobody's work should stop because of a record of this kind."""
-    global _record
     if not _in_session():
-        return ""
+        return None
     certificate = os.environ.get("JUPYTERHUB_SSL_CERTFILE"), os.environ.get("JUPYTERHUB_SSL_KEYFILE")
     try:
         answer = requests.post(
-            f"{os.environ['JUPYTERHUB_API_URL']}/statsforge/history/reported",
-            json={"program": _PROGRAM, **body},
+            f"{os.environ['JUPYTERHUB_API_URL']}/statsforge/{what}",
+            json=body,
             headers={"Authorization": f"token {os.environ['JUPYTERHUB_API_TOKEN']}"},
             cert=certificate if all(certificate) else None,
             verify=os.environ.get("STATSFORGE_CA") or True,
             timeout=(3, 10),
         )
-        if answer.ok:
-            _record = answer.json()["record"]
-            return _record
-    except requests.RequestException, ValueError, KeyError:
-        pass
-    return ""
+        return answer.json() if answer.ok else None
+    except requests.RequestException, ValueError:
+        return None
+
+
+def _tell(**body) -> str:
+    global _record
+    if answer := tell_hub("history/reported", {"program": _PROGRAM, **body}):
+        _record = answer.get("record")
+    return _record if answer and _record else ""
 
 
 def describe():

@@ -32,6 +32,7 @@ LIVE = (
     "hub.keep_packages_days",
     "hub.max_hours",
     "hub.sessions_per_user",
+    "hub.usage_days",
     "kubernetes.home_size",
     "kubernetes.home_storage_class",
     "kubernetes.image",

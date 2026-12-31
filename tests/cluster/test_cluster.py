@@ -1,7 +1,9 @@
 """Try to cross team boundaries on a real cluster. `pixi run cluster-up` installs what this checks."""
 
 import contextlib
+import csv
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -632,6 +634,19 @@ def test_leaving_the_team_removes_an_idle_session(sessions, hub):
     entitle(hub, "ben", [])
     assert gone(sessions["ben"])
     assert sessions["ana"].works()
+
+
+def test_how_much_the_teams_use_is_known(sessions, url):
+    """Sessions measure themselves and the team's folder, and the data gateway measures the tables."""
+    pat, _ = steps.sign_in(url, "pat")
+
+    def known():
+        lines = csv.DictReader(io.StringIO(pat.get(f"{url}/hub/platform/usage.csv?days=1", timeout=30).text))
+        (fraud,) = [line for line in lines if line["team"] == "fraud-analytics"]
+        measured = fraud["folder_bytes"] and int(fraud["database_bytes"] or 0) and int(fraud["most_memory_bytes"])
+        return measured and int(fraud["people"]) >= 2
+
+    assert soon(known, 120)
 
 
 def test_settings_change_without_a_restart(sessions):
