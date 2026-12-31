@@ -246,9 +246,15 @@ def test_a_request_made_by_hand_is_checked_too(tmp_path):
             assert status == 404 and "Large files (Git LFS) don't work" in said
             assert (await ask("GET", "acme-fraud/reports/HEAD"))[0] == 404
             assert (await ask("GET", "login/oauth/authorize"))[0] == 404
+
             # Too much at once, whether or not the size is known at the start.
-            status, said = await ask("POST", "acme-fraud/reports/git-receive-pack", data=b"x" * (2 << 20))
-            assert status == 413 and "up to 1 MB" in said
+            async def pieces():
+                for _ in range(20):
+                    yield b"x" * (1 << 18)
+
+            for data in (b"x" * (5 << 20), pieces()):
+                status, said = await ask("POST", "acme-fraud/reports/git-receive-pack", data=data)
+                assert status == 413 and "up to 1 MB" in said
 
     asyncio.run(check())
 

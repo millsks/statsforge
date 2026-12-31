@@ -23,6 +23,7 @@ from .access import AccessDenied
 log = logging.getLogger("statsforge.git")
 CHUNK = 1 << 18
 MOST_ASKED = 64 << 20  # what a clone or fetch may send. It lists commits, and never files.
+MOST_DROPPED = 256 << 20
 FETCH, PUSH = "git-upload-pack", "git-receive-pack"
 SENT = ("Accept", "Accept-Encoding", "Content-Type", "Content-Encoding", "Content-Length", "Git-Protocol")
 RETURNED = ("Content-Type", "Content-Length", "Content-Encoding", "Cache-Control", "Expires", "Pragma")
@@ -152,8 +153,12 @@ class Git(web.RequestHandler):
         if self.pushing and not self.caller.can_write:
             raise GitError(403, "Readers can clone and pull, but not push.")
         self.most = self.server.push_limit_mb << 20 if self.pushing else MOST_ASKED
-        self.request.connection.set_max_body_size(self.most + (64 << 20))  # so that there is time to say why
-        self.check_size(int(self.request.headers.get("Content-Length") or 0))
+        # A little too much is read to the end and dropped. Git shows why only if it could send everything.
+        self.request.connection.set_max_body_size(self.most + MOST_DROPPED)
+        self.too_much = False
+        if int(self.request.headers.get("Content-Length") or 0) > self.most:
+            self.too_much = True
+            return
         self.credential = await self.find_credential()
         if self.pushing and self.server.client_id and not self.server.public_pushes:
             if await self.accounts.is_public(self.server, self.repository, self.credential["token"]):
@@ -172,16 +177,15 @@ class Git(web.RequestHandler):
                 raise GitError(403, f"{error} Connect your account at {connect}, then try again.") from None
             raise
 
-    def check_size(self, size: int):
-        if size > self.most:
-            limit = f"{self.most >> 20} MB"
-            raise GitError(413, f"One push can hold up to {limit}. Keep data out of Git, and in a library.")
-
     async def data_received(self, chunk):
+        self.received += len(chunk)
+        if self.received > self.most and not self.too_much:
+            self.too_much = True
+            self._stop()  # without its end, the server throws away what it got
+        if self.too_much:
+            return
         if self.sending is None:
             raise GitError(400, "Only Git itself can use this address.")
-        self.received += len(chunk)
-        self.check_size(self.received)
         putting = asyncio.ensure_future(self.sending.put(chunk))
         # If the server has already answered, nobody takes the rest anymore.
         await asyncio.wait([putting, self.asking], return_when=asyncio.FIRST_COMPLETED)
@@ -210,6 +214,9 @@ class Git(web.RequestHandler):
         await self.pass_on(answer)
 
     async def post(self, *_):
+        if self.too_much:
+            limit = f"{self.most >> 20} MB"
+            raise GitError(413, f"One push can hold up to {limit}. Keep data out of Git, and in a library.")
         if not self.asking.done():
             putting = asyncio.ensure_future(self.sending.put(None))
             await asyncio.wait([putting, self.asking], return_when=asyncio.FIRST_COMPLETED)
