@@ -128,7 +128,7 @@ class Git(web.RequestHandler):
     sending = asking = None
 
     def initialize(self, settings, hub, accounts, client):
-        self.statsforge, self.hub, self.accounts, self.client = settings, hub, accounts, client
+        self.statsforge, self.hub, self.accounts, self.client = settings.current, hub, accounts, client
 
     async def prepare(self):
         audit.begin(self.request.headers.get("traceparent"))
@@ -298,8 +298,6 @@ class NotGit(web.RequestHandler):
 
 
 def routes(settings, hub, client) -> list:
-    if not settings.git_servers:
-        return []
     context = {"settings": settings, "hub": hub, "accounts": Accounts(hub, client), "client": client}
     return [
         (r"/git/([a-z0-9-]+)/([^?]+?)/(info/refs|git-upload-pack|git-receive-pack)", Git, context),

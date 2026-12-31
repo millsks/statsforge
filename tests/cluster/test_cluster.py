@@ -634,6 +634,27 @@ def test_leaving_the_team_removes_an_idle_session(sessions, hub):
     assert sessions["ana"].works()
 
 
+def test_settings_change_without_a_restart(sessions):
+    """The ConfigMap changes in place. Kubernetes brings it to the containers, and each notices by itself."""
+
+    def app():
+        (pod,) = get("pods", "-l", "statsforge.dev/component=app", "--field-selector=status.phase=Running")["items"]
+        return pod["metadata"]["name"], [one["restartCount"] for one in pod["status"]["containerStatuses"]]
+
+    before, overlay = app(), HERE / "overlay"
+    settings = cluster.SECRETS / "statsforge.toml"
+    text = (overlay / "statsforge.toml").read_text()
+    title = 'title = "Fraud Analytics"'
+    assert title in text
+    settings.write_text(text.replace(title, f"{title}\nmax_hours = 100", 1))
+    files = (settings, overlay / "database-ca.crt")
+    cluster.apply("configmap statsforge-settings", *(f"--from-file={file}" for file in files))
+    changed = "organizations.retail-banking.teams.fraud-analytics.max_hours"
+    for container in ("hub", "gateway", "packages"):
+        assert soon(lambda name=container: changed in cluster.kubectl("logs", "deployment/statsforge", "-c", name), 180)
+    assert app() == before and sessions["ana"].works()
+
+
 def test_a_session_can_start_again_when_its_node_goes_away(sessions, url):
     """Someone empties a node for maintenance. The session on it ends, and its files are there on another node."""
     fay = sessions["fay"]

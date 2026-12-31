@@ -20,7 +20,9 @@
   <div class="container">
     <h1>{% if seen.everything %}Platform{% else %}Your teams{% endif %}</h1>
     <p>{% if platform %}{% for name, value in platform.items() %}{{ name }}: <strong>{{ value }}</strong>{% if not loop.last %} &middot; {% endif %}{% endfor %}.
-      {% endif %}Teams, limits and packs are changed in the settings file, and not here.</p>
+      {% endif %}Teams, limits and packs are changed in the settings file, and not here. Most changes there need no restart.</p>
+    {% if problem %}<div class="alert alert-warning" role="alert">
+      <strong>The settings file has changed, but the earlier settings are still in use.</strong> {{ problem }}</div>{% endif %}
     <ul class="nav nav-tabs mb-4">
       {% for name, title in sections.items() %}
         <li class="nav-item"><a class="nav-link{% if name == section %} active{% endif %}"

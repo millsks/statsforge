@@ -93,6 +93,8 @@ Statsforge sends no timings to a tracing system.
 | Event | When | More attributes, after `statsforge.` |
 | --- | --- | --- |
 | `service.start` | A part of Statsforge started, with these settings | `settings` |
+| `settings.change` | New settings came into use without a restart | `settings`, `changes`, `changed` |
+| `settings.refuse` | A changed settings file wasn't used, and why | Nothing more |
 | `sign-in` | Someone signed in, or was turned away | Nothing more |
 | `sign-out` | Someone signed out | Nothing more |
 | `session.start` | Someone started a session, or was turned away | `access` |
@@ -130,7 +132,8 @@ Statsforge sends no timings to a tracing system.
 | `release.rollback` | An earlier release came back into use | `commit` |
 | `sbom.make` | Someone made a list of packages | Nothing more |
 
-- **`service.start`** has the SHA-256 of the settings file. If it differs from the last start, an administrator has changed the settings. Your Git history says what changed.
+- **`service.start`** has the SHA-256 of the settings file. If it differs from the last record, an administrator has changed the settings.
+- **`settings.change`** comes from the hub and from each gateway. `changes` names up to 30 settings, and `changed` counts all of them. Your Git history has the values, and who changed them.
 - **`request.refused`** is about the hub. The gateways use their own events, with the result `refused`. `claimed` is the client that a pipeline or scheduler said it is, before anyone checked.
 - **`data.look`** is written only when it was refused or failed.
 - **`data.read`** covers PostgreSQL and object storage. SAS files are read straight from the shared drive, so the drive's own audit has those.

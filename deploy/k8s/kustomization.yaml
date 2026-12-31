@@ -10,3 +10,5 @@ configMapGenerator:
   - name: statsforge-settings
     files:
       - statsforge.toml
+    options:
+      disableNameSuffixHash: true # most changes need no restart: docs/guides/change-settings.md

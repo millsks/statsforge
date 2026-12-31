@@ -232,7 +232,7 @@ The hub accepts only tokens signed with a private key, such as `RS256` or `ES256
 Any of these stops the team's jobs:
 
 - **Take the entitlement away** at the identity provider, or disable the client. Running jobs stop within five minutes.
-- **Remove `jobs` from the team's settings,** and restart.
+- **Remove `jobs` from the team's settings.** Running jobs stop within a minute.
 
 ## Set up email
 
@@ -324,7 +324,7 @@ If your company runs everything from Autosys, Control-M or something else, let i
 ### Give the scheduler access
 
 1. Ask your IdP team for a client for the scheduler, with the client credentials grant, as for a [team's job account](#set-up-a-teams-job-account). It needs its own client ID, and an entitlement as `member` for each team whose jobs it runs.
-2. Name it in the team's settings, and restart:
+2. Name it in the team's settings:
 
 ```toml
 [organizations.retail-banking.teams.fraud-analytics.jobs]

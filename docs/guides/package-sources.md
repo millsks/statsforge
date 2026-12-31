@@ -26,7 +26,7 @@ username = "svc-statsforge"
 | `teams` | Organizations or teams that may use the source. Leave it out to allow everyone. |
 | `files` | For Python indexes that keep files at another address, the start of that address |
 
-Restart the application after changing the settings.
+A change [needs no restart](change-settings.md). People see a new source in sessions that start afterward.
 
 ## Choose who can use it
 

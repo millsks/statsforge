@@ -52,7 +52,7 @@ pixi run statsforge foundry build risk-modeling
 pixi run statsforge pack add risk-modeling --org commercial-banking
 ```
 
-`foundry new` adds the environment to `pixi.toml`. `foundry build` locks and installs it, then checks that a session can start in it. `pack add` turns it on, and `--org` allows it for one organization. Restart the hub to apply the change.
+`foundry new` adds the environment to `pixi.toml`. `foundry build` locks and installs it, then checks that a session can start in it. `pack add` turns it on, and `--org` allows it for one organization. The hub [notices the change](change-settings.md) by itself.
 
 ## See what is available
 
@@ -81,5 +81,5 @@ podman build --build-arg ENVIRONMENTS=visualization -t visualization .
 | | One image | A pack's own image |
 | --- | --- | --- |
 | To build and track | One | One more for each pack |
-| Changing a pack | Rebuild everything, and restart the hub | Rebuild that pack |
+| Changing a pack | Rebuild everything, and deploy the new image | Rebuild that pack |
 | Size | Grows with each pack | Each stays smaller |

@@ -231,6 +231,9 @@ class _Sender:
         self._timer = PeriodicCallback(self.send, EVERY * 1000)
         self._timer.start()
 
+    def stop(self):
+        self._timer.stop()
+
     async def send(self):
         """Send whatever waits. Jobs go on meanwhile, because this can take a while when the other side is slow."""
         if self._sending.locked():

@@ -21,8 +21,9 @@ from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 import aiohttp
 from statsforge_hub import audit, logs
 from statsforge_hub.certificates import CertificateError
+from statsforge_hub.live_settings import LiveSettings
 from statsforge_hub.secretfiles import SecretError, SecretFiles
-from statsforge_hub.settings import PACKAGES_PORT, Source, load_settings
+from statsforge_hub.settings import PACKAGES_PORT, Source
 from tornado import web
 from yarl import URL
 
@@ -202,7 +203,7 @@ def _origin(address: str) -> tuple:
 
 class Packages(web.RequestHandler):
     def initialize(self, settings, hub, shared, client, kept=None):
-        self.statsforge, self.hub, self.shared, self.client, self.kept = settings, hub, shared, client, kept
+        self.statsforge, self.hub, self.shared, self.client, self.kept = settings.current, hub, shared, client, kept
 
     caller = None
 
@@ -329,7 +330,7 @@ class Team(web.RequestHandler):
     """One team's channel. Its members publish to it, and the settings say who else can read which packages."""
 
     def initialize(self, settings, hub, store):
-        self.statsforge, self.hub, self.store = settings, hub, store
+        self.statsforge, self.hub, self.store = settings.current, hub, store
 
     caller = None
 
@@ -507,7 +508,7 @@ def make_client() -> aiohttp.ClientSession:
 
 
 async def serve():
-    settings = load_settings(os.environ["STATSFORGE_SETTINGS"])
+    settings = LiveSettings(os.environ["STATSFORGE_SETTINGS"])
     logs.setup(settings, "package-gateway")
     options = settings.package_gateway
     hub = HubClient.from_environment(settings, SecretFiles.from_environment().get("gateway-token"))
@@ -518,6 +519,8 @@ async def serve():
         app = make_app(settings, hub, shared, client, kept)
         audit.start(settings, "package-gateway")
         listen(app, settings, options, PACKAGES_PORT)
+        settings.follow(lambda old, new: shared.warn(new))
+        settings.watch()
         looking = asyncio.create_task(kept.look_often()) if kept else None  # noqa: F841 - or it could be forgotten
         await asyncio.Event().wait()
 

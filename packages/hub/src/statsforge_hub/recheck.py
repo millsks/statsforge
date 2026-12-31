@@ -78,12 +78,21 @@ class AccessRecheck:
 
 
 def stop_long_sessions(authenticator, users, longest, now=None):
-    """Stop sessions that have run for as long as their team allows. ``longest`` gives a team's hours."""
+    """Stop sessions that have run for as long as their team allows, or whose team is gone from the settings.
+
+    ``longest`` gives a team's hours. 0 is no limit, and None is no such team.
+    """
     now = now or datetime.now(UTC)
     for user in list(users.values()):
         for name in _sessions(user):
             spawner = user.spawners[name]
-            hours = 0 if is_account(user.name) else longest((spawner.user_options or {}).get("team", ""))
+            hours = longest((spawner.user_options or {}).get("team", ""))
+            if hours is None:
+                authenticator.log.warning("Stopping a session: the team of %s's is no longer set up", user.name)
+                authenticator.stop_session(user, name, "The team is no longer set up.")
+                continue
+            if is_account(user.name):
+                continue  # the scheduler has limits of its own
             started = spawner.orm_spawner.started
             if hours and started and now - started.replace(tzinfo=UTC) >= timedelta(hours=hours):
                 authenticator.log.warning("Stopping a session: %s's has run for %s hours", user.name, hours)

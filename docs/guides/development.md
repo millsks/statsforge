@@ -21,7 +21,7 @@
 
 All local data is in the `.dev` folder: the database, notebooks, team folders, generated passwords and the made-up users in `users.json`. Nothing is installed outside the repository, apart from Pixi's package cache.
 
-Restart `dev` after you change `statsforge.toml`. New teams get their database schema then.
+Most changes to `statsforge.toml` [need no restart](change-settings.md). A new team gets its database schema when `dev` starts again.
 
 Everything listens on 127.0.0.1 only. [Processes and ports](processes-and-ports.md) lists each part. PostgreSQL is on port 5433. To look inside it:
 

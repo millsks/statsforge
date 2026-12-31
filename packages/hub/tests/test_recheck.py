@@ -271,6 +271,18 @@ def test_only_sessions_past_their_teams_longest_time_stop():
     asyncio.run(run())
 
 
+def test_sessions_of_a_team_that_is_gone_from_the_settings_stop():
+    async def run():
+        site = Site([FRAUD, CREDIT])
+        for spawner in site.user.spawners.values():
+            spawner.orm_spawner = SimpleNamespace(started=None)
+        stop_long_sessions(site.authenticator, {1: site.user}, {FRAUD: 0}.get)
+        await asyncio.sleep(0.01)
+        assert site.stopped == [CREDIT]
+
+    asyncio.run(run())
+
+
 def test_only_claims_in_data_rules_are_passed_on():
     member, extra = "statsforge:retail-banking:fraud-analytics:member", "app:sees-accounts"
     authenticator = StatsforgeAuthenticator(data_claims={extra, member})

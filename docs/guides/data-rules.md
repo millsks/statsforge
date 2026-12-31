@@ -2,7 +2,7 @@
 
 By default, everyone on a team can read all of its tables. Data rules hide part of a table from people who don't have a certain claim. You need no extra database roles.
 
-Put rules in `statsforge.toml` and restart Statsforge. Each has a name, which appears in the audit log.
+Put rules in `statsforge.toml`. They apply [within seconds](change-settings.md), in running sessions too. Each has a name, which appears in the audit log.
 
 ```toml
 # Account numbers show only their last four digits, and nobody sees the SSN, without the first claim.

@@ -1,6 +1,7 @@
 """Settings file and pack catalog. Both are checked when the hub starts."""
 
 import hashlib
+import os
 import re
 import tomllib
 from dataclasses import dataclass, field, replace
@@ -237,6 +238,11 @@ class Settings:
     audit: dict = field(default_factory=dict)  # folder, for a copy of the audit records in files
     fingerprint: str = ""  # of the file these came from, which may have changed since
 
+    @property
+    def current(self) -> Settings:
+        """Themselves. ``LiveSettings`` has the ones of this moment."""
+        return self
+
     def git_for(self, team: Team) -> dict | None:
         """What a session needs to know to use Git."""
         if not team.git:
@@ -336,6 +342,11 @@ def load_packs(directory: Path) -> dict[str, Pack]:
             raise SettingsError(f"{manifest}: name must be a slug that matches its folder")
         packs[pack.name] = pack
     return packs
+
+
+def _place(path: Path) -> str:
+    """A full path that keeps its links, because Kubernetes changes a mounted file by changing where a link leads."""
+    return os.path.abspath(path)
 
 
 def _positive(where: str, data: dict, key: str, default):
@@ -484,7 +495,7 @@ def _email(options: dict, folder: Path) -> Email | None:
     domains = options.get("domains")
     if not isinstance(domains, list) or not domains or not all(isinstance(one, str) and one for one in domains):
         raise SettingsError("email.domains: list the domains that may get email, such as example.com")
-    ca_file = str((folder / options["ca_file"]).resolve()) if options.get("ca_file") else ""
+    ca_file = _place(folder / options["ca_file"]) if options.get("ca_file") else ""
     domains = tuple(sorted(one.lower().lstrip("@") for one in domains))
     email = Email(server, port, options.get("sender", ""), domains, security, options.get("username", ""), ca_file)
     if not isinstance(email.sender, str) or not _ADDRESS.fullmatch(email.sender):
@@ -517,7 +528,7 @@ def _channels(data: dict, organizations: dict, folder: Path) -> dict[str, Channe
             raise SettingsError(f"{where}: teams is a list of organizations and teams from this file")
         if not all(isinstance(one, dict) for one in (channel.headers, channel.body, channel.body_works)):
             raise SettingsError(f"{where}: headers, body and body_works are tables")
-        ca_file = str((folder / channel.ca_file).resolve()) if channel.ca_file else ""
+        ca_file = _place(folder / channel.ca_file) if channel.ca_file else ""
         channels[name] = replace(channel, teams=tuple(channel.teams), ca_file=ca_file)
     return channels
 
@@ -563,7 +574,7 @@ def _audit(data: dict, folder: Path) -> dict:
         return {}
     if set(data) != {"folder"} or not isinstance(data["folder"], str) or not data["folder"]:
         raise SettingsError("audit: set only the folder, or leave it out")
-    return {"folder": str((folder / data["folder"]).resolve())}
+    return {"folder": _place(folder / data["folder"])}
 
 
 def _vulnerabilities(data: dict) -> dict:
@@ -630,7 +641,7 @@ def _team_packages(data: dict, sources: dict, organizations: dict, folder: Path)
             if one not in teams and one not in organizations:
                 raise SettingsError(f"{where}: no organization or team called {one!r}")
         share.append(rule)
-    return {"folder": str((folder / data["folder"]).resolve()), "share": tuple(share)}
+    return {"folder": _place(folder / data["folder"]), "share": tuple(share)}
 
 
 def _copies(gateway: dict, organizations: dict, storage: dict, folder: Path):
@@ -646,7 +657,7 @@ def _copies(gateway: dict, organizations: dict, storage: dict, folder: Path):
     if not isinstance(place, str) or not place:
         raise SettingsError("data.copies: use a folder, or an address such as s3://bucket/folder")
     if not place.startswith("s3://"):
-        gateway["copies"] = str((folder / place).resolve())
+        gateway["copies"] = _place(folder / place)
         return
     if not storage:
         raise SettingsError("data.copies: set object_storage too, because the copies go there")
@@ -669,7 +680,7 @@ def _package_copies(gateway: dict, organizations: dict, folder: Path):
         return
     if not isinstance(place, str) or not place or "://" in place:
         raise SettingsError("package_gateway.copies: use a folder")
-    gateway["copies"] = str((folder / place).resolve())
+    gateway["copies"] = _place(folder / place)
 
 
 def storage_folder(library: dict) -> str:
@@ -702,7 +713,7 @@ def _object_storage(options: dict, organizations: dict, folder: Path) -> dict:
                 )
     found = {**options, "endpoint": endpoint}
     if "ca_file" in options:
-        found["ca_file"] = str((folder / options["ca_file"]).resolve())
+        found["ca_file"] = _place(folder / options["ca_file"])
         if not Path(found["ca_file"]).is_file():
             raise SettingsError(f"object_storage.ca_file: there is no file at {found['ca_file']}")
     return found
@@ -825,7 +836,7 @@ def _projects(data: dict, sources: dict[str, Source]) -> dict:
 
 
 def load_settings(path: str | Path) -> Settings:
-    path = Path(path).resolve()
+    path = Path(os.path.abspath(path))  # a link stays one, because Kubernetes changes where it leads
     content = path.read_bytes()
     data = tomllib.loads(content.decode())
     hub = {

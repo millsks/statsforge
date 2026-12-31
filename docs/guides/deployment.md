@@ -114,7 +114,7 @@ The settings expect the first Service to be called `statsforge`. If your chart n
 | `package_gateway.url` | `https://my-release-statsforge:8083` |
 | `kubernetes.sessions_service` | `my-release-statsforge-sessions` |
 
-Restart the pod after any change to `statsforge.toml`. A checksum of the ConfigMap in the pod's annotations does that automatically.
+Most changes to `statsforge.toml` [need no restart](change-settings.md#on-kubernetes), if your chart changes the ConfigMap in place. To restart the pod for each change instead, put a checksum of the ConfigMap in the pod's annotations.
 
 ## Permissions
 
