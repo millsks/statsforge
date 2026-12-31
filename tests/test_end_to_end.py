@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import csv
 import functools
 import hashlib
 import http.server
@@ -1801,3 +1802,46 @@ def test_settings_change_without_a_restart(site):
         stop_all(url, "ana")
         users.write_text(people)
         change(until=lambda: "7 hours at the latest" not in pat.get(f"{page}/teams").text)
+
+
+def test_how_much_each_team_uses(site):
+    """The hub counts sessions, a session measures itself and the team's folder, and the gateway measures tables."""
+    url, folder = site
+    pat, _ = sign_in(url, "pat")
+    cam, _ = sign_in(url, "cam")
+    ana = stop_all(url, "ana")
+    page = f"{url}/hub/platform/usage"
+    assert isinstance(start(ana, url, "ana", FRAUD), str)
+
+    def used(browser, team):
+        lines = csv.DictReader(io.StringIO(browser.get(f"{page}.csv?days=1", timeout=30).text))
+        return next((line for line in lines if line["team"] == team), {})
+
+    wanted = "people", "most_sessions", "most_memory_bytes", "database_bytes"
+    for _ in range(200):
+        found = used(pat, "fraud-analytics")
+        # An empty folder has a size too, which is 0.
+        if all(int(found.get(name) or 0) for name in wanted) and found["folder_bytes"]:
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError(found)
+    assert int(found["most_memory_bytes"]) > 50_000_000  # JupyterLab alone needs more
+    shown = pat.get(page, timeout=30).text
+    assert "Retail Banking" in shown and "Commercial Banking" in shown and "ana" not in shown.split("<main")[-1]
+    shown = cam.get(page, timeout=30).text
+    assert "Fraud Analytics" in shown and "Credit Risk" not in shown and not used(cam, "credit-risk")
+    assert ana.get(page).status_code == ana.get(f"{page}.csv").status_code == 403
+
+    # Only the gateway speaks for the database.
+    environment = session_environment(folder, "ana", FRAUD)
+    address = f"{environment['JUPYTERHUB_API_URL']}/statsforge/usage"
+    given = {
+        "headers": {"Authorization": f"token {environment['JUPYTERHUB_API_TOKEN']}"},
+        "cert": (environment["JUPYTERHUB_SSL_CERTFILE"], environment["JUPYTERHUB_SSL_KEYFILE"]),
+        "verify": environment["STATSFORGE_CA"],
+    }
+    assert requests.post(f"{address}/tables", json={"schemas": {"fraud": 1}}, timeout=30, **given).status_code == 403
+    for wrong in ({}, {"memory": -1}, {"memory": "much"}, {"memory": 1, "folder": 1 << 70}):
+        assert requests.post(address, json=wrong, timeout=30, **given).status_code == 400, wrong
+    stop_all(url, "ana")

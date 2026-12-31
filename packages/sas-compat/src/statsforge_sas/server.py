@@ -17,6 +17,9 @@ def _link_jupyter_server_extension(server):
 
 
 def _load_jupyter_server_extension(server):
+    from . import usage  # it needs Jupyter Server, which people's own projects may not have
+
+    usage.watch()
     if os.environ.get("STATSFORGE_JOB"):
         try:
             write_credentials()

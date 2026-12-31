@@ -115,6 +115,7 @@ class Scheduler:
         self.log = authenticator.log
         self.tidy = []  # more to do once an hour
         self.history = None  # what remembers how results were made
+        self.usage = None  # what counts how much each team uses
         self._looking, self._tidied, self._hub_is_up = asyncio.Lock(), 0.0, False
 
     def start(self):
@@ -369,6 +370,8 @@ class Scheduler:
         result = audit.SUCCESS if state == SUCCEEDED or by else audit.FAILED
         about = {"target": run["job_name"], "run": run["id"], "state": state, "reason": reason, "result": result}
         audit.write("job.end", by or audit.SYSTEM, run["team"], **about)
+        if self.usage:
+            self.usage.run_ended(run, state)
 
     async def stop(self, run: dict, by: str) -> bool:
         if not self.store.change_run(run["id"], state=STOPPED, reason=f"Stopped by {by}."):

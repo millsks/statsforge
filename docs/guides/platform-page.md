@@ -27,11 +27,39 @@ The hub asks your identity provider again [every five minutes](entitlements.md#w
 | Tab | Shows |
 | --- | --- |
 | Running now | Each session with its person, team, pack and last use. Each run of a job that is going or waiting. How many sessions each team has open, next to its limit. |
+| Usage | What each organization and team [has used](#usage), over a day or up to 12 months |
 | Teams | Limits, libraries, package sources, Git, data rules, and how long records and copies are kept |
 | Packs and packages | Which packs are turned on, with their versions. Where packages come from, and which teams may use each source. |
 | Data rules | Which tables have hidden rows or columns, and who sees them anyway |
 
 It shows no passwords, and none of a team's data.
+
+## Usage
+
+| Column | Meaning |
+| --- | --- |
+| People | How many different people had a session. Someone who works in two teams of an organization counts once in **Together**. |
+| Session hours, Job hours | How long sessions and runs of jobs took, added up |
+| Most sessions | The most at the same time, next to the team's limit |
+| Most memory | The most that one session or run used, next to the limit for each |
+| Reserved | The memory set aside for sessions and runs (`mem_request`), times the hours they ran. Your cluster keeps it free for them whether they use it or not. |
+| Runs | Runs of jobs that ended, and how many failed |
+| Team folder, Database | Their size when last measured, about once a day. The database's includes indexes. |
+
+**Download by day** has the same numbers for each team and day, as a CSV file for a spreadsheet or a report on costs.
+
+- **Days are in UTC.**
+- **The hub counts sessions once a minute,** so one that is open for less can be missing.
+- **Memory and the folder's size come from sessions.** Someone who knows how could make theirs report something else, so don't use these two for billing. The rest comes from the hub and the database.
+- **Object storage and SAS drives aren't measured,** and neither are people's home folders.
+- **Names are kept to count people,** and the page and the file only show how many there were.
+
+Numbers are kept for 400 days. To change that:
+
+```toml
+[hub]
+usage_days = 90  # or 0 to keep them forever
+```
 
 ## Stop a session or a run
 

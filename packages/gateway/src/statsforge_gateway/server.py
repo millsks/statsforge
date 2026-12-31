@@ -13,6 +13,7 @@ from statsforge_hub.live_settings import LiveSettings
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import GATEWAY_PORT, storage_folder
 from tornado import web
+from tornado.httpclient import HTTPClientError
 
 from .access import AccessDenied, HubClient, find_target, is_run, listen, record
 from .database import NEW_NAME, Database
@@ -255,6 +256,21 @@ async def serve():
         if "s3" in stores:
             await run(None, stores["s3"].check, [storage_folder(library) for library in settings.libraries("s3")])
 
+    async def measure():
+        """Say once a day how large each team's tables are. The first time is soon, in case that never comes."""
+        pause = 60
+        while True:
+            await asyncio.sleep(pause)
+            schemas = sorted({library["schema"] for library in settings.libraries("postgres")})
+            try:
+                sizes = await asyncio.get_running_loop().run_in_executor(None, database.sizes, schemas)
+                await hub.sizes(dict.fromkeys(schemas, 0) | sizes)
+                pause = 24 * 3600
+            except (RequestError, HTTPClientError, OSError) as error:
+                log.warning("The size of the tables isn't known: %s", error)
+                pause = 300
+
+    measuring = asyncio.ensure_future(measure())
     checks = set()
 
     def settings_changed(old, new):
@@ -269,6 +285,7 @@ async def serve():
         await asyncio.Event().wait()
     finally:
         tidying.cancel()
+        measuring.cancel()
         await history.stop()
         repeats.close()
         database.close()

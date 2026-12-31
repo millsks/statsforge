@@ -371,6 +371,11 @@ def _memory(where: str, name: str, value) -> int:
     return int(float(found[1]) * 1024 ** ("KMGT".index(found[2]) + 1))
 
 
+def amount(memory: str) -> int:
+    """In bytes, for something that was checked before."""
+    return _memory("memory", "limit", memory)
+
+
 def _size(where: str, name: str, value) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"[1-9]\d*[MGTP]i?", value):
         raise SettingsError(f"{where}: {name} must be an amount of storage, such as 50Gi")
@@ -847,8 +852,10 @@ def load_settings(path: str | Path) -> Settings:
         "history_days": 0,
         "keep_inputs_days": 0,
         "keep_packages_days": 0,
+        "usage_days": 400,
         **data.get("hub", {}),
     }
+    _hours("hub", "usage_days", hub)
     app_schema = hub["db_schema"]
     if not isinstance(app_schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", app_schema):
         raise SettingsError("hub.db_schema: use lowercase letters, numbers and underscores")
