@@ -26,6 +26,8 @@ from statsforge_hub.jobs_api import handlers as job_handlers
 from statsforge_hub.live_settings import LiveSettings
 from statsforge_hub.pages import PageStore, Reader
 from statsforge_hub.pages_api import handlers as page_handlers
+from statsforge_hub.programs import ProgramStore
+from statsforge_hub.programs_api import handlers as program_handlers
 from statsforge_hub.releases_api import handlers as release_handlers
 from statsforge_hub.sbom import Sboms
 from statsforge_hub.sbom_api import handlers as sbom_handlers
@@ -105,6 +107,7 @@ c.JupyterHub.template_vars = {
     for name in ("statsforge_logo", "statsforge_logo_dark", "statsforge_icon")
 }
 c.JupyterHub.template_vars["statsforge_git"] = lambda user: bool(settings.git_servers)  # JupyterHub calls it
+c.JupyterHub.template_vars["statsforge_works"] = lambda user: bool(user) and not Reader.of(user).only_reads
 c.JupyterHub.template_vars["statsforge_may_look"] = platform_page.may_look
 
 # Sign-in
@@ -185,6 +188,7 @@ def start_scheduler(app):
         *history_handlers(history, schedulers[0]),
         *sbom_handlers(schedulers[0], history, sboms),
         *page_handlers(schedulers[0], pages),
+        *program_handlers(schedulers[0], ProgramStore(c.JupyterHub.db_url)),
         *usage_handlers(schedulers[0], usage),
         *platform_page.handlers(schedulers[0]),
     ]

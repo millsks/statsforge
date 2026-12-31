@@ -1,0 +1,30 @@
+{% extends "page.html" %}
+{% block main %}
+  <div class="container">
+    <p class="mb-1"><a href="{{ place }}">SAS programs</a></p>
+    <h1>{{ team.title }}</h1>
+    <ul class="nav nav-pills flex-wrap mb-3">
+      <li class="nav-item"><a class="nav-link py-1{% if not chosen %} active{% endif %}" href="{{ place }}/{{ team.key }}">All {{ counts.values() | sum }}</a></li>
+      {% for state in STATES if counts[state] %}
+        <li class="nav-item"><a class="nav-link py-1{% if chosen == state %} active{% endif %}" {% if chosen == state %}aria-current="true"{% endif %}
+          href="{{ place }}/{{ team.key }}?state={{ state | urlencode }}">{{ state | capitalize }} {{ counts[state] }}</a></li>
+      {% endfor %}
+    </ul>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th scope="col">Program</th><th scope="col">State</th><th scope="col">Owner</th>
+          <th scope="col" class="d-none d-md-table-cell">Effort</th><th scope="col" class="d-none d-md-table-cell">Matching cycles</th>
+          <th scope="col" class="d-none d-md-table-cell">Changed</th></tr></thead>
+        <tbody>
+          {% for one in programs %}
+            <tr><td><a href="{{ place }}/{{ team.key }}/{{ one.id }}">{{ one.name }}</a></td><td>{{ one.state | capitalize }}</td>
+              <td>{{ one.owner }}</td><td class="d-none d-md-table-cell">{{ one.effort | capitalize }}</td>
+              <td class="d-none d-md-table-cell">{% if one.row is defined %}{{ one.row }} of {{ needed }}{% endif %}</td>
+              <td class="d-none d-md-table-cell">{{ one.updated.strftime("%Y-%m-%d") }}</td></tr>
+          {% else %}<tr><td colspan="6">None.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if more > 0 %}<p>And {{ more }} more. Choose a state above to see fewer.</p>{% endif %}
+  </div>
+{% endblock main %}

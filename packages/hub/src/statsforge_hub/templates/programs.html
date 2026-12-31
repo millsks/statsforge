@@ -1,0 +1,28 @@
+{% extends "page.html" %}
+{% block main %}
+  <div class="container">
+    <h1>SAS programs</h1>
+    <p>How far each team is with moving its SAS programs to Python.</p>
+    {% if rows %}
+      <div class="table-responsive">
+        <table class="table align-middle">
+          <thead><tr><th scope="col">Team</th><th scope="col">Python in charge</th>
+            {% for state in STATES %}<th scope="col" class="d-none d-lg-table-cell text-end">{{ state | capitalize }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            {% for row in rows %}
+              <tr><th scope="row"><a href="{{ place }}/{{ row.team.key }}">{{ row.team.title }}</a></th>
+                <td style="min-width: 160px">
+                  <div class="progress" role="progressbar" aria-label="{{ row.team.title }}" aria-valuenow="{{ row.share }}" aria-valuemin="0" aria-valuemax="100" style="height: 8px">
+                    <div class="progress-bar" style="width: {{ row.share }}%; background: var(--sf-main)"></div></div>
+                  <span class="small">{{ row.done }} of {{ row.all }}</span></td>
+                {% for state in STATES %}<td class="d-none d-lg-table-cell text-end">{{ row.counts[state] }}</td>{% endfor %}</tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p>No list yet. A member of the team makes one in a notebook, from the scanner's results:
+        <code>programs.add("scan.csv")</code></p>
+    {% endif %}
+  </div>
+{% endblock main %}

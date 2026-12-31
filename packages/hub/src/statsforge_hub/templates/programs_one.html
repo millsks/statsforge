@@ -1,0 +1,55 @@
+{% extends "page.html" %}
+{% macro named(output) %}{% if output %}{{ output }}{% else %}The output{% endif %}{% endmacro %}
+{% block main %}
+  <div class="container">
+    <p class="mb-1"><a href="{{ place }}">SAS programs</a> / <a href="{{ place }}/{{ team.key }}">{{ team.title }}</a></p>
+    <h1 class="h2 text-break">{{ program.name }}</h1>
+    {% if problem %}<div class="alert alert-warning" role="alert">{{ problem }}</div>{% endif %}
+    <dl class="row">
+      <dt class="col-sm-3">State</dt><dd class="col-sm-9">{{ program.state | capitalize }}</dd>
+      <dt class="col-sm-3">Owner</dt><dd class="col-sm-9">{{ program.owner or "Nobody yet" }}</dd>
+      <dt class="col-sm-3">Replaced by</dt><dd class="col-sm-9">{{ program.python or "Nothing yet" }}</dd>
+      <dt class="col-sm-3">Effort</dt><dd class="col-sm-9">{{ (program.effort or "Not known") | capitalize }}{% if program.why %}: {{ program.why }}{% endif %}</dd>
+      {% if program.since %}<dt class="col-sm-3">Matching cycles in a row</dt>
+        <dd class="col-sm-9">{{ row | length }} of {{ needed }}{% if row %} ({{ row | map(attribute="name") | join(", ") }}){% endif %}</dd>{% endif %}
+      {% if program.approved_by %}<dt class="col-sm-3">Approved</dt>
+        <dd class="col-sm-9">By {{ program.approved_by }}, {{ program.approved_at.strftime("%Y-%m-%d %H:%M") }} UTC, based on
+          {% for number in program.evidence %}<a href="{{ place }}/{{ team.key }}/{{ program.id }}/{{ number }}">comparison {{ number }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+      {% if program.kept %}<dt class="col-sm-3">Kept</dt><dd class="col-sm-9">{{ program.kept }}</dd>{% endif %}
+    </dl>
+    {% if program.state in (SWITCHED, RETIRED) and cycles and not cycles[0].matches %}
+      <div class="alert alert-danger" role="alert">The latest cycle, {{ cycles[0].name }}, doesn't match, although the Python version is in charge.</div>{% endif %}
+    {% if program.state == WAITING %}
+      <section class="card mb-4"><div class="card-body">
+        <h2 class="h5">{{ program.asked_by }} asks for approval to switch to the Python version</h2>
+        {% if may_decide and not worked %}
+          {% if checks | rejectattr("from_file") | list %}<div class="alert alert-warning">Some comparisons weren't made with a SAS file, so nothing shows that those numbers came from SAS. Ask {{ program.asked_by }} about them.</div>{% endif %}
+          <p>Look at the comparisons below first. Afterward the SAS version can be turned off.</p>
+          <form method="post">
+            <input type="hidden" name="_xsrf" value="{{ xsrf }}">
+            <label class="form-label" for="note">Note. It's needed if you don't approve.</label>
+            <input class="form-control mb-2" id="note" name="note" maxlength="1000">
+            <button class="btn btn-primary" name="step" value="approve">Approve the switch</button>
+            <button class="btn btn-outline-danger" name="step" value="refuse">Don't approve</button>
+          </form>
+        {% elif may_decide %}<p class="mb-0">Someone else has to decide, because you own it or have worked on it.</p>
+        {% else %}<p class="mb-0">A member of the team who didn't work on it has to decide.</p>{% endif %}
+      </div></section>
+    {% endif %}
+    <h2 class="h4">Comparisons with SAS</h2>
+    {% if checks %}
+      <div class="table-responsive mb-4"><table class="table table-sm">
+        <thead><tr><th scope="col">Cycle</th><th scope="col">What</th><th scope="col">Result</th><th scope="col">Values</th>
+          <th scope="col" class="d-none d-md-table-cell">By</th><th scope="col" class="d-none d-md-table-cell">When</th><th scope="col"></th></tr></thead>
+        <tbody>{% for one in checks %}
+          <tr><td>{{ one.cycle }}</td><td>{{ named(one.output) }}</td><td>{% if one.matches %}Matches{% else %}<strong>Doesn't match</strong>{% endif %}{% if not one.from_file %}<div class="small text-secondary">Not from a SAS file</div>{% endif %}</td>
+            <td>{{ "{:,}".format(one.compared) }}{% if one.different %}, {{ "{:,}".format(one.different) }} different{% endif %}</td>
+            <td class="d-none d-md-table-cell">{% if one.job %}the job {{ one.job }}{% else %}{{ one.person }}{% endif %}</td>
+            <td class="d-none d-md-table-cell">{{ one.at.strftime("%Y-%m-%d %H:%M") }}</td>
+            <td><a href="{{ place }}/{{ team.key }}/{{ program.id }}/{{ one.id }}">Report {{ one.id }}</a></td></tr>
+        {% endfor %}</tbody></table></div>
+    {% else %}<p>None yet.</p>{% endif %}
+    <h2 class="h4">What happened</h2>
+    <ul>{% for one in log %}<li>{{ one.at.strftime("%Y-%m-%d %H:%M") }}, {{ one.person }}: {{ one.what }}</li>{% endfor %}</ul>
+  </div>
+{% endblock main %}

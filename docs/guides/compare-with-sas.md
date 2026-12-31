@@ -36,6 +36,8 @@ The report says what was compared, with which settings and software, and when. F
 
 **Reports contain data.** They show up to 50 differences, with their keys. Use `result.report("check.html", values=False)` to leave values and keys out.
 
+To follow a program until its SAS version is turned off, [keep each comparison with it](retire-sas-programs.md).
+
 ## What counts as the same
 
 | Data | Rule |
