@@ -15,7 +15,6 @@ from tornado.httpclient import HTTPClientError
 log = logging.getLogger("statsforge.history")
 MOST_WAITING = 100_000  # records, while the hub is away
 PATIENCE = 15  # seconds that a save waits for its record
-ACCOUNT = "job:"  # scheduled jobs run as names that start like this
 PROGRAM = re.compile(r"[0-9a-f]{32}")  # what a session's library calls the program that asks
 
 

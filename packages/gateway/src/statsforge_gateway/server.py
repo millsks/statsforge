@@ -12,11 +12,11 @@ from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import GATEWAY_PORT, load_settings, storage_folder
 from tornado import web
 
-from .access import AccessDenied, HubClient, find_target, listen
+from .access import AccessDenied, HubClient, find_target, is_run, listen
 from .database import NEW_NAME, Database
 from .history import History, asked, moment
 from .objects import ObjectStorage
-from .repeats import Copies, Repeats, is_run, rules_for
+from .repeats import Copies, Repeats, rules_for
 from .rules import RequestError, View
 
 log = logging.getLogger("statsforge.gateway")

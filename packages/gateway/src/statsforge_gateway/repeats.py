@@ -18,20 +18,16 @@ from pathlib import Path
 import pyarrow as pa
 from pyarrow import fs
 
-from .history import ACCOUNT, Fingerprint, asked, of_bytes
+from .access import RUN, is_run
+from .history import Fingerprint, asked, of_bytes
 from .objects import ObjectStorage
 from .rules import RequestError
 
 log = logging.getLogger("statsforge.repeats")
-RUN = "run-"  # what a job's session is called, followed by the run's ID
 SCRATCH_FOR = 26 * 3600  # seconds; longer than a run usually takes
 UNUSED_AFTER = 2 * 3600  # a copy's record can arrive a little later than the copy
 CHUNK = 1 << 20
 FOLDER = "saved"
-
-
-def is_run(caller) -> bool:
-    return caller.username.startswith(ACCOUNT) and caller.server.startswith(RUN)
 
 
 class Copies:

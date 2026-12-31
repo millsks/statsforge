@@ -43502,6 +43502,7 @@ packages:
   - oauthenticator>=17,<18 ; sys_platform != 'win32'
   - psycopg2 ; sys_platform != 'win32'
   - pyjwt ; sys_platform != 'win32'
+  - pyyaml ; sys_platform != 'win32'
   - sqlalchemy
   - tornado>=6
   - traitlets
