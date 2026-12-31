@@ -4,6 +4,7 @@ import asyncio
 import io
 import os
 import re
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -99,7 +100,7 @@ def test_only_runs_can_be_repeated_runs():
 
 def test_copies_are_kept_once_and_checked(tmp_path):
     copies = Copies(str(tmp_path / "copies"), None)
-    assert (tmp_path / "copies").stat().st_mode & 0o077 == 0
+    assert sys.platform == "win32" or (tmp_path / "copies").stat().st_mode & 0o077 == 0
     stream = body(pd.DataFrame({"n": [1, 2, 3]}))
     name = copies.save("retail/fraud", stream)
     assert copies.save("retail/fraud", stream) == name
@@ -130,6 +131,13 @@ def test_copies_go_when_no_record_needs_them(tmp_path):
     repeats = Repeats(Hub(unused=(names[0], names[2])), copies, NAME)
     asyncio.run(repeats.look_at_copies())
     assert [files[name].exists() for name in names] == [False, True, True]
+    # Old data that is read again counts as new, and what a stopped gateway left behind goes.
+    left = files[names[1]].with_suffix(".arrow.1.part")
+    left.write_text("half")
+    os.utime(left, (time.time() - 9000,) * 2)
+    assert copies.save("retail/fraud", body(pd.DataFrame({"n": [1]}))) == names[1]
+    copies.delete("retail/fraud", names[1])
+    assert copies.old() == {} and files[names[1]].exists() and not left.exists()
     repeats.close()
 
 

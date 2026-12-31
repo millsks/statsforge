@@ -8,9 +8,11 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import shutil
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 import pyarrow as pa
@@ -40,6 +42,7 @@ class Copies:
         self._folder, self._storage = place.removeprefix("s3://").rstrip("/"), storage
         if not self._bucket:
             Path(self._folder).mkdir(parents=True, exist_ok=True, mode=0o700)
+            self._folder = Path(self._folder).as_posix()  # listings have / on Windows too
 
     def _files(self) -> fs.FileSystem:
         return self._storage.files() if self._bucket else fs.LocalFileSystem()
@@ -53,16 +56,18 @@ class Copies:
         path = self._path(team, name)
         try:
             files = self._files()
-            if files.get_file_info(path).type == fs.FileType.File:
-                return name
+            found = files.get_file_info(path)
+            if found.type == fs.FileType.File and not _is_old(found):
+                return name  # an old one is written again, so that it isn't deleted before its new record arrives
+            part = path if self._bucket else f"{path}.{uuid.uuid4().hex}.part"  # two jobs can save the same one at once
             if not self._bucket:
                 files.create_dir(path.rpartition("/")[0])
             stream.seek(0)
-            with files.open_output_stream(path if self._bucket else f"{path}.part") as target:
+            with files.open_output_stream(part) as target:
                 while chunk := stream.read(CHUNK):
                     target.write(chunk)
             if not self._bucket:  # so that nobody ever finds half of one
-                files.move(f"{path}.part", path)
+                os.replace(part, path)
         except OSError as error:
             log.error("Can't keep a copy of what a job read: %s", error)
             raise RequestError(503, "The copy that this team has to keep of its data couldn't be saved.") from None
@@ -84,14 +89,22 @@ class Copies:
         found = {}
         files = self._files()
         for item in files.get_file_info(fs.FileSelector(self._folder, recursive=True, allow_not_found=True)):
-            if item.type == fs.FileType.File and time.time() - item.mtime_ns / 1e9 > UNUSED_AFTER:
+            if item.type == fs.FileType.File and _is_old(item):
+                if item.path.endswith(".part"):  # the gateway stopped while it wrote this one
+                    files.delete_file(item.path)
                 parts = item.path.removeprefix(self._folder).strip("/").split("/")
                 if len(parts) == 4 and parts[3].endswith(".arrow"):
                     found.setdefault("/".join(parts[:2]), []).append(parts[3].removesuffix(".arrow"))
         return found
 
     def delete(self, team: str, name: str):
-        self._files().delete_file(self._path(team, name))
+        files, path = self._files(), self._path(team, name)
+        if _is_old(files.get_file_info(path)):  # unless a job has just read the same data again
+            files.delete_file(path)
+
+
+def _is_old(item: fs.FileInfo) -> bool:
+    return item.type == fs.FileType.File and time.time() - item.mtime_ns / 1e9 > UNUSED_AFTER
 
 
 class _Scratch(ObjectStorage):
