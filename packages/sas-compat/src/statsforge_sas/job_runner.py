@@ -16,6 +16,7 @@ from pathlib import Path
 import requests
 
 from .jobs import ask_hub
+from .releases import unpack
 
 EVERY = 15  # seconds between reports of the log
 MOST_LOG, MOST_OUTPUT = 1 << 20, 20 << 20
@@ -59,7 +60,10 @@ def run(ask, home: Path, every: float = EVERY):
     folder = home / "job"
     folder.mkdir(parents=True, exist_ok=True)
     file, result, log = folder / job["file"], home / "job-output.ipynb", home / "job.log"
-    file.write_bytes(base64.b64decode(job["code"]))
+    if job.get("bundle"):  # everything that the release holds, so its programs can use each other
+        unpack(base64.b64decode(job["bundle"]), folder)
+    else:
+        file.write_bytes(base64.b64decode(job["code"]))
     notebook = file.suffix == ".ipynb"
     command = [sys.executable, "-u", str(file)]
     if notebook:
@@ -71,6 +75,9 @@ def run(ask, home: Path, every: float = EVERY):
         "STATSFORGE_JOB_TIME_ZONE": job["time_zone"],
         "MPLBACKEND": "agg",
     }
+    if job.get("bundle"):
+        environment["STATSFORGE_RELEASE"] = job["release"]
+        environment["PYTHONPATH"] = os.pathsep.join(filter(None, (str(folder), environment.get("PYTHONPATH"))))
     if notebook:
         environment.pop("MPLBACKEND")  # the kernel shows charts in the notebook
     ends, sent = time.monotonic() + job["seconds"], None

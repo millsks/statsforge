@@ -1,6 +1,7 @@
 # Development settings. The organizations, teams and users here are made up.
 
 [hub]
+environment = "dev"  # releases say which environment they are for
 public_url = "http://127.0.0.1:8000"
 bind_url = "http://127.0.0.1:8000"
 spawner = "local"
@@ -58,6 +59,7 @@ libraries.fraud = { kind = "sas", path = "examples/libraries/fraud" }
 libraries.warehouse = { kind = "postgres", schema = "fraud" }
 jobs.client_id = "statsforge-dev-fraud-jobs"  # the team's scheduled jobs sign in as this
 jobs.schedulers = ["statsforge-dev-scheduler"]  # and `statsforge job run` as this
+jobs.releasers = ["statsforge-dev-pipeline"]  # and `statsforge release push` as this
 
 [organizations.commercial-banking]
 title = "Commercial Banking"

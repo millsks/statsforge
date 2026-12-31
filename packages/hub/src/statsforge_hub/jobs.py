@@ -197,6 +197,8 @@ class Scheduler:
         if not job or job["id"] != run["job_id"]:
             self._end(run, STOPPED, "The job was deleted.", tell=False)
             return
+        if job["release_id"] != run["release_id"] and job["release_id"]:
+            run = self.store.renew(run["id"], job)
         if job["changed"] > run["created"]:
             self._end(run, STOPPED, "The job was changed before this run could start.", tell=False)
             return
@@ -280,7 +282,8 @@ class Scheduler:
                 self.store.handle(run)
                 continue
             # Whoever changed or paused the job doesn't expect the old code to come back.
-            same = job["changed"] <= run["created"] and (job["enabled"] or run["asked_by"])
+            # With a release, the job tries again with the new version.
+            same = (job["changed"] <= run["created"] or job["release_id"]) and (job["enabled"] or run["asked_by"])
             if run["state"] == FAILED and not run["final"] and run["attempt"] <= job["retries"] and same:
                 self.store.retry(run, timedelta(minutes=job["retry_minutes"]))
                 self.log.info("The job %s of %s will be tried again", run["job_name"], run["team"])

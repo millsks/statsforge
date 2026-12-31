@@ -1,6 +1,8 @@
 """Run the real hub, proxy, test IdP and sessions, and try to cross team boundaries."""
 
 import asyncio
+import base64
+import io
 import json
 import os
 import re
@@ -8,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -148,7 +151,7 @@ def test_member_gets_a_working_session(site):
     base = start(browser, url, "ana", FRAUD)
     assert isinstance(base, str), base.text
     names = {item["name"] for item in browser.get(base + "api/contents/", timeout=30).json()["content"]}
-    assert names == {"home", "team"}
+    assert names - {"releases"} == {"home", "team"}
 
     # JupyterLab doesn't contact outside sites for news or updates.
     news = browser.get(base + "lab/api/news", timeout=30)
@@ -579,6 +582,111 @@ def test_another_scheduler_runs_a_job_and_reads_its_result(site):
     assert '"user": "scheduler:statsforge-dev-scheduler"' in (folder / "log.txt").read_text()
 
 
+MANIFEST = """
+name = "reports"
+[jobs.nightly-report]
+file = "jobs/report.py"
+pack = "data-science"
+schedule = "0 17 * * *"
+time_zone = "America/Chicago"
+[jobs.after-report]
+file = "jobs/after.py"
+pack = "data-science"
+after = "nightly-report"
+"""
+
+
+def test_a_release_goes_from_git_to_jobs_and_to_peoples_folders(site, tmp_path):
+    url, folder = site
+    for user in ("ana", "fay"):
+        assert isinstance(start(stop_all(url, user), url, user, FRAUD), str)
+    work, secret = tmp_path / "reports", tmp_path / "secret"
+    (work / "jobs").mkdir(parents=True)
+    secret.write_text("dev-only-not-a-secret-for-jobs")
+
+    def git(*command):
+        subprocess.run(["git", "-C", str(work), *command], check=True, capture_output=True)
+
+    def commit(version, author="ana@example.com"):
+        (work / "statsforge-jobs.toml").write_text(MANIFEST)
+        (work / "shared.py").write_text(f"VERSION = {version}")
+        (work / "jobs/report.py").write_text("import shared; print('version', shared.VERSION)")
+        (work / "jobs/after.py").write_text("print('after')")
+        git("add", "-A")
+        git("-c", f"user.email={author}", "-c", "user.name=x", "commit", "-qm", f"version {version}")
+
+    def statsforge(*command):
+        code = "from statsforge.main import main; raise SystemExit(main())"
+        signed = ["--url", url, "--client-id", "statsforge-dev-pipeline", "--secret-file", str(secret)]
+        done = subprocess.run([sys.executable, "-c", code, *command, *signed], capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def push(*more):
+        return statsforge("release", "push", FRAUD, str(work), *more)
+
+    git("init", "-q")
+    commit(1)
+    assert push("--to", "prod") == (3, "statsforge: This is 'dev', and the release is meant for 'prod'.\n")
+    code, said = push("--to", "dev", "--check")
+    assert code == 0 and "added: nightly-report, after-report" in said, said
+    code, said = push("--to", "dev")
+    assert code == 0 and "Sent reports 1" in said and "It is in use." in said, said
+    assert push("--to", "dev")[1].startswith("Sent reports 1")  # again changes nothing
+
+    ask = "from statsforge_sas import jobs\n"
+    ran = in_session(folder, "ana", FRAUD, ask + "jobs.log(jobs.run('nightly-report', wait=True))")
+    assert "version 1" in ran and "[succeeded]" in ran, ran
+    by_hand = "jobs.create('nightly-report', 'x.py', replace=True)"
+    in_session(folder, "ana", FRAUD, "open('x.py', 'w').write('1')")
+    assert "Change it in Git instead" in in_session(folder, "ana", FRAUD, ask + by_hand)
+    assert "Change it in Git instead" in in_session(folder, "ana", FRAUD, ask + "jobs.delete('after-report')")
+    # Another client of ours, and another team.
+    signed = {"auth": ("statsforge-dev-scheduler", secret.read_text())}
+    api = f"{url}/hub/api/statsforge/teams"
+    assert requests.post(f"{api}/{FRAUD}/releases", json={}, **signed, timeout=60).status_code == 401
+    assert statsforge("release", "rollback", CREDIT, "reports")[0] == 3
+
+    def seen(user):
+        """What this person's JupyterLab shows, which is a copy of their own."""
+        home = Path(session_environment(folder, user, FRAUD)["STATSFORGE_RELEASES"])
+        return (home / "reports/shared.py").read_text() if (home / "reports").exists() else ""
+
+    def soon(user, version):
+        for _ in range(80):
+            if seen(user) == f"VERSION = {version}":
+                return True
+            time.sleep(1)
+        return False
+
+    assert soon("ana", 1) and soon("fay", 1)
+    commit(2)
+    code, said = push("--to", "dev", "--label", "v2")
+    assert code == 0 and "same: nightly-report, after-report" in said, said
+    assert soon("ana", 2)
+    code, said = statsforge("release", "rollback", FRAUD, "reports")
+    assert code == 0 and "In use now: reports 1" in said, said
+    ran = in_session(folder, "ana", FRAUD, ask + "jobs.log(jobs.run('nightly-report', wait=True))")
+    assert "version 1" in ran, ran
+    assert "reports 1" in in_session(folder, "fay", FRAUD, ask + "print(jobs.releases().to_string())")
+    # Readers look, and members go forward again.
+    assert "Readers can look" in in_session(folder, "fay", FRAUD, ask + "jobs.rollback('reports')")
+    assert "reports 2" in in_session(folder, "ana", FRAUD, ask + "print(jobs.rollback('reports', 2))")
+    # The example in the repository, from its first commit to its report.
+    example = tmp_path / "example"
+    shutil.copytree(ROOT / "examples/team-repository", example, ignore=shutil.ignore_patterns("__pycache__"))
+    for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "first"]):
+        who = ["-c", "user.email=ana@example.com", "-c", "user.name=Ana"]
+        subprocess.run(["git", "-C", str(example), *who, *command], check=True)
+    code, said = statsforge("release", "push", FRAUD, str(example), "--to", "dev")
+    assert code == 0 and "added: load-alerts, daily-report" in said, said
+    ran = in_session(folder, "ana", FRAUD, ask + "jobs.log(jobs.run('load-alerts', wait=True))")
+    assert "Kept " in ran and "[succeeded]" in ran, ran
+    ran = in_session(folder, "ana", FRAUD, ask + "jobs.log(jobs.run('daily-report', wait=True))")
+    assert "large alerts in EAST" in ran and "[succeeded]" in ran, ran
+    log = (folder / "log.txt").read_text()
+    assert '"event": "release-rollback"' in log and "releaser:statsforge-dev-pipeline" in log
+
+
 def test_a_job_that_can_see_more_needs_approval_from_someone_who_can_too(site):
     url, folder = site
     file, member = folder / ".dev" / "users.json", "statsforge:retail-banking:fraud-analytics:member"
@@ -600,6 +708,27 @@ def test_a_job_that_can_see_more_needs_approval_from_someone_who_can_too(site):
         assert "hidden from you" in ran
         ran = in_session(folder, "ivy", FRAUD, ask + "jobs.log(jobs.runs('see')['run'][0])")
         assert "[1, 2, 3] 1111222233334444 []" in ran
+        # A release from a pipeline that can't see it waits too, and its author can't approve it.
+        bundle = io.BytesIO()
+        with tarfile.open(fileobj=bundle, mode="w:gz") as archive:
+            manifest = 'name = "wide"\n[jobs.wide]\nfile = "see.py"\npack = "data-science"\n'
+            for name, text in (("statsforge-jobs.toml", manifest), ("see.py", CUSTOMERS)):
+                member = tarfile.TarInfo(name)
+                member.size = len(text)
+                archive.addfile(member, io.BytesIO(text.encode()))
+        sent = {"environment": "dev", "commit": "a" * 40, "bundle": base64.b64encode(bundle.getvalue()).decode()}
+        answer = requests.post(
+            f"{url}/hub/api/statsforge/teams/{FRAUD}/releases",
+            json=sent | {"author": "ivy@example.com"},
+            auth=("statsforge-dev-pipeline", "dev-only-not-a-secret-for-jobs"),
+            timeout=60,
+        ).json()
+        assert answer["state"] == "waiting", answer
+        yes = ask + f"jobs.approve_release(jobs.look_at_release({answer['id']!r}))"
+        assert "can see more than you" in in_session(folder, "gil", FRAUD, yes)
+        assert "other than the author" in in_session(folder, "ivy", FRAUD, yes)
+        assert "No job called 'wide'" in in_session(folder, "ivy", FRAUD, ask + "jobs.look('wide')")
+        assert in_session(folder, "ivy", FRAUD, ask + f"jobs.reject_release({answer['id']!r})") == ""
         # A change starts over.
         again = f"jobs.create('see', {str(folder / 'see.py')!r}, replace=True)\njobs.run('see')"
         assert "needs approval first" in in_session(folder, "gil", FRAUD, ask + again)

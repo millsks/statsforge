@@ -89,7 +89,7 @@ If your functions use `statsforge_sas`, and Statsforge was installed from packag
 - **Python code only.** A package with compiled code is refused for now.
 - **Up to 100 MB each.** Keep data in a library, not in a package.
 - **Choose a name nobody else uses,** such as one that starts with your team's name. In a project, your team's packages come before those from other channels, so a package called `pandas` would replace the real one.
-- **Not connected to Git yet.** [Issue 53](https://github.com/millsks/statsforge/issues/53) tracks that.
+- **Not part of a release.** With [several environments](staging.md), publish a package in each. Code that only one repository uses can go in its release instead.
 
 ## For administrators
 

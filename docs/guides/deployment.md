@@ -81,6 +81,8 @@ Keep the name of the `hub` container. The hub uses it to find the image that ses
 | `/var/lib/statsforge/team-packages` | packages | What teams publish as [team packages](team-packages.md) |
 | `/var/run/secrets/kubernetes.io/serviceaccount` | hub | The service account token. Turn off automatic mounting for the pod, so no other container gets it. |
 
+Sessions of teams with a [pipeline](staging.md) also get an empty folder at `/work/releases`, which holds a copy of what was released. The hub adds it, so your chart doesn't have to.
+
 ### Security settings
 
 Each container runs with a read-only filesystem, no added privileges and no capabilities, as any user ID in group 0. That fits OpenShift's `restricted-v2` policy.

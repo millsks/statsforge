@@ -61,6 +61,9 @@ class LocalTeamSpawner(HasCertificate, RemembersAccess, SimpleLocalProcessSpawne
             if not (root / "home" / file.name).exists():
                 shutil.copy(file, root / "home")
 
+        account, releases = launch.team.jobs, {}
+        if account and account.releasers and not launch.job:
+            releases = {"STATSFORGE_RELEASES": str(root / "releases")}
         libraries = {}
         for name, library in launch.team.libraries.items():
             if library["kind"] == "sas":
@@ -82,6 +85,7 @@ class LocalTeamSpawner(HasCertificate, RemembersAccess, SimpleLocalProcessSpawne
             "STATSFORGE_TEAM_FOLDER": str(root / "team"),
             "STATSFORGE_PACK": launch.pack.name,
             **time_limits(launch),
+            **releases,
             "STATSFORGE_LIBRARIES": json.dumps(libraries),
             "STATSFORGE_DATA_URL": settings.data.get("url", ""),
             "STATSFORGE_PROJECTS": json.dumps(projects),

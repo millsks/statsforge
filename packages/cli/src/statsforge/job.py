@@ -110,19 +110,36 @@ def _message(error: urllib.error.HTTPError) -> str:
         return f"it answered {error.code}"
 
 
-def add_options(parser):
-    parser.add_argument("team", help="organization/team, such as retail-banking/fraud-analytics")
-    parser.add_argument("job")
-    setting = {"help": "or set STATSFORGE_URL"}
-    parser.add_argument("--url", default=os.environ.get("STATSFORGE_URL"), **setting)
+def add_connection(parser):
+    """The options for every command that asks Statsforge for something."""
+    parser.add_argument("--url", default=os.environ.get("STATSFORGE_URL"), help="or set STATSFORGE_URL")
     parser.add_argument(
         "--client-id", default=os.environ.get("STATSFORGE_CLIENT_ID"), help="or set STATSFORGE_CLIENT_ID"
     )
     parser.add_argument("--secret-file", type=Path, help="holds the client secret; or set STATSFORGE_CLIENT_SECRET")
-    parser.add_argument("--token-url", default=os.environ.get("STATSFORGE_TOKEN_URL", ""), help=(
-        "get a token here first, so that Statsforge never sees the secret; or set STATSFORGE_TOKEN_URL"
-    ))  # fmt: skip
+    parser.add_argument(
+        "--token-url",
+        default=os.environ.get("STATSFORGE_TOKEN_URL", ""),
+        help="get a token here first, so that Statsforge never sees the secret; or set STATSFORGE_TOKEN_URL",
+    )
     parser.add_argument("--ca-file", default="", help="your company's own certificate authority")
+
+
+def connect(args) -> Statsforge:
+    try:
+        secret = args.secret_file.read_text(encoding="utf-8").strip() if args.secret_file else ""
+    except OSError as error:
+        raise Refused(f"{args.secret_file} can't be read: {error.strerror}") from None
+    secret = secret or os.environ.get("STATSFORGE_CLIENT_SECRET", "")
+    if not (args.url and args.client_id and secret):
+        raise Refused("set --url, --client-id and --secret-file, or their variables")
+    return Statsforge(args.url, args.team, args.client_id, secret, args.token_url, args.ca_file)
+
+
+def add_options(parser):
+    parser.add_argument("team", help="organization/team, such as retail-banking/fraud-analytics")
+    parser.add_argument("job")
+    add_connection(parser)
     parser.add_argument("--due", default="", help="the time that the run is for, such as 2026-12-30T17:00:00-06:00")
     parser.add_argument("--followers", action="store_true", help="also start the jobs that come after it")
     parser.add_argument("--no-wait", action="store_true", help="print the run's ID and don't wait for it")
@@ -133,15 +150,6 @@ def run(args) -> int:
     def say(text):
         print(text, flush=True)
 
-    try:
-        secret = args.secret_file.read_text(encoding="utf-8").strip() if args.secret_file else None
-    except OSError as error:
-        print(f"statsforge: {args.secret_file} can't be read: {error.strerror}", file=sys.stderr)
-        return REFUSED
-    secret = secret or os.environ.get("STATSFORGE_CLIENT_SECRET")
-    if not (args.url and args.client_id and secret):
-        print("statsforge: set --url, --client-id and --secret-file, or their variables", file=sys.stderr)
-        return REFUSED
     started = None
 
     def ended(number, _):
@@ -149,7 +157,7 @@ def run(args) -> int:
 
     before = signal.signal(signal.SIGTERM, ended)
     try:
-        there = Statsforge(args.url, args.team, args.client_id, secret, args.token_url, args.ca_file)
+        there = connect(args)
         started = there.start(args.job, args.due, args.followers)
         if args.no_wait:
             say(started)

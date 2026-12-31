@@ -29,6 +29,8 @@ USERS = {
     "client:statsforge-dev-credit-jobs": ["statsforge:commercial-banking:credit-risk:member"],
     # A company's own scheduler, which may run jobs for one team.
     "client:statsforge-dev-scheduler": ["statsforge:retail-banking:fraud-analytics:member"],
+    # The pipeline that sends the team's releases.
+    "client:statsforge-dev-pipeline": ["statsforge:retail-banking:fraud-analytics:member"],
 }
 CLIENT = "client:"
 

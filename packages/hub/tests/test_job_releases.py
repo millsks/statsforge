@@ -1,0 +1,223 @@
+"""What a release may hold, what it changes, and how to go back."""
+
+import importlib.util
+import io
+import tarfile
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("cronsim", reason="The hub doesn't run here")
+
+from statsforge_hub import job_releases
+from statsforge_hub.job_releases import MANIFEST, apply, label, plan, read_manifest, same_person, unpack
+from statsforge_hub.job_store import FAILED, STARTING, WAITING, JobStore, now
+from statsforge_hub.jobs import JobError
+from statsforge_hub.settings import load_settings
+
+spec = importlib.util.spec_from_file_location("jobs_for_releases", Path(__file__).with_name("test_jobs.py"))
+others = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(others)
+
+ROOT = Path(__file__).parents[3]
+SETTINGS = load_settings(ROOT / "statsforge.toml")
+FRAUD = SETTINGS.team("retail-banking/fraud-analytics")
+CHAIN = """
+name = "reports"
+
+[jobs.load]
+file = "jobs/load.py"
+pack = "data-science"
+schedule = "0 17 * * *"
+time_zone = "America/Chicago"
+parameters = { region = "EAST", top = 5 }
+
+[jobs.report]
+file = "report.ipynb"
+pack = "data-science"
+after = "load"
+
+[environments.dev.jobs.load]
+schedule = "0 6 * * *"
+parameters = { top = 1 }
+"""
+
+
+def bundle(manifest=CHAIN, **files):
+    content = {MANIFEST: manifest, "jobs/load.py": "import shared", "report.ipynb": "{}", "shared.py": "x = 1"}
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        for name, text in (content | files).items():
+            if text is not None:
+                member = tarfile.TarInfo(name.replace("__", "/"))
+                member.size = len(text)
+                archive.addfile(member, io.BytesIO(text.encode()))
+    return stream.getvalue()
+
+
+@pytest.fixture
+def store(tmp_path):
+    return JobStore(f"sqlite:///{tmp_path}/hub.sqlite")
+
+
+def send(store, content, commit="a" * 40, **values):
+    about = {"version": "", "source": "", "author": "ana@example.com", "sent_by": "releaser:ci", "about": {}}
+    found = plan(content, FRAUD, SETTINGS, store)
+    return store.add_release(
+        team=FRAUD.key, name=found.name, commit=commit, bundle=content, covers=[], **about | values
+    )
+
+
+def use(store, content, **values):
+    release = send(store, content, **values)
+    apply(release, FRAUD, SETTINGS, store)
+    return store.release(release["id"])
+
+
+def jobs(store):
+    return {job["name"]: job for job in store.jobs(FRAUD.key)}
+
+
+def test_the_environment_changes_only_what_it_names():
+    files = unpack(bundle())
+    _, dev = read_manifest(files, "dev")
+    _, prod = read_manifest(files, "prod")
+    assert dev["load"]["schedule"] == "0 6 * * *" and prod["load"]["schedule"] == "0 17 * * *"
+    assert dev["load"]["parameters"] == {"region": "EAST", "top": 1} and prod["load"]["parameters"]["top"] == 5
+    only = CHAIN.replace('after = "load"', 'after = "load"\nonly_in = ["prod"]')
+    assert set(read_manifest(unpack(bundle(only)), "dev")[1]) == {"load"}
+    assert set(read_manifest(unpack(bundle(only)), "prod")[1]) == {"load", "report"}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ('name = "reports"', "", "set name"),
+        ('name = "reports"', 'name = "reports"\nowner = "x"', "unknown setting owner"),
+        ('after = "load"', 'after = "lode"', "no job called 'lode'"),
+        ('after = "load"', 'after = "report"', "can't follow itself"),
+        ('schedule = "0 17 * * *"', 'after = "report"\nschedule = "0 17 * * *"', "both"),
+        ('file = "report.ipynb"', 'file = "reports.ipynb"', "no file 'reports.ipynb'"),
+        ('file = "report.ipynb"', 'file = "../report.ipynb"', "no file"),
+        ('after = "load"', 'after = "load"\ncron = 1', "unknown setting cron"),
+        ("[environments.dev.jobs.load]", '[environments.dev.jobs.load]\nfile = "shared.py"', "can't change file"),
+        ("[environments.dev.jobs.load]", "[environments.prod.jobs.lode]", "isn't a job"),
+        ("top = 5", "day = 2026-12-30", "Put dates in quotes"),
+        ('pack = "data-science"\nafter', 'pack = "other"\nafter', "no pack called 'other'"),
+        ("[jobs.load]", "[jobs.load", "statsforge-jobs.toml:"),
+    ],
+)
+def test_mistakes_change_nothing(store, old, new, message):
+    assert old in CHAIN
+    with pytest.raises(JobError, match=message):
+        use(store, bundle(CHAIN.replace(old, new, 1)))
+    assert jobs(store) == {} and store.releases(FRAUD.key) == []
+
+
+def test_nothing_can_be_written_outside_its_folder():
+    for name, message in (("../x.py", "can't be in"), ("/etc/x.py", "can't be in"), ("a\\..\\x", "can't be in")):
+        with pytest.raises(JobError, match=message):
+            unpack(bundle(**{name: "x"}))
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        link = tarfile.TarInfo("link")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        archive.addfile(link)
+    with pytest.raises(JobError, match="no links"):
+        unpack(stream.getvalue())
+    with pytest.raises(JobError, match="one piece"):
+        unpack(b"not an archive")
+
+
+def test_a_release_that_unpacks_to_too_much_is_refused(monkeypatch):
+    monkeypatch.setattr(job_releases, "MOST_UNPACKED", 1000)
+    with pytest.raises(JobError, match="too much"):
+        unpack(bundle(big="x" * 2000))
+
+
+def test_a_release_makes_changes_and_removes_its_jobs(store):
+    first = use(store, bundle())
+    found = jobs(store)
+    assert found["report"]["follows"] == {"load"} and found["load"]["release"] == "reports 1 (aaaaaaa)"
+    assert found["load"]["next_at"] and found["load"]["author"] == "ana@example.com"
+    ids = {name: job["id"] for name, job in found.items()}
+    alone = CHAIN[: CHAIN.index("[jobs.report]")]
+    changed = plan(bundle(alone + "retries = 2"), FRAUD, SETTINGS, store).about
+    assert changed == {"added": [], "changed": ["load"], "same": [], "removed": ["report"]}
+    second = use(store, bundle(alone), commit="b" * 40)
+    assert set(jobs(store)) == {"load"} and jobs(store)["load"]["id"] == ids["load"]
+    assert [store.release(one["id"])["state"] for one in (first, second)] == ["replaced", "live"]
+    assert label(second) == "reports 2 (bbbbbbb)"
+
+
+def test_a_release_leaves_everything_else_alone(store):
+    others.add(store, "by-hand", FRAUD)
+    use(store, bundle())
+    assert {"by-hand", "load", "report"} == set(jobs(store))
+    with pytest.raises(JobError, match="made by someone, by hand"):
+        use(store, bundle(CHAIN.replace("load", "by-hand")))
+    with pytest.raises(JobError, match="made by the release 'reports'"):
+        use(store, bundle(CHAIN.replace('name = "reports"', 'name = "others"')))
+    # Nor does it take away what someone's job follows.
+    store.change_job(jobs(store)["by-hand"]["id"], follows=["report"])
+    with pytest.raises(JobError, match="'by-hand' still follows report"):
+        use(store, bundle(CHAIN[: CHAIN.index("[jobs.report]")]))
+
+
+def test_a_release_does_not_disturb_what_is_due_or_paused(store):
+    use(store, bundle())
+    due, seen = now() - timedelta(seconds=5), now() - timedelta(hours=1)
+    store.change_job(jobs(store)["load"]["id"], next_at=due)
+    store.change_job(jobs(store)["report"]["id"], enabled=False, followed_at=seen)
+    use(store, bundle(shared__py="x = 2"), commit="b" * 40)
+    assert jobs(store)["load"]["next_at"] == due
+    assert (jobs(store)["report"]["enabled"], jobs(store)["report"]["followed_at"]) == (False, seen)
+    # With another schedule, it's the next time of that one.
+    use(store, bundle(CHAIN.replace("0 6 * * *", "0 7 * * *")), commit="c" * 40)
+    assert jobs(store)["load"]["next_at"] > now()
+
+
+def test_a_run_that_waits_gets_the_new_version_and_one_that_runs_keeps_its_own(store):
+    others.SETTINGS.organizations["retail-banking"] = type("O", (), {"teams": {"fraud-analytics": FRAUD}})
+    hub = others.Hub(store)
+    old = use(store, bundle())
+    store.add_run(jobs(store)["load"], now())
+    hub.look()
+    (running,) = store.active()
+    waiting = store.add_run(jobs(store)["load"], now())
+    new = use(store, bundle(jobs__load__py=None, **{"jobs/load.py": "import other"}), commit="b" * 40)
+    store.change_run(running["id"], state=FAILED, tell=True)
+    hub.look()
+    hub.look()
+    assert store.run(running["id"])["release_id"] == old["id"]
+    run = store.run(waiting["id"])
+    assert (run["state"], run["release_id"], run["code"]) == (STARTING, new["id"], b"import other")
+
+
+def test_going_back_uses_the_earlier_files_and_settings(store):
+    first = use(store, bundle())
+    use(store, bundle(CHAIN.replace("0 6", "0 7")), commit="b" * 40)
+    apply(store.release(first["id"]), FRAUD, SETTINGS, store)
+    assert jobs(store)["load"]["schedule"] == "0 6 * * *" and jobs(store)["load"]["release_id"] == first["id"]
+    assert [one["state"] for one in store.releases(FRAUD.key)] == ["replaced", "live"]
+
+
+def test_a_newer_release_replaces_one_that_waits(store):
+    first, second = send(store, bundle()), send(store, bundle(), commit="b" * 40)
+    assert (store.release(first["id"])["state"], second["state"], second["number"]) == ("outdated", WAITING, 2)
+
+
+def test_old_releases_are_forgotten_but_never_one_in_use(store, monkeypatch):
+    monkeypatch.setattr("statsforge_hub.job_store.KEEP_RELEASES", 2)
+    first = use(store, bundle())
+    for number in range(4):
+        send(store, bundle(), commit=str(number) * 40)
+    store.tidy({})
+    assert sorted(one["number"] for one in store.releases(FRAUD.key)) == [1, 4, 5]
+    assert store.release(first["id"])["state"] == "live"
+
+
+def test_who_counts_as_the_author():
+    assert same_person("ana", "Ana@example.com") and same_person("ana@example.com", "ana@example.com")
+    assert not same_person("ben", "ana@example.com") and not same_person("ana", "")

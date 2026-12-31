@@ -12,7 +12,7 @@ from cryptography import x509
 from kubernetes_asyncio.client.rest import ApiException
 from statsforge_hub import certificates
 from statsforge_hub.launch import Launch
-from statsforge_hub.settings import Pack, Team
+from statsforge_hub.settings import JobAccount, Pack, Team
 from statsforge_spawners.kubernetes import NoTeamFolder, TeamKubeSpawner, pod_settings
 from statsforge_spawners.local import LocalTeamSpawner
 
@@ -310,3 +310,13 @@ def test_a_job_starts_with_an_empty_home_and_no_idle_limit():
     # The network rules find it by this, as they do any other session.
     assert settings["extra_labels"]["statsforge.dev/component"] == "session"
     assert settings["extra_labels"]["statsforge.dev/job-run"] == "ab12"
+
+
+def test_people_get_a_releases_folder_and_jobs_do_not():
+    launch = make()
+    with_releases = dataclasses.replace(launch.team, jobs=JobAccount("a", releasers=("ci",)))
+    settings = pod_settings(dataclasses.replace(launch, team=with_releases), {})
+    assert {"name": "releases", "mountPath": "/work/releases"} in settings["volume_mounts"]
+    assert settings["environment"]["STATSFORGE_RELEASES"] == "/work/releases"
+    for other in (launch, dataclasses.replace(launch, team=with_releases, job="ab12")):
+        assert "STATSFORGE_RELEASES" not in pod_settings(other, {})["environment"]

@@ -41,6 +41,9 @@ class JobAccount:
     keep_runs: int = 50  # of each job
     notify: tuple[str, ...] = ()  # who hears about every job of the team
     schedulers: tuple[str, ...] = ()  # clients of the company's own scheduler that may run them
+    releasers: tuple[str, ...] = ()  # clients of the company's pipeline that may send releases
+    releases_only: bool = False  # nobody can make or change a job by hand
+    release_approval: bool = False  # someone has to approve each release here too
 
 
 @dataclass(frozen=True)
@@ -313,9 +316,13 @@ def _jobs(where: str, team: str, options, email: Email | None, channels: dict) -
     if options is None:
         return None
     if not isinstance(options, dict) or set(options) - {
-        *("client_id", "max_running", "max_hours", "keep_runs", "notify", "schedulers")
+        *("client_id", "max_running", "max_hours", "keep_runs", "notify", "schedulers"),
+        *("releasers", "releases_only", "release_approval"),
     }:
-        raise SettingsError(f"{where}: use only client_id, max_running, max_hours, keep_runs, notify and schedulers")
+        raise SettingsError(
+            f"{where}: use only client_id, max_running, max_hours, keep_runs, notify, "
+            "schedulers, releasers, releases_only and release_approval"
+        )
     client = options.get("client_id")
     if not isinstance(client, str) or not client.strip():
         raise SettingsError(f"{where}: set client_id, the name of the team's own client at the identity provider")
@@ -326,10 +333,15 @@ def _jobs(where: str, team: str, options, email: Email | None, channels: dict) -
         whole["notify"] = check_notify(options.get("notify", []), team, email, channels)
     except SettingsError as error:
         raise SettingsError(f"{where}: {error}") from None
-    schedulers = options.get("schedulers", [])
-    if not isinstance(schedulers, list) or not all(isinstance(one, str) and one for one in schedulers):
-        raise SettingsError(f"{where}: schedulers is a list of client IDs")
-    whole["schedulers"] = tuple(schedulers)
+    for name in ("schedulers", "releasers"):
+        found = options.get(name, [])
+        if not isinstance(found, list) or not all(isinstance(one, str) and one for one in found):
+            raise SettingsError(f"{where}: {name} is a list of client IDs")
+        whole[name] = tuple(found)
+    for name in ("releases_only", "release_approval"):
+        whole[name] = options.get(name, False)
+        if not isinstance(whole[name], bool):
+            raise SettingsError(f"{where}: {name} is true or false")
     return JobAccount(client, max_hours=_positive(where, options, "max_hours", 12), **whole)
 
 
@@ -638,7 +650,7 @@ def _projects(data: dict, sources: dict[str, Source]) -> dict:
 def load_settings(path: str | Path) -> Settings:
     path = Path(path).resolve()
     data = tomllib.loads(path.read_text())
-    hub = {"db_schema": "statsforge", "idle_hours": 4, "max_hours": 0, **data.get("hub", {})}
+    hub = {"db_schema": "statsforge", "environment": "dev", "idle_hours": 4, "max_hours": 0, **data.get("hub", {})}
     app_schema = hub["db_schema"]
     if not isinstance(app_schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", app_schema):
         raise SettingsError("hub.db_schema: use lowercase letters, numbers and underscores")
@@ -654,6 +666,8 @@ def load_settings(path: str | Path) -> Settings:
         if name not in catalog:
             raise SettingsError(f"platform.packs: no pack called {name!r}")
 
+    if not is_slug(hub["environment"]):
+        raise SettingsError("hub.environment: use a short name in lowercase, such as dev, sit, uat or prod")
     email = _email(data.get("email", {}), path.parent)
     names = {org: {"teams": found.get("teams", {})} for org, found in data.get("organizations", {}).items()}
     channels = _channels(data.get("alert_channels", {}), names, path.parent)
@@ -703,15 +717,12 @@ def load_settings(path: str | Path) -> Settings:
         raise SettingsError("jobs: each team needs a client_id of its own, or one team's jobs could act for another")
 
     oidc = _sign_in(data.get("oidc", {}))
-    callers = {
-        one
-        for org in organizations.values()
-        for team in org.teams.values()
-        if team.jobs
-        for one in team.jobs.schedulers
-    }
+    accounts = [team.jobs for org in organizations.values() for team in org.teams.values() if team.jobs]
+    callers = {one for account in accounts for one in (*account.schedulers, *account.releasers)}
+    if any(account.releasers for account in accounts) and "environment" not in data.get("hub", {}):
+        raise SettingsError("hub.environment: say which one this is, such as uat or prod, because releases come here")
     if callers & {*clients, oidc.get("client_id")}:
-        raise SettingsError("jobs: schedulers need a client_id of their own, not one that people or jobs sign in with")
+        raise SettingsError("jobs: schedulers and releasers need a client_id of their own, not one of people or jobs")
     if oidc.get("client_id") in clients:
         raise SettingsError("jobs: use a client_id of its own, and not the one that people sign in with")
     try:

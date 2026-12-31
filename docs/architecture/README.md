@@ -72,6 +72,7 @@ flowchart TB
 - Packs for data science, data engineering and visualization
 - [SAS-style procedures](../guides/procedures.md), reports and a data viewer
 - [Scheduled jobs](../guides/jobs.md)
+- [Moving work to production](../guides/staging.md)
 
 **Not planned**
 
@@ -126,6 +127,15 @@ Nobody is signed in when a [job](../guides/jobs.md) runs, so each team has an ac
 - The account's client secret stays with the hub.
 - Nobody can sign in with an account's name, and only the scheduler can start its sessions.
 - A job can't create or change jobs.
+
+### Releases
+
+Each environment is an installation of its own, and Git is the only thing between them. A company's pipeline [sends a release](../guides/staging.md): every file of one commit, with a manifest of its jobs. It signs in as a client of the IdP that the team has named, as a company's scheduler does.
+
+- The hub never connects to Git, so it needs no access to code or to a Git server.
+- The hub checks a release completely before it changes a job, and then changes all of them in one transaction.
+- Files are stored in the hub's schema. Each run gets those of its release, and sessions keep a copy that is only for reading.
+- Its author can't approve it. Neither can someone who sees less than the job account does.
 
 ## Data
 

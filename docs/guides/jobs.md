@@ -14,7 +14,9 @@ jobs.create("daily-report", "team/report.ipynb", "0 17 * * 1-5", "America/Chicag
 
 The schedule has five parts, as in cron: minute, hour, day of the month, month and day of the week. This one runs on weekdays at 17:00, Chicago time. Leave out the schedule and the time zone for a job that runs only when someone asks. The shortest time between runs is 5 minutes.
 
-**The job keeps a copy of the file.** Later edits change nothing until you create the job again with `replace=True`. Only that one file is copied. If it imports code from the team folder, the job uses whatever is there when it runs. For code that shouldn't change by surprise, use a [team package](team-packages.md).
+**The job keeps a copy of the file.** Later edits change nothing until you create the job again with `replace=True`. Only that one file is copied. If it imports code from the team folder, the job uses whatever is there when it runs. For code that shouldn't change by surprise, use a [team package](team-packages.md), or a release.
+
+**In production, jobs should come from Git.** A pipeline sends a release with all of a team's jobs, their code and whatever they import, and someone approves it. See [Move work from development to production](staging.md).
 
 | Function | What it does |
 | --- | --- |
@@ -306,11 +308,11 @@ dedup_key = "{team}/{job}"
 
 Only store things. The hub looks for due jobs every 10 seconds and does the starting, so the database needs no extension, such as `pg_cron`, and no scheduler of its own. Any PostgreSQL 17 service works.
 
-The hub makes three tables beside its own, in the same schema: `statsforge_jobs`, `statsforge_job_runs` and `statsforge_job_alerts`. It needs no new rights for that. The tables hold each job's code, parameters and logs, so [back them up](backup.md).
+The hub makes four tables beside its own, in the same schema: `statsforge_jobs`, `statsforge_job_runs`, `statsforge_job_alerts` and `statsforge_job_releases`. It needs no new rights for that. The tables hold each job's code, parameters and logs, and the files of releases, up to 20 MB each, so [back them up](backup.md).
 
 ## In the hub's log
 
-Every change and every run is written as a line that starts with `audit`: `job-save`, `job-approve`, `job-pause`, `job-resume`, `job-delete`, `job-ask`, `job-start`, `job-end` and `job-alert`. Each names the team, the job and who asked. The data gateway logs what a job reads and saves under the account's name, such as `job:retail-banking:fraud-analytics`.
+Every change and every run is written as a line that starts with `audit`: `job-save`, `job-approve`, `job-pause`, `job-resume`, `job-delete`, `job-ask`, `job-start`, `job-end` and `job-alert`. Those of [releases](staging.md) start with `release-`. Each names the team, the job and who asked. The data gateway logs what a job reads and saves under the account's name, such as `job:retail-banking:fraud-analytics`.
 
 ## Start jobs from another scheduler
 
