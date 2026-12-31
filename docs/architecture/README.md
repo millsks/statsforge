@@ -100,6 +100,7 @@ The IdP decides who belongs to what. Statsforge stores only what each team gets.
 
 | Role | Team data |
 | --- | --- |
+| `viewer` | None. Only the [pages](../guides/published-pages.md) that the team shares. |
 | `reader` | Read |
 | `member`, `admin` | Read and change. An `admin` also sees and stops the team's sessions. |
 

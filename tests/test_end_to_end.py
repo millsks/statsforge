@@ -1845,3 +1845,90 @@ def test_how_much_each_team_uses(site):
     for wrong in ({}, {"memory": -1}, {"memory": "much"}, {"memory": 1, "folder": 1 << 70}):
         assert requests.post(address, json=wrong, timeout=30, **given).status_code == 400, wrong
     stop_all(url, "ana")
+
+
+def test_a_team_publishes_a_page_for_people_without_sessions(site):
+    """A job refreshes it, the viewer claim opens it once it is shared, and data rules still count."""
+    url, folder = site
+    browsers = {name: sign_in(url, name)[0] for name in ("ana", "fay", "ben", "vic", "pat")}
+    ana = browsers["ana"]
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    use = "import pandas as pd\nfrom statsforge_sas import jobs, lib, pages\n"
+    make = use + "data = lib('warehouse')['alerts'].read().head(3)\n"
+    address = f"{url}/hub/pages/{FRAUD}/daily-alerts"
+
+    def who(place=address):
+        return {name for name, browser in browsers.items() if browser.get(place, timeout=30).status_code == 200}
+
+    said = in_session(folder, "ana", FRAUD, make + "print(pages.publish('daily-alerts', data, title='Daily <alerts>'))")
+    assert f"{address}\nOpens for your team." in said, said
+    assert who() == {"ana", "fay"}
+    shown = ana.get(address, timeout=30)
+    assert "Daily &lt;alerts&gt;" in shown.text and "by ana" in shown.text and "frame-src 'self'" in str(shown.headers)
+    assert "viewer claim" in in_session(folder, "ana", FRAUD, use + "print(pages.share('daily-alerts'))")
+    assert who() == {"ana", "fay", "vic"}
+
+    # The page itself is sealed off, and is only given to a frame.
+    vic = browsers["vic"]
+    inside = f"{address}/content/1"
+    frame = vic.get(inside, headers={"Sec-Fetch-Dest": "iframe"}, timeout=30)
+    assert "EAST" in frame.text or "WEST" in frame.text, frame.text[:500]
+    policy = frame.headers["Content-Security-Policy"]
+    assert "sandbox allow-scripts allow-downloads;" in policy and "default-src 'none'" in policy
+    assert "allow-same-origin" not in policy and "Set-Cookie" not in frame.headers
+    assert vic.get(inside, headers={"Sec-Fetch-Dest": "document"}, timeout=30, allow_redirects=False).status_code == 302
+    assert browsers["ben"].get(inside, headers={"Sec-Fetch-Dest": "iframe"}, timeout=30).status_code == 404
+    assert requests.get(inside, timeout=30, allow_redirects=False).status_code in (302, 403)
+
+    # Pages are all that a viewer has.
+    assert vic.get(f"{url}/hub/", timeout=30).url == f"{url}/hub/pages"
+    assert "Daily &lt;alerts&gt;" in vic.get(f"{url}/hub/pages", timeout=30).text
+    assert "You have no sessions" in vic.get(f"{url}/hub/spawn", timeout=30).text
+    assert start(vic, url, "vic", FRAUD).status_code == 403
+    assert "Daily" not in browsers["ben"].get(f"{url}/hub/pages", timeout=30).text
+
+    # A job refreshes it at the same address, and it stays shared.
+    program = folder / "refresh.py"
+    program.write_text(
+        make + "pages.publish('daily-alerts', data.head(1), title='Refreshed')\n"
+        "try:\n    pages.take_down('daily-alerts')\nexcept jobs.JobError as error:\n    print(error)\n"
+    )
+    run = f"jobs.create('refresh', {str(program)!r}, replace=True)\n"
+    run += "jobs.log(jobs.run('refresh', wait=True))"
+    said = in_session(folder, "ana", FRAUD, use + run)
+    assert "A job can publish a page" in said, said
+    assert "by the job refresh" in " ".join(vic.get(address, timeout=30).text.split())
+    assert vic.get(inside, headers={"Sec-Fetch-Dest": "iframe"}, timeout=30).status_code == 404  # the earlier version
+
+    # Someone who sees hidden rows publishes only for those who see them too.
+    users = folder / ".dev" / "users.json"
+    people = users.read_text()
+    try:
+        lou = ["statsforge:retail-banking:fraud-analytics:member", "app:all-customers"]
+        users.write_text(json.dumps({**json.loads(people), "lou": lou}))
+        browsers["lou"], _ = sign_in(url, "lou")
+        assert isinstance(start(browsers["lou"], url, "lou", FRAUD), str)
+        secret = "print(pages.publish('customers', lib('warehouse')['customers'].read(), share=True))"
+        said = in_session(folder, "lou", FRAUD, use + secret)
+        assert "if they also have app:all-customers" in said, said
+        assert who(f"{url}/hub/pages/{FRAUD}/customers") == {"lou"}
+        stop_all(url, "lou")
+    finally:
+        users.write_text(people)
+
+    # Readers can't publish, and administrators can take a page down without being able to open it.
+    assert isinstance(start(stop_all(url, "fay"), url, "fay", FRAUD), str)
+    assert "Readers can open pages" in in_session(folder, "fay", FRAUD, make + "pages.publish('mine', data)")
+    stop_all(url, "fay")
+    pat = browsers["pat"]
+    assert "Refreshed" in pat.get(f"{url}/hub/platform/pages", timeout=30).text
+
+    def take_down(browser):
+        return browser.post(f"{address}/take-down", data={"_xsrf": xsrf(browser, "/hub/")}, timeout=30)
+
+    assert take_down(vic).status_code == take_down(browsers["fay"]).status_code == 404
+    assert take_down(pat).status_code == 200 and who() == set()
+    in_session(folder, "ana", FRAUD, use + "pages.take_down('customers')\njobs.delete('refresh')")
+    stop_all(url, "ana")
+    for event, person in (("publish", "ana"), ("share", "ana"), ("view", "vic"), ("take-down", "pat")):
+        assert audited(folder, f"page.{event}", {"user.name": person, "statsforge.target.name": "daily-alerts"}), event

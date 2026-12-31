@@ -20,6 +20,7 @@ SECTIONS = {
     "now": "Running now",
     "usage": "Usage",
     "teams": "Teams",
+    "pages": "Pages",
     "packages": "Packs and packages",
     "rules": "Data rules",
 }
@@ -189,6 +190,8 @@ class Look(_Page):
             about["said"] = {"session": "The session is stopping.", "run": "The run was stopped."}.get(
                 self.get_query_argument("stopped", "")
             )
+        if section == "pages":
+            about["pages"] = self.scheduler.pages.of(seen.teams)
         if section == "usage":
             usage, days = self.scheduler.usage, self.days()
             about |= {
@@ -270,7 +273,7 @@ def handlers(scheduler) -> list:
     about = {"scheduler": scheduler}
     return [
         ("/platform", Look, about),
-        ("/platform/(usage|teams|packages|rules)", Look, about),
+        ("/platform/(usage|teams|pages|packages|rules)", Look, about),
         ("/platform/usage.csv", Download, about),
         ("/platform/stop-session", StopSession, about),
         ("/platform/stop-run/([0-9a-f]+)", StopRun, about),

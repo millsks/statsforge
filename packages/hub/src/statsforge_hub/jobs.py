@@ -15,7 +15,7 @@ from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 from tornado.ioloop import PeriodicCallback
 
 from . import audit, job_chains
-from .claims import CLAIM_GROUP
+from .claims import claims_in
 from .job_access import JobAccessRefused, account_name
 from .job_alerts import EMAIL, LATE, QUIET_FOR, WORKS
 from .job_alerts import FAILED as FAILURE
@@ -90,11 +90,6 @@ def check_schedule(schedule: str, time_zone: str):
 # --- Rules -------------------------------------------------------------------------------
 
 
-def claims_in(groups) -> frozenset[str]:
-    """The entries that data rules mention, out of someone's groups."""
-    return frozenset(group.removeprefix(CLAIM_GROUP) for group in groups if group.startswith(CLAIM_GROUP))
-
-
 def waits_for_approval(job: dict, account: frozenset[str]) -> frozenset[str]:
     """What the account can see that neither the author nor an approver could."""
     return account - job["covers"] - job["approved_for"]
@@ -115,6 +110,7 @@ class Scheduler:
         self.log = authenticator.log
         self.tidy = []  # more to do once an hour
         self.history = None  # what remembers how results were made
+        self.pages = None  # what teams have published
         self.usage = None  # what counts how much each team uses
         self._looking, self._tidied, self._hub_is_up = asyncio.Lock(), 0.0, False
 

@@ -8,6 +8,7 @@ from tornado import web
 from . import audit
 from .job_access import is_account
 from .launch import LaunchDenied, available_teams, resolve_job, resolve_launch
+from .pages import Reader
 
 
 def _groups(spawner):
@@ -49,6 +50,8 @@ def make_options_form(settings):
     def options_form(spawner):
         teams = available_teams(settings, _groups(spawner))
         if not teams:
+            if Reader(frozenset(_groups(spawner))).only_reads:
+                return "<p>You can open the pages that teams share with you, under Pages. You have no sessions.</p>"
             return "<p>Your teams aren't set up yet. Ask a Statsforge administrator to add them.</p>"
         rows = []
         for index, team in enumerate(teams):

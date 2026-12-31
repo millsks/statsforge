@@ -15,7 +15,7 @@ from tornado.ioloop import PeriodicCallback
 from traitlets import Any, Callable, Enum, Float, Instance, List, Set, Unicode
 
 from . import audit
-from .claims import CLAIM_GROUP, PLATFORM_GROUP, EntitlementRules, as_list
+from .claims import CLAIM_GROUP, PLATFORM_GROUP, VIEWER, EntitlementRules, as_list
 from .job_access import JobAccessRefused, JobSignIn, account_team, groups_for, is_account, refused
 from .launch import has_write_role
 from .recheck import AccessRecheck, stop_long_sessions
@@ -231,8 +231,8 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         platform = {PLATFORM_GROUP} if self.platform_entitlements & set(filter(_is_text, as_list(entries))) else set()
         if not found:
             return platform  # a claim for a data rule alone doesn't let anyone sign in
-        # Each team appears twice: once for belonging, and once with the role.
-        teams = {name for item in found for name in (item.key, f"{item.key}:{item.role}")}
+        # Each team appears twice: once for belonging, and once with the role. A viewer doesn't belong.
+        teams = {f"{item.key}:{item.role}" for item in found} | {item.key for item in found if item.role != VIEWER}
         return platform | teams | {CLAIM_GROUP + entry for entry in as_list(entries) if entry in self.data_claims}
 
     async def get_authenticated_user(self, handler, data):

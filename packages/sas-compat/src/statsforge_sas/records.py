@@ -103,6 +103,12 @@ def report_saved(file: Path):
         _tell(events=[{"kind": "report", "name": _shorter(Path(file).absolute()), "fingerprint": _content(file)}])
 
 
+def page_published(name: str, fingerprint: str):
+    if _in_session():
+        describe()
+        _tell(events=[{"kind": "report", "name": f"pages/{name}", "fingerprint": fingerprint}])
+
+
 def _content(file) -> str:
     with open(file, "rb") as stream:
         return f"file:{hashlib.file_digest(stream, 'sha256').hexdigest()}"
