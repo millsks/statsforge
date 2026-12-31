@@ -78,6 +78,9 @@ listen = "0.0.0.0"
 # [vulnerabilities]
 # releases = "refuse"
 
+# All logs are JSON here, one line for each message. For plain text, set format = "text" under [logs]. See
+# docs/guides/logs.md.
+
 # Teams publish packages of their own code here. The statsforge-team-packages claim in app.yaml keeps them.
 [team_packages]
 folder = "/var/lib/statsforge/team-packages"

@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 
 import aiohttp
-from statsforge_hub import audit
+from statsforge_hub import audit, logs
 from statsforge_hub.certificates import CertificateError
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import PACKAGES_PORT, Source, load_settings
@@ -508,6 +508,7 @@ def make_client() -> aiohttp.ClientSession:
 
 async def serve():
     settings = load_settings(os.environ["STATSFORGE_SETTINGS"])
+    logs.setup(settings, "package-gateway")
     options = settings.package_gateway
     hub = HubClient.from_environment(settings, SecretFiles.from_environment().get("gateway-token"))
     shared = SharedSecrets(Path(os.environ.get("STATSFORGE_SOURCE_SECRETS", "/etc/statsforge-sources")))
@@ -522,11 +523,10 @@ async def serve():
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     try:
         asyncio.run(serve())
     except (audit.AuditError, CertificateError, SecretError) as error:
-        raise SystemExit(str(error)) from None
+        logs.stop(str(error))
 
 
 if __name__ == "__main__":

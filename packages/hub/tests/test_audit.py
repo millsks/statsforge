@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from statsforge_hub import audit
+from statsforge_hub import audit, logs
 from statsforge_hub.settings import SettingsError, load_settings
 
 ROOT = Path(__file__).parents[3]
@@ -18,7 +18,9 @@ SETTINGS = load_settings(ROOT / "statsforge.toml")
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     monkeypatch.setattr(audit, "_log", audit._Log())
-    audit._trace.set(None)
+    monkeypatch.setattr(logs, "_format", "json")
+    monkeypatch.setattr(logs, "resource", logs.resource | {"service.name": "hub", "deployment.environment.name": "dev"})
+    logs.trace.set(None)
 
 
 @pytest.fixture
@@ -143,6 +145,17 @@ def test_work_goes_on_when_nothing_can_be_written(monkeypatch, caplog):
         audit.write("sign-in", "ana")
     assert caplog.text.count("can't be written: No space left") == 1  # and not once for each
     monkeypatch.undo()
+
+
+def test_plain_text_for_people(capsys, monkeypatch, tmp_path):
+    """On someone's own computer. A file still has everything, because only a program reads that."""
+    monkeypatch.setattr(logs, "_format", "text")
+    audit.start(replace(SETTINGS, audit={"folder": str(tmp_path)}), "hub")
+    audit.write("data.read", "ana", "retail/fraud", target="warehouse.alerts", rows=3)
+    text = capsys.readouterr().out.splitlines()[-1]
+    about = r"\(type=person, team=retail/fraud, rows=3\)"
+    assert re.fullmatch(rf"\S+Z audit INFO ana: data.read warehouse.alerts {about}", text)
+    assert json.loads((tmp_path / "hub.jsonl").read_text().splitlines()[-1])["attributes"]["statsforge.rows"] == 3
 
 
 def test_what_the_hub_refuses(records):

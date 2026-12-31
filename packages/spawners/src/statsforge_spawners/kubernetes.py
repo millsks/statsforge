@@ -12,7 +12,7 @@ from kubespawner.objects import make_pvc
 from statsforge_hub import certificates
 from statsforge_hub.settings import SESSION_PORT
 
-from . import SESSION_ENVIRONMENT, RemembersAccess, session_arguments, time_limits
+from . import SESSION_ENVIRONMENT, RemembersAccess, session_arguments, session_logs, time_limits
 from .certificate import HasCertificate
 
 LABEL = "statsforge.dev"
@@ -159,6 +159,7 @@ class TeamKubeSpawner(HasCertificate, RemembersAccess, KubeSpawner):
         given = settings.data.get("url", ""), projects, settings.git_for(launch.team)
         for name, value in pod_settings(launch, settings.kubernetes, *given).items():
             setattr(self, name, value)
+        self.environment = self.environment | session_logs(settings)
         # A new name each time, so nothing can connect to an earlier session's address by mistake.
         host = f"{launch.team.name[:40].rstrip('-')}-{secrets.token_hex(6)}"
         self.extra_pod_config = {

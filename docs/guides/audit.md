@@ -10,9 +10,9 @@ Statsforge doesn't connect to Splunk or any other logging system. Each record is
 | --- | --- |
 | Kubernetes or OpenShift | Nothing to set up in Statsforge. Your collector reads the containers' output. |
 | One computer without containers | Set a folder, as below, and point your forwarder at its files |
-| Development | They appear among the other lines of `pixi run dev` |
+| Development | They appear among the other lines of `pixi run dev`, as [plain text](logs.md) |
 
-The same output also holds ordinary log lines, which aren't JSON. To pick out the audit records, look for `scope.name` with the value `statsforge.audit`. Many companies send them to an index of their own, which fewer people can read and which keeps them longer.
+The same output also holds [ordinary log lines](logs.md), in the same format. To pick out the audit records, look for `scope.name` with the value `statsforge.audit`. Many companies send them to an index of their own, which fewer people can read and which keeps them longer.
 
 ```toml
 [audit]

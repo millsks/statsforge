@@ -1,7 +1,8 @@
 """Records for security and audit: who did what, as one line of JSON each.
 
-They go to the process's normal output, where a company's log collector finds them, and to a file if the settings name a
-folder. Statsforge never connects to a logging system itself, so it keeps working when that one is down.
+They go to the process's normal output, where a company's log collector finds them, and to a file if the settings name
+a folder. Where logs are plain text, so are they, except in that file. Statsforge never connects to a logging system
+itself, so it keeps working when that one is down.
 
 The fields are those of OpenTelemetry's log data model, and what is our own starts with ``statsforge.``. EVENTS lists
 the details that each event can have. Anything else is left out, so that no data, password or token gets into a record
@@ -12,24 +13,20 @@ import hashlib
 import itertools
 import json
 import logging
-import os
 import re
 import secrets
-import socket
 import sys
 import threading
-import time
 import uuid
-from contextvars import ContextVar
-from datetime import UTC, datetime
-from importlib.metadata import version
 from logging.handlers import WatchedFileHandler
 from pathlib import Path
+
+from . import logs
 
 log = logging.getLogger("statsforge.audit")
 SCOPE = {"name": "statsforge.audit", "version": "1"}  # collectors go by the name. Raise the version if a field changes.
 SUCCESS, REFUSED, FAILED = "success", "refused", "failed"
-SEVERITY = {SUCCESS: ("INFO", 9), REFUSED: ("WARN", 13), FAILED: ("ERROR", 17)}  # OpenTelemetry's numbers
+SEVERITY = {SUCCESS: "INFO", REFUSED: "WARN", FAILED: "ERROR"}
 LONGEST, MOST = 500, 50  # characters of a text, and entries of a list
 # What the start of a name says. People can't sign in with one of these.
 ACTORS = {"job:": "job", "scheduler:": "scheduler", "releaser:": "pipeline"}
@@ -76,7 +73,6 @@ EVENTS = {
     "sbom.make": ("Someone made a list of packages", "sbom", ()),
 }
 
-_trace: ContextVar[tuple[str, str] | None] = ContextVar("statsforge_trace", default=None)
 TRACEPARENT = re.compile(r"[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}(-.*)?")
 
 
@@ -91,12 +87,12 @@ def begin(traceparent: str | None = None, run: str = ""):
     """At the start of a request. Goes on with the caller's trace, or starts one. A run always has its own."""
     found = TRACEPARENT.fullmatch(traceparent or "")
     trace = found[1] if found and int(found[1], 16) and int(found[2], 16) else secrets.token_hex(16)
-    _trace.set((trace_of_run(run) if run else trace, secrets.token_hex(8)))
+    logs.trace.set((trace_of_run(run) if run else trace, secrets.token_hex(8)))
 
 
 def in_run(run: str):
     """This request belongs to a job's run, whatever trace it came with."""
-    _trace.set((trace_of_run(run), (_trace.get() or ("", secrets.token_hex(8)))[1]))
+    logs.trace.set((trace_of_run(run), (logs.trace.get() or ("", secrets.token_hex(8)))[1]))
 
 
 def trace_of_run(run: str) -> str:
@@ -106,7 +102,7 @@ def trace_of_run(run: str) -> str:
 
 def traceparent() -> str:
     """For a request to another part of Statsforge."""
-    trace, span = _trace.get() or (secrets.token_hex(16), secrets.token_hex(8))
+    trace, span = logs.trace.get() or (secrets.token_hex(16), secrets.token_hex(8))
     return f"00-{trace}-{span}-01"
 
 
@@ -116,15 +112,6 @@ def traceparent() -> str:
 class _Log:
     def __init__(self):
         self.file: WatchedFileHandler | None = None
-        host = socket.gethostname()
-        self.resource = {
-            "service.namespace": "statsforge",
-            "service.name": "",
-            "service.version": version("statsforge-hub"),
-            "service.instance.id": f"{host}-{os.getpid()}-{int(time.time())}",
-            "deployment.environment.name": "",
-            "host.name": host,
-        }
         self._count, self._lock, self._broken = itertools.count(1), threading.Lock(), False
 
     def write(self, record: dict):
@@ -132,7 +119,7 @@ class _Log:
         with self._lock:
             record["attributes"]["statsforge.record.sequence"] = next(self._count)
             line = json.dumps(record, ensure_ascii=False)
-            whole = self._to(sys.stdout, line)
+            whole = self._to(sys.stdout, line if logs.as_json() else _for_people(record))
             if self.file is not None:
                 whole = self._to_file(line) and whole
             self._broken = self._broken and not whole
@@ -165,7 +152,6 @@ _log = _Log()
 
 def start(settings, service: str):
     """Once, when a process starts. A folder that can't be written to is a mistake that someone has to see."""
-    _log.resource |= {"service.name": service, "deployment.environment.name": settings.hub["environment"]}
     if folder := settings.audit.get("folder"):
         try:
             Path(folder).mkdir(parents=True, exist_ok=True, mode=0o750)
@@ -196,7 +182,7 @@ def write(
         details["run"] = run
     if unknown := set(details) - set(known):
         log.error("The audit event %s can't have %s, so that was left out", event, ", ".join(sorted(unknown)))
-    trace, span = _trace.get() or (secrets.token_hex(16), secrets.token_hex(8))
+    trace, span = logs.trace.get() or (secrets.token_hex(16), secrets.token_hex(8))
     about = {
         "user.name": actor,
         "client.address": address,
@@ -210,19 +196,19 @@ def write(
         **{f"statsforge.{name}": details[name] for name in known if name in details},
         "statsforge.record.id": str(uuid.uuid4()),
     }
-    text, number = SEVERITY[result]
+    severity = SEVERITY[result]
     body = f"{actor or 'someone unknown'}: {event} {target}".rstrip()
     record = {
-        "timestamp": f"{datetime.now(UTC).replace(tzinfo=None).isoformat(timespec='milliseconds')}Z",
-        "severity_text": text,
-        "severity_number": number,
+        "timestamp": logs.moment(),
+        "severity_text": severity,
+        "severity_number": logs.SEVERITY[severity],
         "event_name": f"statsforge.{event}",
         "body": _plain(body if result == SUCCESS else f"{body} {result}{f'. {reason}' if reason else ''}"),
         "trace_id": trace_of_run(run) if run else trace,
         "span_id": span,
         "trace_flags": "01",
         "scope": SCOPE,
-        "resource": _log.resource,
+        "resource": logs.resource,
         "attributes": {name: _plain(value) for name, value in about.items() if value not in (None, "", [], ())},
     }
     _log.write(record)
@@ -248,6 +234,14 @@ def log_request(handler, usual):
         status=status,
         claimed=getattr(handler, "claimed", ""),
     )
+
+
+def _for_people(record: dict) -> str:
+    """For a log in plain text. What is in the sentence already isn't said twice."""
+    said = ("user.name", "statsforge.target", "statsforge.result", "statsforge.reason", "statsforge.record", "client.")
+    about = [f"{name.rpartition('.')[2]}={value}" for name, value in record["attributes"].items()]
+    about = [text for text, name in zip(about, record["attributes"], strict=True) if not name.startswith(said)]
+    return f"{record['timestamp']} audit {record['severity_text']} {record['body']} ({', '.join(about)})"
 
 
 def _type(name: str) -> str:

@@ -46,6 +46,10 @@ spec:
         - name: proxy
           image: statsforge:dev
           command:
+            - python
+            - -m
+            - statsforge_hub.logs # the proxy writes only text, and this passes it on in the format of all others
+            - proxy
             - configurable-http-proxy
             - --ip=0.0.0.0
             - --port=8000
@@ -66,6 +70,7 @@ spec:
             - --client-ssl-request-cert
             - --client-ssl-reject-unauthorized
           env: # the proxy can't read its token from a file
+            - { name: STATSFORGE_SETTINGS, value: /etc/statsforge/statsforge.toml }
             - name: CONFIGPROXY_AUTH_TOKEN
               valueFrom:
                 secretKeyRef: { name: statsforge-internal, key: proxy-token }
@@ -78,6 +83,7 @@ spec:
             limits: { memory: 512Mi }
           securityContext: *locked
           volumeMounts:
+            - { name: settings, mountPath: /etc/statsforge }
             - { name: certificates, mountPath: /etc/statsforge-certificates, subPath: proxy, readOnly: true }
             - { name: proxy-tmp, mountPath: /tmp }
 

@@ -231,6 +231,7 @@ class Settings:
     channels: dict[str, Channel] = field(default_factory=dict)
     git_servers: dict[str, GitServer] = field(default_factory=dict)
     vulnerabilities: dict = field(default_factory=lambda: {"releases": "warn"})
+    logs: dict = field(default_factory=lambda: {"format": "text"})  # or json, one line for each message
     audit: dict = field(default_factory=dict)  # folder, for a copy of the audit records in files
 
     def git_for(self, team: Team) -> dict | None:
@@ -533,6 +534,14 @@ def _sign_in(oidc: dict) -> dict:
     if not isinstance(oidc.get("job_scopes", []), list):
         raise SettingsError("oidc.job_scopes is a list")
     return oidc
+
+
+def _logs(data: dict, hub: dict) -> dict:
+    """Text is for a copy on someone's own computer, where sessions are ordinary processes. Collectors want JSON."""
+    found = {"format": "text" if hub.get("spawner", "local") == "local" else "json", **data}
+    if set(found) != {"format"} or found["format"] not in ("text", "json"):
+        raise SettingsError("logs: set only the format, to text or json")
+    return found
 
 
 def _audit(data: dict, folder: Path) -> dict:
@@ -934,5 +943,6 @@ def load_settings(path: str | Path) -> Settings:
         channels=channels,
         git_servers=git_servers,
         vulnerabilities=_vulnerabilities(data.get("vulnerabilities", {})),
+        logs=_logs(data.get("logs", {}), hub),
         audit=_audit(data.get("audit", {}), path.parent),
     )

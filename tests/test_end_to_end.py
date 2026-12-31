@@ -58,6 +58,7 @@ def site(tmp_path_factory, postgres, maybe_s3_server):
     settings = settings.replace(":8000", ":18000").replace(":8090", ":18090")
     settings = settings.replace("[data]\n", '[data]\ncopies = ".dev/copies"\n', 1)
     settings = settings.replace("[package_gateway]\n", '[package_gateway]\ncopies = ".dev/kept"\n', 1)
+    settings += '\n[logs]\nformat = "json"\n'  # as in a deployment
     settings += f'\n[vulnerabilities]\nosv_url = "{KNOWN}"\nkev_url = "{KNOWN}/kev"\nmapping_url = "{KNOWN}/mapping"\n'
     settings += f'\n[package_sources.small]\nkind = "conda"\nurl = "{SMALL}"\n'
     keeps = 'title = "Fraud Analytics"\nkeep_inputs_days = 30\nkeep_packages_days = 30'
@@ -353,7 +354,7 @@ def test_claims_decide_object_storage_access(site, s3_server):
 def audited(folder, event: str = "", about: dict | None = None) -> list[dict]:
     """The audit records of one event with these attributes. They are lines among all others in the log."""
     lines = (folder / "log.txt").read_text().splitlines()
-    records = [json.loads(line) for line in lines if line.startswith('{"timestamp"')]
+    records = [json.loads(line) for line in lines if line.startswith("{") and '"statsforge.audit"' in line]
     return [
         one
         for one in records
@@ -1665,3 +1666,31 @@ print("run", run)
     assert all(found == list(range(1, len(found) + 1)) for found in numbers.values())
     log = (folder / "log.txt").read_text()
     assert "The audit event" not in log and "no audit event" not in log
+
+
+def test_every_part_logs_in_one_format(site):
+    """The hub, the proxy, both gateways, sessions and kernels, so a collector needs one rule for all."""
+    url, folder = site
+    log = folder / "log.txt"
+    before = len(log.read_text().splitlines())  # other tests make the pretend services complain, in text
+    browser = stop_all(url, "ana")
+    base = start(browser, url, "ana", FRAUD)
+    headers = {"X-XSRFToken": xsrf(browser, base.removeprefix(url)), "Referer": base + "lab"}
+    assert browser.post(base + "api/kernels", json={"name": "python3"}, headers=headers, timeout=60).ok
+    for _ in range(30):
+        lines = log.read_text().splitlines()
+        if any('"IPKernelApp"' in line for line in lines[before:]):
+            break
+        time.sleep(1)
+    stop_all(url, "ana")
+    # `statsforge dev` itself talks to the person who started it.
+    others = [line for line in lines[before:] if line.strip() and not line.startswith(("{", "[statsforge] "))]
+    assert not others, others[:20]
+    records = [json.loads(line) for line in lines if line.startswith("{")]
+    services = {one["resource"]["service.name"] for one in records}
+    assert services == {"hub", "proxy", "data-gateway", "package-gateway", "session"}
+    for one in records:
+        assert {"timestamp", "severity_text", "severity_number", "body", "scope", "resource", "attributes"} <= set(one)
+    (kernel, *_) = [one for one in records if one["scope"]["name"] == "IPKernelApp"]
+    assert kernel["severity_text"] == "WARN" and kernel["attributes"]["user.name"]
+    assert kernel["attributes"]["statsforge.team"]

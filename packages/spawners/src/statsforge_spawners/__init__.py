@@ -19,6 +19,11 @@ def session_arguments(projects: dict | None) -> list[str]:
     return [*_ARGUMENTS, *(() if projects else ("--KernelSpecManager.allowed_kernelspecs=python3",))]
 
 
+def session_logs(settings) -> dict[str, str]:
+    """So that a session's log looks like the hub's."""
+    return {"STATSFORGE_LOGS": settings.logs["format"], "STATSFORGE_ENVIRONMENT": settings.hub["environment"]}
+
+
 def time_limits(launch) -> dict[str, str]:
     """Tells the session when to stop, so that it can warn people first. A job stops itself when it has ended."""
     if launch.job:

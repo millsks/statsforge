@@ -38,8 +38,10 @@ The gateways have no readiness check, so a problem in one of them doesn't stop p
 The proxy's command:
 
 ```
-configurable-http-proxy --ip=0.0.0.0 --port=8000 --api-ip=127.0.0.1 --api-port=8001 --default-target=https://127.0.0.1:8081 --error-target=https://127.0.0.1:8081/hub/error --ssl-key=/etc/statsforge-certificates/web.key --ssl-cert=/etc/statsforge-certificates/web.crt --api-ssl-key=/etc/statsforge-certificates/tls.key --api-ssl-cert=/etc/statsforge-certificates/tls.crt --api-ssl-ca=/etc/statsforge-certificates/application-ca.crt --api-ssl-request-cert --api-ssl-reject-unauthorized --client-ssl-key=/etc/statsforge-certificates/tls.key --client-ssl-cert=/etc/statsforge-certificates/tls.crt --client-ssl-ca=/etc/statsforge-certificates/all-ca.crt --client-ssl-request-cert --client-ssl-reject-unauthorized
+python -m statsforge_hub.logs proxy configurable-http-proxy --ip=0.0.0.0 --port=8000 --api-ip=127.0.0.1 --api-port=8001 --default-target=https://127.0.0.1:8081 --error-target=https://127.0.0.1:8081/hub/error --ssl-key=/etc/statsforge-certificates/web.key --ssl-cert=/etc/statsforge-certificates/web.crt --api-ssl-key=/etc/statsforge-certificates/tls.key --api-ssl-cert=/etc/statsforge-certificates/tls.crt --api-ssl-ca=/etc/statsforge-certificates/application-ca.crt --api-ssl-request-cert --api-ssl-reject-unauthorized --client-ssl-key=/etc/statsforge-certificates/tls.key --client-ssl-cert=/etc/statsforge-certificates/tls.crt --client-ssl-ca=/etc/statsforge-certificates/all-ca.crt --client-ssl-request-cert --client-ssl-reject-unauthorized
 ```
+
+The first four words turn the proxy's text into the [same format](logs.md) as all other logs. Without them it works too, and writes plain text.
 
 **One more container runs first,** and stops when it's done. It gives each of the others its own [certificate](encryption.md):
 
@@ -57,7 +59,7 @@ Keep the name of the `hub` container. The hub uses it to find the image that ses
 
 | Variable | Containers | Value |
 | --- | --- | --- |
-| `STATSFORGE_SETTINGS` | hub, gateway, packages | `/etc/statsforge/statsforge.toml` |
+| `STATSFORGE_SETTINGS` | proxy, hub, gateway, packages | `/etc/statsforge/statsforge.toml` |
 | `STATSFORGE_RUN_DIR` | hub | A folder it can write to, `/run/statsforge` |
 | `STATSFORGE_CERTIFICATES` | hub, gateway, packages | `/etc/statsforge-certificates` |
 | `STATSFORGE_HUB_API_URL` | gateway, packages | `https://127.0.0.1:8081/hub/api` |
@@ -70,7 +72,7 @@ Keep the name of the `hub` container. The hub uses it to find the image that ses
 
 | Mounted at | Containers | Holds |
 | --- | --- | --- |
-| `/etc/statsforge` | hub, gateway, packages | The ConfigMap with `statsforge.toml` |
+| `/etc/statsforge` | proxy, hub, gateway, packages | The ConfigMap with `statsforge.toml` |
 | `/etc/statsforge-secrets` | hub, gateway, packages | Only that container's [secret files](secrets.md) |
 | `/etc/statsforge-certificates` | proxy, hub, gateway, packages | Only that container's [certificate and key](encryption.md) |
 | `/etc/statsforge-jobs` | hub | The client secrets of teams' [job accounts](jobs.md#set-up-a-teams-job-account), if you have any |
