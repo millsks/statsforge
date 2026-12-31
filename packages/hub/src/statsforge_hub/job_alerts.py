@@ -90,6 +90,8 @@ def describe(alert: dict, address: str) -> Message:
         facts.append(("Attempts", str(about["attempt"])))
     if kind == FAILED:
         facts.append(("Why", about["reason"]))
+        if about.get("followers"):
+            facts.append(("Not started because of this", ", ".join(about["followers"])))
     note = f"If it {'fails' if kind == FAILED else 'is late'} again, you'll hear about it once a day at most."
     return Message(
         f"The job {alert['job_name']} of {title} {SAID[kind]}",

@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import os
 import socket
 import sys
 import threading
@@ -187,3 +188,38 @@ def test_a_save_that_never_arrived_is_tried_again(monkeypatch):
     with pytest.raises(database.DataError, match="gateway isn't answering"):
         database.DatabaseLibrary("warehouse")._call("PUT", "a", data=io.BytesIO(b"rows"))
     assert waits
+
+
+def test_waiting_for_a_file(tmp_path):
+    late = tmp_path / "sales_2.csv"
+    (tmp_path / "sales_1.csv").write_text("old")
+    os.utime(tmp_path / "sales_1.csv", (1, 1))
+    assert jobs.wait_for_file(tmp_path / "sales_*.csv", settled=0, every=0.01).name == "sales_1.csv"
+    with pytest.raises(TimeoutError, match="sales_2.csv didn't arrive within 0"):
+        jobs.wait_for_file(late, hours=0, settled=0)
+
+    def copy_slowly():
+        with late.open("w") as stream:
+            for _ in range(8):
+                stream.write("x")
+                stream.flush()
+                time.sleep(0.05)
+
+    threading.Thread(target=copy_slowly).start()
+    assert jobs.wait_for_file(late, settled=0.2, every=0.01).read_text() == "x" * 8
+
+
+def test_waiting_for_a_table(monkeypatch):
+    answers = [KeyError("alerts"), [], [1]]
+
+    class Table:
+        def read(self, where, limit):
+            assert (where, limit) == ([("day", "=", "x")], 1)
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    monkeypatch.setattr("statsforge_sas.library.lib", lambda name: {"alerts": Table()})
+    jobs.wait_for_table("warehouse", "alerts", [("day", "=", "x")], every=0.01)
+    assert answers == []

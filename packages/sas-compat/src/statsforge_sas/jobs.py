@@ -75,6 +75,53 @@ def scheduled_time() -> datetime | None:
     return datetime.fromisoformat(due).astimezone(ZoneInfo(zone))
 
 
+def _wait(for_what: str, there, hours: float, every: float):
+    ends = time.monotonic() + hours * 3600
+    print(f"Waiting for {for_what}", flush=True)
+    while not (found := there()):
+        if time.monotonic() >= ends:
+            raise TimeoutError(f"{for_what} didn't arrive within {hours:g} hours.")
+        time.sleep(every)
+    print(f"Found {for_what}", flush=True)
+    return found
+
+
+def wait_for_file(path: str | os.PathLike, hours: float = 1, settled: float = 30, every: float = 15) -> Path:
+    """Wait until a file is there and hasn't changed for ``settled`` seconds, so a copy that is under way isn't read.
+
+    The name can hold ``*``. Then it's the newest file that fits. Raises TimeoutError after ``hours``.
+    """
+    path = Path(path)
+
+    def there():
+        found = [one for one in path.parent.glob(path.name) if one.is_file()]
+        newest = max(found, key=lambda one: one.stat().st_mtime, default=None)
+        if newest is None:
+            return None
+        before = newest.stat()
+        time.sleep(settled)
+        now = newest.stat() if newest.exists() else None
+        same = now and (now.st_size, now.st_mtime) == (before.st_size, before.st_mtime)
+        return newest if same else None
+
+    return _wait(str(path), there, hours, every)
+
+
+def wait_for_table(library: str, table: str, where: list[tuple] | None = None, hours: float = 1, every: float = 60):
+    """Wait until a table has a row that fits, such as ``where=[("load_date", "=", "2026-12-30")]``."""
+    from .library import lib
+
+    source = lib(library)
+
+    def there():
+        try:
+            return len(source[table].read(where=where, limit=1)) > 0
+        except KeyError:  # nobody has made it yet
+            return False
+
+    _wait(f"{library}.{table}" + (f" with {where}" if where else ""), there, hours, every)
+
+
 # --- For people ----------------------------------------------------------------------------
 
 
@@ -110,9 +157,12 @@ class Job:
 
 
 def _when(about: dict) -> str:
+    paused = "" if about["enabled"] else " (paused)"
+    if about.get("after"):
+        return f"After {', '.join(about['after'])}{paused}"
     if not about["schedule"]:
         return "Only runs when someone asks"
-    return f"Schedule: {about['schedule']}, {about['time_zone']}" + ("" if about["enabled"] else " (paused)")
+    return f"Schedule: {about['schedule']}, {about['time_zone']}{paused}"
 
 
 def _path(name: str) -> str:
@@ -131,11 +181,14 @@ def create(
     retry_minutes: int = 5,
     late_after: int = 0,
     notify: str | list[str] = (),
+    after: str | list[str] = (),
 ) -> Job:
     """Save a job. It keeps a copy of the file, so later edits change nothing until you create it again.
 
     A schedule is written as for cron: minute, hour, day of the month, month, day of the week. Without one, the job
     runs only when someone asks.
+
+    ``after`` names jobs in place of a schedule. This one starts once all of them have succeeded.
 
     ``retries`` is how often to try again after a failure, ``retry_minutes`` apart. ``notify`` lists the email
     addresses and channels to tell when it fails, or isn't done ``late_after`` minutes after it was due.
@@ -155,6 +208,7 @@ def create(
         "retry_minutes": retry_minutes,
         "late_after": late_after,
         "notify": [notify] if isinstance(notify, str) else list(notify),
+        "after": [after] if isinstance(after, str) else list(after),
     }
     _ask("PUT", _path(name), json=body)
     return look(name)
@@ -189,25 +243,40 @@ def all_jobs():
             "job": job["name"],
             "schedule": _when(job),
             "next run": _local(job["next_at"], job["time_zone"]),
+            "waits for": ", ".join(job["waits_for"]),
             "last run": job["last_run"],
             "author": job["author"],
             "needs approval for": ", ".join(job.get("needs_approval_for", [])),
         }
         for job in answer["jobs"]
     ]
-    return pd.DataFrame(rows, columns=["job", "schedule", "next run", "last run", "author", "needs approval for"])
+    return pd.DataFrame(
+        rows, columns=["job", "schedule", "next run", "waits for", "last run", "author", "needs approval for"]
+    )
 
 
 def _local(moment: str | None, zone: str) -> str:
     return datetime.fromisoformat(moment).astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M") if moment else ""
 
 
-def run(name: str, wait: bool = False) -> str:
+def run(name: str, wait: bool = False, followers: bool = False) -> str:
     """Run a job now, and return the run's ID. With ``wait``, return once it has ended, and fail if it did.
 
-    If the job tries again after a failure, this waits for that too, and returns the ID of the last run.
+    If the job tries again after a failure, this waits for that too, and returns the ID of the last run. Jobs that
+    come after this one start only with ``followers=True``.
     """
-    run_id = _ask("POST", f"{_path(name)}/run", json={}).json()["id"]
+    return _follow(_ask("POST", f"{_path(name)}/run", json={"followers": followers}).json()["id"], wait)
+
+
+def rerun(run_id: str, wait: bool = False) -> str:
+    """Do a run again that failed, for the same scheduled time, and go on with the jobs that come after it.
+
+    It uses the job as it is now, so correct the job first if that was the problem.
+    """
+    return _follow(_ask("POST", f"runs/{quote(run_id, safe='')}/rerun", json={}).json()["id"], wait)
+
+
+def _follow(run_id: str, wait: bool) -> str:
     while wait:
         found = _ask("GET", f"runs/{run_id}").json()
         if found["state"] == "succeeded":

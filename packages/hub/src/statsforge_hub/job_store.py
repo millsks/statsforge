@@ -62,6 +62,8 @@ JOBS = Table(
     # When people last heard that it failed or was late. Empty again once it works, or ends in time.
     Column("told_failed", DateTime),
     Column("told_late", DateTime),
+    Column("follows", Text, nullable=False, server_default="[]"),  # names of the jobs that it starts after
+    Column("followed_at", DateTime),  # runs of those that ended up to here have been acted on
     UniqueConstraint("team", "name"),
 )
 RUNS = Table(
@@ -96,6 +98,7 @@ RUNS = Table(
     Column("final", Boolean, nullable=False, server_default=true()),  # whether trying again is pointless
     Column("tell", Boolean, nullable=False, server_default=false()),  # whether people should hear how it ended
     Column("handled", Boolean, nullable=False, server_default=true()),  # whether its end has been acted on
+    Column("counts", Boolean, nullable=False, server_default=true()),  # whether other jobs follow it
 )
 ALERTS = Table(
     "statsforge_job_alerts",
@@ -112,7 +115,7 @@ ALERTS = Table(
     Column("done", DateTime),
     Column("problem", Text, nullable=False),
 )
-_LISTS = ("covers", "approved_for", "claims", "notify", "parameters")
+_LISTS = ("covers", "approved_for", "claims", "follows", "notify", "parameters")
 ENDED = (SUCCEEDED, FAILED, STOPPED, SKIPPED)
 
 
@@ -194,16 +197,32 @@ class JobStore:
     def delete_job(self, job_id: str):
         self._change(delete(JOBS).where(JOBS.c.id == job_id))
 
+    def followers(self) -> list[dict]:
+        """Jobs that follow others, in every team."""
+        return self._all(select(JOBS).where(JOBS.c.enabled, JOBS.c.follows != "[]").order_by(JOBS.c.team, JOBS.c.name))
+
     def due(self, moment: datetime) -> list[dict]:
         wanted = JOBS.c.enabled, JOBS.c.next_at.is_not(None), JOBS.c.next_at <= moment
         return self._all(select(JOBS).where(*wanted).order_by(JOBS.c.next_at))
 
     # --- Runs ---------------------------------------------------------------------
 
-    def add_run(self, job: dict, due: datetime, asked_by: str = "", state: str = WAITING, reason: str = "") -> dict:
+    def add_run(self, job: dict, due: datetime, **about) -> dict:
+        run = self._new_run(job, due, **about)
+        self._change(insert(RUNS).values(**_to_row(run)))
+        return self.run(run["id"])
+
+    def follow(self, job: dict, due: datetime, time_zone: str, seen: datetime):
+        """Start a job because of the ones before it. Both or neither, so a crash can't lose it or start it twice."""
+        run = self._new_run(job | {"time_zone": job["time_zone"] or time_zone}, due)
+        with self.engine.begin() as connection:
+            connection.execute(update(JOBS).where(JOBS.c.id == job["id"]).values(followed_at=seen))
+            connection.execute(insert(RUNS).values(**_to_row(run)))
+
+    def _new_run(self, job, due, asked_by="", state=WAITING, reason="", counts=True) -> dict:
         late = job["late_after"] and not asked_by  # someone who asked for a run is watching it
         kept = ("team", "file", "code_hash", "pack", "time_zone", "parameters", "author")
-        run = {
+        return {
             "id": uuid.uuid4().hex[:16],
             "job_id": job["id"],
             "job_name": job["name"],
@@ -219,9 +238,8 @@ class JobStore:
             "late_at": due + timedelta(minutes=job["late_after"]) if late and state in ACTIVE else None,
             "final": False,
             "handled": state not in ACTIVE,
+            "counts": counts,
         } | {name: job[name] for name in kept}
-        self._change(insert(RUNS).values(**_to_row(run)))
-        return self.run(run["id"])
 
     def run(self, run_id: str) -> dict | None:
         return next(iter(self._all(select(RUNS).where(RUNS.c.id == run_id))), None)
@@ -230,6 +248,15 @@ class JobStore:
         """Every run that hasn't ended, oldest first, without its code."""
         shown = [column for column in RUNS.c if column.name not in ("code", "output", "log")]
         return self._all(select(*shown).where(RUNS.c.state.in_(ACTIVE)).order_by(RUNS.c.created, RUNS.c.id))
+
+    def latest(self, team: str) -> dict[str, dict]:
+        """The last run of each job that others go by. Some runs are only somebody trying something."""
+        number = func.row_number().over(partition_by=RUNS.c.job_id, order_by=RUNS.c.created.desc()).label("number")
+        shown = [RUNS.c[name] for name in ("id", "job_id", "job_name", "state", "due", "ended", "time_zone")]
+        wanted = RUNS.c.team == team, RUNS.c.counts, RUNS.c.state != SKIPPED
+        ranked = select(*shown, number).where(*wanted).subquery()
+        there = ranked.c.job_id.in_(select(JOBS.c.id))  # a new job can have the name of a deleted one
+        return {run["job_name"]: run for run in self._all(select(ranked).where(ranked.c.number == 1, there))}
 
     def runs(self, team: str, name: str | None = None, limit: int = 50) -> list[dict]:
         shown = [column for column in RUNS.c if column.name not in ("code", "output", "log")]
