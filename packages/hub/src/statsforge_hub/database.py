@@ -254,7 +254,7 @@ def main(argv=None) -> int:
     options = parser.parse_args(argv)
     try:
         settings = load_settings(os.environ.get("STATSFORGE_SETTINGS", "statsforge.toml"))
-        url = hub_address(settings, SecretFiles.from_environment())
+        url = hub_address(settings, SecretFiles.for_command(settings.path))
         if make_url(url).get_backend_name() != "postgresql":
             raise HubDatabaseError("This is only for PostgreSQL.")
         check_schema(url, settings.hub["db_schema"])

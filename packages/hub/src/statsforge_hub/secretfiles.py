@@ -38,6 +38,14 @@ class SecretFiles:
                 raise SecretError(f"{name} is no longer used. Remove it, and use {place}. See docs/guides/secrets.md.")
         return cls(os.environ.get("STATSFORGE_SECRETS", DEFAULT_FOLDER))
 
+    @classmethod
+    def for_command(cls, settings: Path) -> SecretFiles:
+        """For a command that someone types. On their own computer, it uses the secrets that `statsforge dev` made."""
+        found, local = cls.from_environment(), settings.parent / ".dev" / "secrets" / "hub"
+        if "STATSFORGE_SECRETS" not in os.environ and not found.folder.is_dir() and local.is_dir():
+            return cls(local)
+        return found
+
     def get(self, name: str) -> str:
         """The secret as it is now. Call this each time it's needed, so a changed one is picked up."""
         path = self.folder / name
