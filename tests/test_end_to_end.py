@@ -1668,6 +1668,48 @@ print("run", run)
     assert "The audit event" not in log and "no audit event" not in log
 
 
+def test_the_page_for_administrators(site):
+    """All for the platform's own, one team for that team's, and nothing for anybody else."""
+    url, folder = site
+    for person, team in (("ana", FRAUD), ("ben", CREDIT)):
+        assert isinstance(start(stop_all(url, person), url, person, team), str)
+    pat, _ = sign_in(url, "pat")
+    ana, _ = sign_in(url, "ana")
+    cam, _ = sign_in(url, "cam")
+    page = f"{url}/hub/platform"
+    assert 'href="/hub/platform"' in pat.get(f"{url}/hub/home").text
+    assert 'href="/hub/platform"' not in ana.get(f"{url}/hub/home").text
+    for place in ("", "/teams", "/packages", "/rules"):
+        assert ana.get(page + place).status_code == 403
+        assert pat.get(page + place).status_code == cam.get(page + place).status_code == 200
+    everything, one_team = pat.get(page).text, cam.get(page).text
+    assert "<td>ana" in everything and "<td>ben" in everything
+    assert "<td>ana" in one_team and "<td>ben" not in one_team and "Credit Risk" not in one_team
+    assert "Credit Risk" in pat.get(f"{page}/teams").text and "Credit Risk" not in cam.get(f"{page}/teams").text
+    assert "conda-forge" in pat.get(f"{page}/packages").text and "customers" in pat.get(f"{page}/rules").text
+
+    def stop(browser, person, shown):
+        started = re.search(rf'name="person" value="{person}".*?name="started" value="([^"]+)"', shown, re.S)[1]
+        about = {"person": person, "name": "", "started": started, "_xsrf": xsrf(browser, "/hub/")}
+        return browser.post(f"{page}/stop-session", data=about, timeout=60)
+
+    assert stop(ana, "ben", everything).status_code == 403
+    assert stop(cam, "ben", everything).status_code == 404  # not a team of hers, even if she knows about it
+    assert "The session is stopping" in stop(pat, "ben", everything).text
+    assert "The session is stopping" in stop(cam, "ana", one_team).text
+    for _ in range(60):
+        if "Nobody has a session open" in pat.get(page).text:
+            break
+        time.sleep(0.5)
+    assert stop(pat, "ben", everything).status_code == 404  # an old page can't stop something newer
+    for who, whose in (("pat", "ben/"), ("cam", "ana/")):
+        assert audited(folder, "session.stop", {"user.name": who, "statsforge.target.name": whose})
+    # Her claim gives her no team, no data and none of JupyterHub's own rights.
+    assert start(pat, url, "pat", FRAUD).status_code == 403
+    assert pat.get(f"{url}/hub/admin").status_code == 403
+    assert pat.get(f"{url}/hub/api/users", headers={"Referer": f"{url}/hub/home"}).status_code == 403
+
+
 def test_every_part_logs_in_one_format(site):
     """The hub, the proxy, both gateways, sessions and kernels, so a collector needs one rule for all."""
     url, folder = site

@@ -1,12 +1,13 @@
 """Settings file and pack catalog. Both are checked when the hub starts."""
 
+import hashlib
 import re
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from .claims import DEFAULT_PATTERN, EntitlementRules, is_slug
+from .claims import DEFAULT_PATTERN, PLATFORM_ENTITLEMENT, EntitlementRules, is_slug
 
 # docs/guides/processes-and-ports.md lists these, and a test keeps the two in step.
 WEB_PORT, PROXY_API_PORT, HUB_PORT, GATEWAY_PORT, PACKAGES_PORT, SESSION_PORT = 8000, 8001, 8081, 8082, 8083, 8888
@@ -230,9 +231,11 @@ class Settings:
     email: Email | None = None
     channels: dict[str, Channel] = field(default_factory=dict)
     git_servers: dict[str, GitServer] = field(default_factory=dict)
+    platform_entitlements: frozenset[str] = frozenset({PLATFORM_ENTITLEMENT})  # who administers the whole platform
     vulnerabilities: dict = field(default_factory=lambda: {"releases": "warn"})
     logs: dict = field(default_factory=lambda: {"format": "text"})  # or json, one line for each message
     audit: dict = field(default_factory=dict)  # folder, for a copy of the audit records in files
+    fingerprint: str = ""  # of the file these came from, which may have changed since
 
     def git_for(self, team: Team) -> dict | None:
         """What a session needs to know to use Git."""
@@ -536,6 +539,16 @@ def _sign_in(oidc: dict) -> dict:
     return oidc
 
 
+def _platform_entitlements(oidc: dict, teams: EntitlementRules) -> frozenset[str]:
+    """Exact names, so nobody becomes an administrator through a pattern."""
+    given = oidc.get("platform_admins", [PLATFORM_ENTITLEMENT])
+    if not isinstance(given, list) or not all(isinstance(one, str) and one for one in given):
+        raise SettingsError("oidc.platform_admins is a list of entitlements")
+    if taken := [one for one in given if teams.parse([one])]:
+        raise SettingsError(f"oidc.platform_admins: {taken[0]!r} already is a role in a team")
+    return frozenset(given)
+
+
 def _logs(data: dict, hub: dict) -> dict:
     """Text is for a copy on someone's own computer, where sessions are ordinary processes. Collectors want JSON."""
     found = {"format": "text" if hub.get("spawner", "local") == "local" else "json", **data}
@@ -813,7 +826,8 @@ def _projects(data: dict, sources: dict[str, Source]) -> dict:
 
 def load_settings(path: str | Path) -> Settings:
     path = Path(path).resolve()
-    data = tomllib.loads(path.read_text())
+    content = path.read_bytes()
+    data = tomllib.loads(content.decode())
     hub = {
         "db_schema": "statsforge",
         "environment": "dev",
@@ -942,7 +956,9 @@ def load_settings(path: str | Path) -> Settings:
         email=email,
         channels=channels,
         git_servers=git_servers,
+        platform_entitlements=_platform_entitlements(oidc, entitlements),
         vulnerabilities=_vulnerabilities(data.get("vulnerabilities", {})),
         logs=_logs(data.get("logs", {}), hub),
         audit=_audit(data.get("audit", {}), path.parent),
+        fingerprint=hashlib.sha256(content).hexdigest(),
     )

@@ -1,0 +1,141 @@
+{% extends "page.html" %}
+{# On a phone, `less` stays away, so that the button fits. #}
+{% macro table(title, heads, less=()) %}
+  <div class="table-responsive mb-4">
+    <table class="table table-sm align-middle">
+      <caption class="caption-top h5 text-body">{{ title }}</caption>
+      <thead><tr>{% for head in heads %}<th scope="col"{% if head in less %} class="d-none d-md-table-cell"{% endif %}>{{ head }}</th>{% endfor %}</tr></thead>
+      <tbody>{{ caller() }}</tbody>
+    </table>
+  </div>
+{% endmacro %}
+{% macro stop(action, what, fields={}) %}
+  <form method="post" action="{{ place }}/{{ action }}">
+    <input type="hidden" name="_xsrf" value="{{ xsrf }}">
+    {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Stop {{ what }}">Stop</button>
+  </form>
+{% endmacro %}
+{% block main %}
+  <div class="container">
+    <h1>{% if seen.everything %}Platform{% else %}Your teams{% endif %}</h1>
+    <p>{% if platform %}{% for name, value in platform.items() %}{{ name }}: <strong>{{ value }}</strong>{% if not loop.last %} &middot; {% endif %}{% endfor %}.
+      {% endif %}Teams, limits and packs are changed in the settings file, and not here.</p>
+    <ul class="nav nav-tabs mb-4">
+      {% for name, title in sections.items() %}
+        <li class="nav-item"><a class="nav-link{% if name == section %} active{% endif %}"
+          {% if name == section %}aria-current="page"{% endif %}
+          href="{{ place }}{% if name != 'now' %}/{{ name }}{% endif %}">{{ title }}</a></li>
+      {% endfor %}
+    </ul>
+    {% if section == "now" %}
+      {% if said %}<div class="alert alert-success" role="status">{{ said }}</div>{% endif %}
+      <p>Stopping a session or a run ends it at once. Unsaved work is lost, and it is recorded who stopped it.
+        <a href="{{ place }}">Refresh</a></p>
+      {% if sessions %}
+        {% call table("Sessions", ["Person", "Team", "Pack", "State", "Running for", "Last used", "Can", ""],
+          ["Pack", "State", "Running for", "Can"]) %}
+          {% for one in sessions %}
+            <tr><td>{{ one.person }}{% if one.name %} <span class="text-secondary">({{ one.name }})</span>{% endif %}</td>
+              <td>{{ one.team.title }}</td><td class="d-none d-md-table-cell">{{ one.pack }}</td>
+              <td class="d-none d-md-table-cell">{{ one.state }}</td><td class="d-none d-md-table-cell">{{ one.running }}</td>
+              <td>{% if one.quiet %}{{ one.quiet }} ago{% endif %}</td>
+              <td class="d-none d-md-table-cell">{% if one.writes %}read and save{% else %}read{% endif %}</td>
+              <td>{% if one.state == "Running" %}{{ stop("stop-session", "the session of " ~ one.person,
+                {"person": one.person, "name": one.name, "started": one.started}) }}{% endif %}</td></tr>
+          {% endfor %}
+        {% endcall %}
+      {% else %}<p>Nobody has a session open.</p>{% endif %}
+      {% if runs %}
+        {% call table("Runs of jobs", ["Job", "Team", "State", "Due", "Running for", "Started by", ""], ["Due", "Running for", "Started by"]) %}
+          {% for run in runs %}
+            <tr><td>{{ run.job_name }}</td><td>{{ run.title }}</td><td>{{ run.state }}</td><td class="d-none d-md-table-cell">{{ run.since }} ago</td>
+              <td class="d-none d-md-table-cell">{{ run.running }}</td><td class="d-none d-md-table-cell">{{ run.asked_by or "its schedule" }}</td>
+              <td>{{ stop("stop-run/" ~ run.id, "the run of " ~ run.job_name) }}</td></tr>
+          {% endfor %}
+        {% endcall %}
+      {% else %}<p>No job is running or waiting.</p>{% endif %}
+      {% call table("Sessions and limits", ["Team", "Open now", "At most", "Memory of each", "CPUs of each"]) %}
+        {% for key, team in seen.teams.items() %}
+          <tr><td>{{ team.title }}</td><td>{{ counts[key] }}</td><td>{{ team.max_sessions }}</td>
+            <td>{{ team.mem_limit }}</td><td>{{ team.cpu_limit }}</td></tr>
+        {% endfor %}
+      {% endcall %}
+    {% elif section == "teams" %}
+      {% for one in seen.organizations() %}
+        <h2 class="h3 mt-4">{{ one.about.title }}</h2>
+        <p>Up to {{ one.about.max_sessions }} sessions at once. Packs:
+          {% for pack in one.packs %}{{ pack.title }}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}.
+          People {% if one.about.projects %}may{% else %}can't{% endif %} add packages in their own projects.</p>
+        {% for team in one.teams %}
+          <section class="card mb-4"><div class="card-body">
+            <h3 class="h5">{{ team.about.title }} <code class="fs-6">{{ team.about.key }}</code></h3>
+            <dl class="row mb-2">
+              <dt class="col-sm-4">Sessions at once</dt><dd class="col-sm-8">{{ team.about.max_sessions }}</dd>
+              <dt class="col-sm-4">Each session</dt>
+              <dd class="col-sm-8">Up to {{ team.about.mem_limit }} of memory and {{ team.about.cpu_limit }} CPUs</dd>
+              <dt class="col-sm-4">A session stops</dt>
+              <dd class="col-sm-8">{% if team.about.idle_hours %}After {{ "%g" | format(team.about.idle_hours) }} hours
+                without use{% else %}Not for being unused{% endif %}{% if team.about.max_hours %}, and after
+                {{ "%g" | format(team.about.max_hours) }} hours at the latest{% endif %}</dd>
+              <dt class="col-sm-4">Team folder</dt><dd class="col-sm-8">{{ team.about.storage_size }}</dd>
+              <dt class="col-sm-4">Jobs</dt>
+              <dd class="col-sm-8">{% if team.about.jobs %}Up to {{ team.about.jobs.max_running }} at once, for at most
+                {{ "%g" | format(team.about.jobs.max_hours) }} hours{% if team.about.jobs.releases_only %}. Only from releases{% endif
+                %}{% if team.about.jobs.release_approval %}. Someone approves each release{% endif %}{% else %}Not set up{% endif %}</dd>
+              <dt class="col-sm-4">Package sources</dt><dd class="col-sm-8">{{ team.sources | join(", ") or "None" }}</dd>
+              <dt class="col-sm-4">Git</dt><dd class="col-sm-8">{% for server, places in team.about.git.items() %}{{ server }}:
+                {{ places | join(", ") }}{% if not loop.last %}; {% endif %}{% else %}Not set up{% endfor %}</dd>
+              <dt class="col-sm-4">Data rules</dt><dd class="col-sm-8">{{ team.rules | join(", ") or "None" }}</dd>
+              {% if team.keeps %}<dt class="col-sm-4">Kept for longer</dt><dd class="col-sm-8">{{ team.keeps | join(", ") }}</dd>{% endif %}
+            </dl>
+            {% if team.libraries %}
+              {% call table("Libraries", ["Name", "Kind", "Where", "Members can"]) %}
+                {% for library in team.libraries %}
+                  <tr><td>{{ library.name }}</td><td>{{ library.kind }}</td><td><code>{{ library.place }}</code></td>
+                    <td>{{ library.access }}</td></tr>
+                {% endfor %}
+              {% endcall %}
+            {% else %}<p>No libraries.</p>{% endif %}
+          </div></section>
+        {% endfor %}
+      {% endfor %}
+    {% elif section == "packages" %}
+      {% call table("Packs", ["Pack", "Version", "Holds", "Image"]) %}
+        {% for pack in seen.packs() %}
+          <tr><td>{{ pack.title }} <code>{{ pack.name }}</code></td><td>{{ pack.version }}</td><td>{{ pack.description }}</td>
+            <td>{% if pack.image %}<code>{{ pack.image }}</code>{% else %}The platform's own{% endif %}</td></tr>
+        {% endfor %}
+      {% endcall %}
+      {% if seen.sources() %}
+        {% call table("Package sources", ["Source", "Kind", "Address", "Signs in with", "For"]) %}
+          {% for source in seen.sources() %}
+            <tr><td>{{ source.about.name }}</td><td>{{ source.about.kind }}</td><td><code>{{ source.about.url }}</code></td>
+              <td>{{ {"none": "Nothing", "shared": "An account of the platform", "personal": "Each person's own token"}[source.about.sign_in] }}</td>
+              <td>{{ source.teams | join(", ") }}</td></tr>
+          {% endfor %}
+        {% endcall %}
+      {% else %}<p>There are no package sources.</p>{% endif %}
+      {% if seen.shared() %}
+        {% call table("Team packages that others may use", ["Team", "Packages", "Shared with"]) %}
+          {% for rule in seen.shared() %}
+            <tr><td>{{ rule.team }}</td><td>{{ rule.packages | join(", ") }}</td><td>{{ rule.with | join(", ") }}</td></tr>
+          {% endfor %}
+        {% endcall %}
+      {% endif %}
+    {% else %}
+      {% if seen.rules() %}
+        <p>Each one hides something from everybody who doesn't have one of its claims.</p>
+        {% call table("Data rules", ["Rule", "Tables", "Hides", "Not for"]) %}
+          {% for rule in seen.rules() %}
+            <tr><td>{{ rule.name }}</td>
+              <td>{% if rule.everywhere %}All in {{ rule.schema }}{% else %}{% for table in rule.tables %}{{ rule.schema }}.{{ table }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</td>
+              <td>{% if rule.hide %}Columns: {{ rule.hide | join(", ") }}. {% endif %}{% if rule.mask %}Part of:
+                {{ rule.mask | join(", ") }}. {% endif %}{% if rule.rows_by %}Rows, by {{ rule.rows_by }}.{% endif %}</td>
+              <td>{{ rule.unless | join(", ") or "Nobody" }}</td></tr>
+          {% endfor %}
+        {% endcall %}
+      {% else %}<p>There are no data rules.</p>{% endif %}
+    {% endif %}
+  </div>
+{% endblock main %}

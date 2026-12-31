@@ -158,7 +158,7 @@ def start(settings, service: str):
             _log.file = WatchedFileHandler(Path(folder) / f"{service}.jsonl", encoding="utf-8")
         except OSError as error:
             raise AuditError(f"audit.folder: can't write there: {error}") from None
-    write("service.start", SYSTEM, target=service, settings=hashlib.sha256(settings.path.read_bytes()).hexdigest())
+    write("service.start", SYSTEM, target=service, settings=settings.fingerprint)
 
 
 def write(

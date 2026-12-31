@@ -15,6 +15,9 @@ ROLES = ("reader", "member", "admin")
 WRITER_ROLES = ("member", "admin")
 # The hub passes claims that data rules mention to the gateway as groups. Team groups always have a / before the :.
 CLAIM_GROUP = "claim:"
+# Who may see the page for administrators, whatever team it is about. No team's group can look like this.
+PLATFORM_GROUP = "platform-admin"
+PLATFORM_ENTITLEMENT = "statsforge:platform:admin"
 
 # No doubled hyphens: "--" separates organization from team in resource names,
 # so allowing it here would let two different teams share one volume name.
