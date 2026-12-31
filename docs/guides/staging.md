@@ -502,6 +502,10 @@ Everything goes through `https://<your address>/hub/api/statsforge/teams/<organi
 | `GET /releases/<id>` | Its `state`: `waiting`, `live`, `rejected`, `outdated` or `replaced` |
 | `POST /releases/<name>/rollback` | Goes back. The body can hold `number`. |
 
+### Packages with known vulnerabilities
+
+Statsforge looks up the packages that a release brings, and warns about vulnerabilities that attackers are known to use. An environment such as PROD can refuse the release instead. See [packages and vulnerabilities](sboms.md#releases).
+
 ## Part 3: The platform itself
 
 Your [platform folder](install.md) is a repository too. It holds `pixi.toml`, `pixi.lock`, the packs, the `Containerfile`, and one settings file for each environment:

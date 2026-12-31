@@ -5,6 +5,7 @@ import base64
 import functools
 import hashlib
 import http.server
+import importlib.util
 import io
 import json
 import os
@@ -40,6 +41,7 @@ pytestmark = pytest.mark.skipif(
 
 
 SMALL = "http://127.0.0.1:18099/small"  # a channel that loses its only package
+KNOWN = "http://127.0.0.1:18098"  # pretend vulnerability databases
 
 
 @pytest.fixture(scope="module")
@@ -56,6 +58,7 @@ def site(tmp_path_factory, postgres, maybe_s3_server):
     settings = settings.replace(":8000", ":18000").replace(":8090", ":18090")
     settings = settings.replace("[data]\n", '[data]\ncopies = ".dev/copies"\n', 1)
     settings = settings.replace("[package_gateway]\n", '[package_gateway]\ncopies = ".dev/kept"\n', 1)
+    settings += f'\n[vulnerabilities]\nosv_url = "{KNOWN}"\nkev_url = "{KNOWN}/kev"\nmapping_url = "{KNOWN}/mapping"\n'
     settings += f'\n[package_sources.small]\nkind = "conda"\nurl = "{SMALL}"\n'
     keeps = 'title = "Fraud Analytics"\nkeep_inputs_days = 30\nkeep_packages_days = 30'
     settings = settings.replace('title = "Fraud Analytics"', keeps, 1)
@@ -1259,6 +1262,14 @@ def test_git_in_a_session_without_a_password_or_token(site, tmp_path):
     assert not secret.search(log.encode())
 
 
+def inventory(folder, *command) -> str:
+    """What an administrator sees, next to the hub."""
+    secrets = {"STATSFORGE_SECRETS": str(folder / ".dev/secrets/hub")}
+    line = [sys.executable, "-m", "statsforge_hub.inventory", *command]
+    done = subprocess.run(line, cwd=folder, env=os.environ | secrets, capture_output=True, text=True)
+    return done.stdout + done.stderr
+
+
 def small_package() -> tuple[bytes, dict]:
     """A conda package with one text file in it."""
 
@@ -1303,7 +1314,18 @@ def small_channel(tmp_path):
     server.server_close()
 
 
-def test_a_release_with_packages_of_its_own(site, tmp_path, small_channel):
+@pytest.fixture
+def vulnerabilities():
+    """The hub's tests have pretend databases, which know something about pillow 9.5.0."""
+    file = ROOT / "packages/hub/tests/test_sbom.py"
+    found = importlib.util.spec_from_file_location("sbom_tests", file)
+    module = importlib.util.module_from_spec(found)
+    found.loader.exec_module(module)
+    with module.databases(18098):
+        yield module
+
+
+def test_a_release_with_packages_of_its_own(site, tmp_path, small_channel, vulnerabilities):
     """Another Python than the pack's, exactly as its lock file says, for a program and for a notebook."""
     url, folder = site
     assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
@@ -1328,12 +1350,12 @@ def test_a_release_with_packages_of_its_own(site, tmp_path, small_channel):
     )
     (work / "statsforge-jobs.toml").write_text(manifest)
 
-    def send():
+    def send(*more):
         for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
             who = ["-c", "user.email=ana@example.com", "-c", "user.name=Ana"]
             subprocess.run(["git", "-C", str(work), *who, *command], check=True)
         code = "from statsforge.main import main; raise SystemExit(main())"
-        line = ["release", "push", FRAUD, str(work), "--to", "dev", "--url", url]
+        line = ["release", "push", FRAUD, str(work), "--to", "dev", "--url", url, *more]
         line += ["--client-id", "statsforge-dev-pipeline", "--secret-file", str(secret)]
         done = subprocess.run([sys.executable, "-c", code, *line], capture_output=True, text=True)
         return done.returncode, done.stdout + done.stderr
@@ -1377,6 +1399,25 @@ def test_a_release_with_packages_of_its_own(site, tmp_path, small_channel):
     assert "done again: succeeded" in ran, ran
     log = (folder / "log.txt").read_text()
     assert re.search(r'"source": "small", "file": "vanishing-1.0-0.conda", "kept_copy": true', log), log[-3000:]
+    # Exactly which packages that run had, and who else used one of them.
+    ask_for = f"from statsforge_sas import sbom\nmade = sbom(run={first!r}, check=True)\n"
+    ran = in_session(folder, "ana", FRAUD, ask_for + "print(made, sorted(made.packages['package']))")
+    assert "'cowsay'" in ran and "'vanishing'" in ran and "'polars'" not in ran and "exploited: 0" in ran, ran
+    assert isinstance(start(stop_all(url, "ben"), url, "ben", CREDIT), str)
+    assert "no record of this run" in in_session(folder, "ben", CREDIT, ask_for)
+    ran = in_session(
+        folder, "ana", FRAUD, "from statsforge_sas import sbom\nprint(sbom(), 'polars' in str(sbom().document))"
+    )
+    assert "SBOM of session" in ran and "True" in ran, ran
+    ran = inventory(folder, "uses", "vanishing")
+    assert f"vanishing\t1.0\tconda\t{FRAUD}\town-program" in ran, ran
+    # The same packages, and one with a known, exploited vulnerability. It is only looked at here.
+    file = work / "models/pixi.lock"
+    good = file.read_text()
+    file.write_text(vulnerabilities.LOCK.decode())
+    code, said = send("--check")
+    assert code == 0 and "Warning: pillow 9.5.0 has a vulnerability that is known to be exploited" in said, said
+    file.write_text(good)
     # Someone changed what is wanted, and forgot the lock file. Nothing is made up instead.
     file = work / "models/pixi.toml"
     file.write_text(file.read_text() + 'rich = "*"\n')

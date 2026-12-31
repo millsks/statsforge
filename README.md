@@ -7,11 +7,24 @@
 
 An open-source, multi-tenant Python analytics platform for teams moving off SAS. It is built on JupyterHub and JupyterLab, and everything installs through [Pixi](https://pixi.sh).
 
-This is an early skeleton. It isn't ready for real data.
+**It isn't ready for real data yet.** The main parts work and are tested, also on a small Kubernetes cluster. It hasn't been tried on OpenShift, with a real identity provider or inside a company. See the [known limits](#known-limits).
 
 ![A notebook reads a SAS file and a database table, runs SQL, and saves the result for the team](docs/demos/use-data.gif)
 
 All of the data is made up. [See more examples](docs/demos/README.md), such as scanning SAS programs and checking results against SAS.
+
+## What it does
+
+| | |
+| --- | --- |
+| **Moves SAS work to Python** | Scans SAS programs, reads SAS files and formats, and has SAS-style procedures. Compares results with SAS output. |
+| **Keeps teams apart** | People sign in with your company's identity provider, which decides their teams. Rules can hide rows and columns. |
+| **Connects data** | SAS files, PostgreSQL and object storage, through a gateway that holds the passwords |
+| **Runs jobs** | On a schedule, after each other, or from Autosys and Control-M, with alerts by email, Teams, Slack or an API |
+| **Moves work to production** | Git in JupyterLab, and reviewed releases from DEV to PROD with your own pipeline |
+| **Answers auditors** | How each result was made, an old run done again, and exactly which packages it used, with their known vulnerabilities |
+| **Makes reports** | Excel, PowerPoint, Word, PDF and HTML |
+| **Installs from conda-forge** | Everything comes through Pixi, so your company can build its own image and use its own Artifactory |
 
 ## Scan your SAS programs
 
@@ -65,47 +78,51 @@ To see access being removed, edit `.dev/users.json` while a session is running. 
 
 ## Documentation
 
-- [Demos](docs/demos/README.md): short recordings of what people can do
-- [Meet Statsforge](docs/infographics/README.md#meet-statsforge): a visual overview for people new to the project
+Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a visual overview. [All of the documentation](docs/README.md) is in `docs`.
+
+**Use it**
+
+- [Read SAS files](docs/guides/read-sas-files.md), and [use SAS formats](docs/guides/formats.md)
+- [Convert SAS programs](docs/guides/convert-sas-programs.md), [DATA steps](docs/guides/data-step.md) and [procedures](docs/guides/procedures.md)
+- [Compare results with SAS](docs/guides/compare-with-sas.md)
+- [Look at data](docs/guides/data-viewer.md) without code, and [make reports](docs/guides/reports.md)
+- [Run jobs on a schedule](docs/guides/jobs.md)
+- [Use Git in JupyterLab](docs/guides/git.md)
+- [Add packages](docs/guides/projects.md), and [share your team's own](docs/guides/team-packages.md)
+
+**Run it for a company**
+
+- [Install from packages](docs/guides/install.md), and [what a deployment has to provide](docs/guides/deployment.md)
+- [Try it on a test cluster](docs/guides/test-cluster.md)
+- [Sign-in](docs/guides/sign-in.md), and [match your identity provider's names](docs/guides/entitlements.md)
+- [Database](docs/guides/database.md), [object storage](docs/guides/object-storage.md) and [package sources](docs/guides/package-sources.md)
+- [Secrets](docs/guides/secrets.md), [encryption](docs/guides/encryption.md) and [network rules](docs/guides/network-rules.md)
+- [Upgrade, and go back](docs/guides/upgrade.md), and [back up, and recover](docs/guides/backup.md)
+
+**Control and audit**
+
+- [Move work from development to production](docs/guides/staging.md)
+- [Limit rows and columns](docs/guides/data-rules.md)
+- [See how a result was made](docs/guides/history.md), and do an old run again
+- [Packages and vulnerabilities](docs/guides/sboms.md): SBOMs for a run, a release or the whole platform
+
+**Work on it**
+
 - [Inside Statsforge](docs/infographics/README.md#inside-statsforge): an interactive guide to the code base, from novice to pro
-- [Architecture](docs/architecture/README.md): how it works and why
-- [Decision log](docs/decisions/README.md): what is settled and what is open
+- [Architecture](docs/architecture/README.md), and the [decision log](docs/decisions/README.md)
 - [Development](docs/guides/development.md): local commands, problems and Windows
-- [Sign-in](docs/guides/sign-in.md): connect PingFederate or another IdP
-- [Entitlements](docs/guides/entitlements.md): match your IdP's names
-- [Object storage](docs/guides/object-storage.md): Parquet in StorageGRID or another S3-compatible system
-- [Limit rows and columns](docs/guides/data-rules.md): hide part of a table from some of a team
-- [Processes and ports](docs/guides/processes-and-ports.md): what runs, what it listens on and who connects
-- [Database](docs/guides/database.md): schemas, roles and grants
-- [Secrets](docs/guides/secrets.md): where passwords and keys go, and how to change them
-- [When sessions stop](docs/guides/sessions.md): idle time, longest time and the warning
-- [Projects](docs/guides/projects.md): add packages for yourself or your team
-- [Team packages](docs/guides/team-packages.md): share functions and publish versions, in place of SAS macro libraries
-- [Install from packages](docs/guides/install.md): run a platform without a copy of this repository
-- [What a deployment has to provide](docs/guides/deployment.md): write or generate your own chart
-- [Try it on a test cluster](docs/guides/test-cluster.md): run it on Kubernetes on your own computer
-- [Package sources](docs/guides/package-sources.md): private channels, passwords and who can use them
-- [Packs](docs/guides/packs.md): make your own
-- [Scan SAS programs](docs/guides/scan-sas-programs.md): find out what your programs use and how hard they are to move
-- [Convert SAS programs](docs/guides/convert-sas-programs.md): common SAS code beside Python that does the same, and the differences that change results
-- [Convert DATA steps](docs/guides/data-step.md): merges, retained values, lags and dates that follow SAS's rules
-- [Use SAS formats](docs/guides/formats.md): how numbers and dates look, words in place of codes, and formats from PROC FORMAT
-- [Use SAS-style procedures](docs/guides/procedures.md): means, frequencies, distributions and regressions, with SAS's rules and layout
-- [Make reports](docs/guides/reports.md): grouped tables with totals, saved as Excel, HTML, PDF, PowerPoint or Word
-- [Look at data](docs/guides/data-viewer.md): browse libraries and filter tables in JupyterLab, without code
-- [Read SAS files](docs/guides/read-sas-files.md): what can be read, and how dates, labels and encodings work
-- [Compare results with SAS](docs/guides/compare-with-sas.md): check a rebuilt program against SAS output
 
 ## Layout
 
 | Folder | Contents |
 | --- | --- |
-| `packages/hub` | Claims, settings, launch rules and JupyterHub configuration |
-| `packages/gateway` | The data gateway and the package gateway, the only parts that can sign in to the team database and private package sources |
+| `packages/hub` | Claims, settings, launch rules, jobs, releases, records and JupyterHub configuration |
+| `packages/gateway` | The data gateway and the package gateway, the only parts that can sign in to the team database, Git and private package sources |
 | `packages/spawners` | How a session starts, locally and on Kubernetes |
-| `packages/sas-compat` | Named libraries, the data viewer, reports, SAS file reading and comparisons with SAS output |
+| `packages/sas-compat` | What people use in a notebook: libraries, SAS files, procedures, reports, jobs and the data viewer |
 | `packages/cli` | The `statsforge` command, the SAS program scanner and the test IdP |
 | `packs` | One manifest per software pack |
+| `examples` | SAS programs with their Python versions, and a team repository with pipelines |
 | `demos` | Scripts that make the recordings |
 | `docs` | Architecture, decisions, guides, demos and infographics |
 | `images` | The logo as SVG, PNG and JPEG |
@@ -130,6 +147,7 @@ See [Contributing](CONTRIBUTING.md). Report security problems privately, as the 
 ## Known limits
 
 - **Local sessions aren't isolated.** They all run as you. The settings file has to opt in, and it must never be used on a shared server.
+- **Real company systems are untested,** such as PingFederate, Artifactory, Autosys and mail servers. The tests use stand-ins.
 - **OpenShift is untested.** CI installs Statsforge into a small Kubernetes and checks that teams stay apart, but it hasn't run on OpenShift or with real shared storage. The project doesn't publish an image.
 - **SAS libraries are read-only.** New results go to PostgreSQL, object storage or the team folder.
 - **Object storage is tested with a small S3 server,** not yet with StorageGRID or AWS.

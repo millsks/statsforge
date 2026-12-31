@@ -28,6 +28,8 @@ IMPORTS = {
 }
 # conda-forge's names, where they differ. This one leaves out the parts for desktop windows.
 CONDA = {"matplotlib": "matplotlib-base"}
+# Programs that aren't Python packages, so pyproject.toml can't name them.
+PROGRAMS = {"statsforge-hub": ["pixi-sbom >=1.15,<2"]}
 SCAN = ["statsforge --version", "statsforge init platform", 'echo "proc sort data=a; by id; run;" > example.sas']
 
 
@@ -69,7 +71,11 @@ def recipe(source: dict) -> dict:
                 "build": build,
                 "requirements": {
                     "host": [f"python {python}.*", "pip", "hatchling >=1.27"],
-                    "run": [f"python >={python}", *map(_requirement, project.get("dependencies", []))],
+                    "run": [
+                        f"python >={python}",
+                        *map(_requirement, project.get("dependencies", [])),
+                        *PROGRAMS.get(name, []),
+                    ],
                 },
                 "tests": tests,
                 "about": {"summary": project["description"]},

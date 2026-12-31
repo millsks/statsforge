@@ -81,8 +81,10 @@ def without_password(address: str) -> str:
 
 def show(release: dict):
     if about := release.get("about"):
+        for warning in about.get("warnings", []):
+            print(f"  Warning: {warning}")
         for what, names in about.items():
-            if names:
+            if names and what != "warnings":
                 print(f"  {what}: {', '.join(names)}")
 
 

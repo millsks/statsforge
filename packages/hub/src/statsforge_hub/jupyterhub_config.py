@@ -21,6 +21,8 @@ from statsforge_hub.job_store import JobStore
 from statsforge_hub.jobs import Scheduler
 from statsforge_hub.jobs_api import handlers as job_handlers
 from statsforge_hub.releases_api import handlers as release_handlers
+from statsforge_hub.sbom import Sboms
+from statsforge_hub.sbom_api import handlers as sbom_handlers
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import HUB_PORT, PROXY_API_PORT, WEB_PORT, load_settings
 
@@ -132,13 +134,15 @@ def start_scheduler(app):
     history = HistoryStore(c.JupyterHub.db_url, settings)
     schedulers[0].tidy.append(history.forget_old)
     schedulers[0].history = history
+    sboms = Sboms(settings.vulnerabilities)
     accounts = GitAccounts(settings, secrets, c.JupyterHub.db_url, app.authenticator.log)
     return [
         *job_handlers(schedulers[0]),
         *caller_handlers(schedulers[0]),
-        *release_handlers(schedulers[0], accounts.emails),
+        *release_handlers(schedulers[0], accounts.emails, sboms),
         *git_handlers(accounts, schedulers[0]),
         *history_handlers(history, schedulers[0]),
+        *sbom_handlers(schedulers[0], history, sboms),
     ]
 
 

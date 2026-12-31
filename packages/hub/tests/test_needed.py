@@ -15,7 +15,8 @@ pytest.importorskip("cronsim", reason="The hub doesn't run here")
 from statsforge_hub import needed
 from statsforge_hub.history import CODE, MAKERS, HistoryStore
 from statsforge_hub.job_store import now
-from statsforge_hub.needed import Needed, packages_in
+from statsforge_hub.needed import Needed
+from statsforge_hub.package_lists import packages_in
 from statsforge_hub.settings import SettingsError, load_settings
 
 ROOT = Path(__file__).parents[3]

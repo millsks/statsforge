@@ -6,6 +6,8 @@ and those records say so. Nobody can change a record. PostgreSQL only stores the
 
 import hashlib
 import json
+import logging
+import zlib
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
 
@@ -29,10 +31,14 @@ from sqlalchemy import (
     select,
     update,
 )
+from yaml import YAMLError
 
+from .job_releases import lock_of, unpack
 from .job_store import add_columns, now
+from .package_lists import packages_of
 from .settings import Settings, Team, storage_folder
 
+log = logging.getLogger("statsforge.history")
 PREFIX = "statsforge_history"  # the names of these tables start with this, so the hub's copy leaves them alone
 JOB, BY_HAND = "job", "by hand"
 READ, SAVE, REPORT = "read", "save", "report"
@@ -71,12 +77,27 @@ MAKERS = Table(
     Column("claims", Text, nullable=False, server_default="[]"),
     Column("repeat_of", String(16), nullable=False, server_default="", index=True),
     Column("inputs", String(8), nullable=False, server_default=""),
+    Column("packages", String(64), nullable=False, server_default="", index=True),  # exactly what was installed
 )
 CODE = Table(
     "statsforge_history_code",
     metadata,
     Column("ref", String(64), primary_key=True),  # its SHA-256, so the same code is kept once
     Column("content", LargeBinary, nullable=False),
+)
+PACKAGE_SETS = Table(
+    "statsforge_history_package_sets",
+    metadata,
+    Column("ref", String(64), primary_key=True),  # its SHA-256, so the same packages are kept once
+    Column("content", LargeBinary, nullable=False),  # a lock file, or what a session said is installed, compressed
+)
+PACKAGES = Table(
+    "statsforge_history_packages",
+    metadata,
+    Column("ref", String(64), primary_key=True),
+    Column("kind", String(8), primary_key=True),
+    Column("name", String(200), primary_key=True, index=True),
+    Column("version", String(200), nullable=False),
 )
 EVENTS = Table(
     "statsforge_history_events",
@@ -156,6 +177,51 @@ class HistoryStore:
         with self.engine.begin() as connection:
             connection.execute(update(MAKERS).where(*wanted).values(file=file[:500], about=json.dumps(about)))
 
+    # --- Packages -------------------------------------------------------------------
+
+    def used_packages(self, maker_id: str, content: bytes):
+        """Remember exactly which packages a run has, once. Later code of the run can't change that."""
+        try:
+            packages = packages_of(content)
+        except KeyError, TypeError, ValueError, AttributeError, YAMLError:
+            log.warning("Can't read which packages the run %s has", maker_id)
+            return
+        ref = hashlib.sha256(content).hexdigest()
+        with self.engine.begin() as connection:
+            if connection.execute(select(PACKAGE_SETS.c.ref).where(PACKAGE_SETS.c.ref == ref)).first() is None:
+                connection.execute(insert(PACKAGE_SETS).values(ref=ref, content=zlib.compress(content)))
+                rows = {(one["kind"], one["name"][:200]): one["version"][:200] for one in packages}
+                rows = [{"ref": ref, "kind": kind, "name": name, "version": rows[kind, name]} for kind, name in rows]
+                if rows:
+                    connection.execute(insert(PACKAGES), rows)
+            mine = MAKERS.c.id == maker_id, MAKERS.c.packages == ""
+            connection.execute(update(MAKERS).where(*mine).values(packages=ref))
+
+    def packages_of(self, ref: str) -> bytes:
+        with self.engine.connect() as connection:
+            found = connection.execute(select(PACKAGE_SETS.c.content).where(PACKAGE_SETS.c.ref == ref)).scalar()
+        return zlib.decompress(found) if found else b""
+
+    def package_sets(self, since: datetime) -> list[dict]:
+        """Each different set of packages that a job has used since then, with how often and when last."""
+        about = MAKERS.c.team, MAKERS.c.job, MAKERS.c.packages
+        counted = func.count().label("runs"), func.max(MAKERS.c.created).label("last")
+        wanted = MAKERS.c.packages != "", MAKERS.c.created >= since
+        query = select(*about, *counted).where(*wanted).group_by(*about).order_by(*about)
+        with self.engine.connect() as connection:
+            return [dict(row) for row in connection.execute(query).mappings()]
+
+    def who_used(self, name: str, version: str = "") -> list[dict]:
+        """Which jobs had a package, the latest first."""
+        about = PACKAGES.c.name, PACKAGES.c.version, PACKAGES.c.kind, MAKERS.c.team, MAKERS.c.job
+        last = func.max(MAKERS.c.created).label("last")
+        counted = func.count().label("runs"), func.min(MAKERS.c.created).label("first"), last
+        wanted = [PACKAGES.c.name == name, MAKERS.c.packages == PACKAGES.c.ref]
+        wanted += [PACKAGES.c.version == version] if version else []
+        query = select(*about, *counted).where(*wanted).group_by(*about).order_by(last.desc())
+        with self.engine.connect() as connection:
+            return [dict(row) for row in connection.execute(query).mappings()]
+
     # --- Doing a run again ----------------------------------------------------------
 
     def start(self, run: dict, release: dict | None, image: str):
@@ -170,6 +236,8 @@ class HistoryStore:
             if connection.execute(select(CODE.c.ref).where(CODE.c.ref == ref)).first() is None:
                 connection.execute(insert(CODE).values(ref=ref, content=code))
         self.add(self.maker_of(run, release, image, earlier) | {"code_ref": ref, "bundled": bundled}, [])
+        if run["lock_hash"] and (bundle := self.bundle_of(run["id"])):
+            self.used_packages(run["id"], unpack(bundle)[lock_of(run["project"])])
 
     def maker_of(self, run: dict, release: dict | None, image: str, earlier: dict | None = None) -> dict:
         """What the hub itself knows about a run."""
@@ -274,6 +342,8 @@ class HistoryStore:
                     connection.execute(delete(MAKERS).where(*gone))
         with self.engine.begin() as connection:
             connection.execute(delete(CODE).where(CODE.c.ref.not_in(select(MAKERS.c.code_ref))))
+            for table in (PACKAGES, PACKAGE_SETS):
+                connection.execute(delete(table).where(table.c.ref.not_in(select(MAKERS.c.packages))))
 
     # --- Looking --------------------------------------------------------------------
 

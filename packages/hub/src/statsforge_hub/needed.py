@@ -5,50 +5,18 @@ registry, so administrators can list which ones to leave there: ``python -m stat
 """
 
 import logging
-import platform
-import posixpath
 import sys
 from datetime import timedelta
 
-import yaml
 from sqlalchemy import select
 
 from .history import CODE, JOB, MAKERS, HistoryStore
-from .job_releases import unpack
+from .job_releases import lock_of, unpack
 from .job_store import now
+from .package_lists import packages_in, this_platform
 from .settings import Settings
 
 log = logging.getLogger("statsforge.needed")
-SYSTEMS = {"linux": "linux", "darwin": "osx", "win32": "win"}
-MACHINES = {"x86_64": "64", "AMD64": "64", "aarch64": "aarch64", "arm64": "arm64"}
-
-
-def this_platform() -> str:
-    """As Pixi calls it, such as linux-64. Sessions run on the same kind of computer as the hub."""
-    return f"{SYSTEMS[sys.platform]}-{MACHINES[platform.machine()]}"
-
-
-def packages_in(lock: bytes, subdir: str) -> dict[str, str]:
-    """What a job installs from its lock file, as addresses and SHA-256. Jobs use the default environment."""
-    content = yaml.load(lock, getattr(yaml, "CSafeLoader", yaml.SafeLoader))  # noqa: S506 - both are the safe one
-    ours = {subdir}  # since version 7, a platform can have a name of its own
-    for one in content.get("platforms", ()):
-        if isinstance(one, dict) and one.get("subdir", one["name"]) == subdir:
-            ours.add(one["name"])
-    wanted = {
-        address
-        for name, packages in content["environments"]["default"]["packages"].items()
-        if name in ours
-        for package in packages
-        for address in package.values()
-        if isinstance(address, str) and address.startswith(("https://", "http://"))
-    }
-    return {
-        address: str(package.get("sha256") or "")
-        for package in content["packages"]
-        for address in (package.get("conda"), package.get("pypi"))
-        if address in wanted
-    }
 
 
 class Needed:
@@ -96,7 +64,7 @@ class Needed:
             code = connection.execute(select(CODE.c.content).where(CODE.c.ref == run["code_ref"])).scalar()
         if not code:
             return {}  # from before code was kept, so this run can't be repeated anyway
-        lock = unpack(code)[posixpath.normpath(posixpath.join(run["project"], "pixi.lock"))]
+        lock = unpack(code)[lock_of(run["project"])]
         return packages_in(lock, this_platform())
 
     def images(self) -> list[dict]:

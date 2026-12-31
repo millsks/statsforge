@@ -85,6 +85,20 @@ def read_manifest(files: dict[str, bytes], environment: str) -> tuple[str, dict[
     return name, found
 
 
+def lock_of(project: str) -> str:
+    """The name of its lock file in a release. The project can be the whole repository, as ``.``."""
+    return posixpath.normpath(posixpath.join(project, "pixi.lock"))
+
+
+def jobs_in(bundle: bytes, environment: str) -> dict[str, dict]:
+    """The jobs of a release here, and the folder with their own packages, if they bring any."""
+    _, found = read_manifest(unpack(bundle), environment)
+    return {
+        name: options | {"project": posixpath.normpath(options["project"]) if options.get("project") else ""}
+        for name, options in found.items()
+    }
+
+
 @dataclass
 class Plan:
     """What a release changes. Nothing is stored until ``apply``."""
