@@ -56,6 +56,7 @@ files = ["{storage}/shared"]
 
 def settings_file(folder, extra):
     text = (ROOT / "statsforge.toml").read_text(encoding="utf-8").partition("# --- Packages")[0]
+    text = text.replace("git.github = ", "# ")
     text = text.replace("[hub]", f'[hub]\npacks_dir = "{(ROOT / "packs").as_posix()}"', 1)
     (folder / "statsforge.toml").write_text(text + extra, encoding="utf-8")
     return load_settings(folder / "statsforge.toml")

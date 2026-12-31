@@ -9,7 +9,7 @@ import json
 import os
 import time
 from dataclasses import dataclass
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from statsforge_hub import certificates
 from statsforge_hub.claims import CLAIM_GROUP, WRITER_ROLES
@@ -113,6 +113,11 @@ class HubClient:
         )
         response = await AsyncHTTPClient().fetch(request)
         return json.loads(response.body)
+
+    async def git_token(self, person: str, server: str, renew: bool) -> dict:
+        """Someone's token for a Git server. Only a gateway can ask."""
+        query = urlencode({"person": person, **({"renew": "1"} if renew else {})})
+        return await self._get_once(f"/statsforge/git/{server}/token?{query}", self._token)
 
     async def caller(self, token: str) -> Caller:
         key, now = hashlib.sha256(token.encode()).digest(), time.monotonic()

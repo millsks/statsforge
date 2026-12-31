@@ -152,6 +152,8 @@ def make_secrets():
 
     client = folder / "oidc-client-secret"
     client.write_text("dev-only-not-a-secret")  # the made-up sign-in's own
+    git = folder / "git-client-secret"
+    git.write_text("dev-only-not-a-secret-for-git")
     jobs = folder / "jobs-client-secret"
     jobs.write_text("dev-only-not-a-secret-for-jobs")
     teams = ("retail-banking--fraud-analytics", "commercial-banking--credit-risk")
@@ -161,6 +163,7 @@ def make_secrets():
         "statsforge-hub": {
             "hub-database-password": passwords["hub"],
             "oidc-client-secret": client,
+            "git-github-secret": git,
             "crypt-keys": value("crypt-keys"),
             "cookie-secret": value("cookie-secret"),
         },
@@ -204,7 +207,7 @@ def install():
     run("kubectl", "--context", context(), "apply", "-f", HERE / "overlay" / "namespace.yaml", capture_output=True)
     make_secrets()
     examples = ROOT / "examples"
-    apply("configmap idp", f"--from-file=start.py={HERE / 'idp.py'}", f"--from-file={_devidp()}")
+    apply("configmap idp", f"--from-file=start.py={HERE / 'idp.py'}", *(f"--from-file={file}" for file in _pretend()))
     apply("configmap postgres-tables", *(f"--from-file={file}" for file in examples.glob("database/*.sql")))
     apply("configmap sas-examples", f"--from-file={examples / 'libraries' / 'fraud' / 'alerts.xpt'}")
     kubectl("delete", "job", "fill-sas-drive", "--ignore-not-found")
@@ -231,8 +234,9 @@ def wait(*arguments):
     sys.exit("After fixing the cause, `pixi run cluster-install` tries again without building the image.")
 
 
-def _devidp() -> Path:
-    return ROOT / "packages" / "cli" / "src" / "statsforge" / "devidp.py"
+def _pretend() -> list[Path]:
+    """The made-up sign-in and Git server."""
+    return [ROOT / "packages" / "cli" / "src" / "statsforge" / name for name in ("devidp.py", "devgit.py")]
 
 
 def up():
@@ -244,12 +248,12 @@ def up():
 
 @contextlib.contextmanager
 def forwarded():
-    """Make it reachable at https://127.0.0.1:8000, and the made-up sign-in at 8090."""
+    """Make it reachable at https://127.0.0.1:8000, the made-up sign-in at 8090 and Git server at 8091."""
     command = ["kubectl", "--context", context(), "-n", NAMESPACE, "port-forward"]
     options = {"stdout": subprocess.DEVNULL, "stderr": subprocess.PIPE, "text": True}
     tunnels = [
         subprocess.Popen([*command, "service/statsforge", "8000:80"], **options),
-        subprocess.Popen([*command, "deployment/statsforge", "8090:8090"], **options),
+        subprocess.Popen([*command, "deployment/statsforge", "8090:8090", "8091:8091"], **options),
     ]
     try:
         answered = _answers("https://127.0.0.1:8000/hub/health")

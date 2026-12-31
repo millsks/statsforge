@@ -42,6 +42,10 @@
     [data-bs-theme=dark] .sf-dark { display: inline; }
   </style>
 {% endblock stylesheet %}
+{% block nav_bar_left_items %}
+  {{ super() }}
+  {% if statsforge_git %}<li class="nav-item"><a class="nav-link" href="{{ base_url }}git">Git</a></li>{% endif %}
+{% endblock nav_bar_left_items %}
 {% block logo %}
   <span id="jupyterhub-logo" class="navbar-brand">
     <a href="{{ logo_url or base_url }}" title="Home">

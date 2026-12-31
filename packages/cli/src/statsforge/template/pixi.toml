@@ -29,6 +29,9 @@ ipykernel = "*"
 # For people's own projects. Keep Pixi on the version this workspace requires.
 pixi = "0.87.*"
 pixi-kernel = "*"
+# Git in JupyterLab, with differences between notebooks that people can read.
+git = "*"
+jupyterlab-git = ">=0.55"
 
 # --- Packs. `pixi run statsforge foundry new` adds more. ---------------------
 
@@ -58,6 +61,7 @@ plotly = "*"
 
 [feature.local.dependencies]
 statsforge = "{version}"
+git = "*"
 psutil = "*"
 
 [feature.postgres17.dependencies]

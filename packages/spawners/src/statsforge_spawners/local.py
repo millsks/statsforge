@@ -93,6 +93,9 @@ class LocalTeamSpawner(HasCertificate, RemembersAccess, SimpleLocalProcessSpawne
             "PIXI_CACHE_DIR": str(data / "cache" / "pixi"),
             "RATTLER_AUTH_FILE": str(credentials),
         }
+        if (git := settings.git_for(launch.team)) and not launch.job:
+            file = credentials.with_suffix(".gitconfig")
+            self.environment |= {"STATSFORGE_GIT": json.dumps(git), "GIT_CONFIG_SYSTEM": str(file)}
         # A computer behind a company proxy needs these to download packages. The gateway is always local.
         self.environment |= {name: os.environ[name] for name in PROXY_VARIABLES if os.environ.get(name)}
         local = {*os.environ.get("NO_PROXY", os.environ.get("no_proxy", "")).split(","), "127.0.0.1", "localhost"}

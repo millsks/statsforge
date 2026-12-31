@@ -122,6 +122,7 @@ class Team:
     max_hours: float = 0
     storage_size: str = "50Gi"  # the team's shared folder, on Kubernetes
     jobs: JobAccount | None = None  # without one, the team can't schedule anything
+    git: dict[str, tuple[str, ...]] = field(default_factory=dict)  # server: organizations or repositories there
 
     @property
     def key(self) -> str:
@@ -162,6 +163,23 @@ class Source:
 
     def open_to(self, team: str) -> bool:
         return not self.teams or team in self.teams or team.partition("/")[0] in self.teams
+
+
+@dataclass(frozen=True)
+class GitServer:
+    """Where teams keep their code. Sessions reach it through the package gateway."""
+
+    name: str
+    url: str
+    client_id: str = ""  # of a GitHub App; without one, people save a personal token
+    api: str = ""  # GitHub's API, worked out from the address
+    push_limit_mb: int = 100
+    public_pushes: bool = False  # whether anyone may push to a repository that the whole world can read
+
+    @property
+    def secret(self) -> str:
+        """The file that holds the app's client secret, among the hub's."""
+        return f"git-{self.name}-secret"
 
 
 @dataclass(frozen=True)
@@ -208,6 +226,17 @@ class Settings:
     team_packages: dict = field(default_factory=dict)  # folder, and share: what teams let others use
     email: Email | None = None
     channels: dict[str, Channel] = field(default_factory=dict)
+    git_servers: dict[str, GitServer] = field(default_factory=dict)
+
+    def git_for(self, team: Team) -> dict | None:
+        """What a session needs to know to use Git."""
+        if not team.git:
+            return None
+        return {
+            "gateway": self.package_gateway["url"].rstrip("/"),
+            "servers": {name: self.git_servers[name].url for name in sorted(team.git)},
+            "connect": self.hub["public_url"].rstrip("/") + "/hub/git",
+        }
 
     def libraries(self, kind: str) -> list[dict]:
         return _libraries(self.organizations, kind)
@@ -574,6 +603,49 @@ def _object_storage(options: dict, organizations: dict, folder: Path) -> dict:
     return found
 
 
+def _git_servers(data: dict, package_gateway: dict) -> dict[str, GitServer]:
+    servers = {}
+    for name, options in data.items():
+        where = f"git_servers.{name}"
+        if not is_slug(name):
+            raise SettingsError(f"{where}: not a valid name")
+        if not isinstance(options, dict) or set(options) - {"url", "client_id", "push_limit_mb", "public_pushes"}:
+            raise SettingsError(f"{where}: use only url, client_id, push_limit_mb and public_pushes")
+        url = _web_address(f"{where}.url", options.get("url"), secret=True)
+        parts, client = urlsplit(url), options.get("client_id", "")
+        if not isinstance(client, str) or not re.fullmatch(r"[A-Za-z0-9._-]*", client):
+            raise SettingsError(f"{where}: client_id is the one that GitHub shows for your app")
+        limit, public = options.get("push_limit_mb", 100), options.get("public_pushes", False)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 0 < limit <= 2000:
+            raise SettingsError(f"{where}: push_limit_mb is a whole number, up to 2000")
+        if not isinstance(public, bool):
+            raise SettingsError(f"{where}: public_pushes is true or false")
+        if parts.hostname == "github.com" or (parts.hostname or "").endswith(".ghe.com"):
+            api = f"{parts.scheme}://api.{parts.hostname}"
+        else:
+            api = f"{url}/api/v3"
+        servers[name] = GitServer(name, url, client, api, limit, public)
+    if servers:
+        _web_address("package_gateway.url", package_gateway.get("url"))
+    if len({server.url.lower() for server in servers.values()}) < len(servers):
+        raise SettingsError("git_servers: two of them have the same url")
+    return servers
+
+
+def _team_git(where: str, options, servers: dict[str, GitServer]) -> dict[str, tuple[str, ...]]:
+    if not isinstance(options, dict):
+        raise SettingsError(f'{where}: name a server, such as git.github = ["our-organization"]')
+    found = {}
+    for name, places in options.items():
+        if name not in servers:
+            raise SettingsError(f"{where}: there is no server called {name!r} in git_servers")
+        for place in _names(where, name, places):
+            if not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", part) for part in place.split("/")):
+                raise SettingsError(f"{where}: write {place!r} like an organization, or organization/repository")
+        found[name] = tuple(place.removesuffix(".git").lower() for place in places)
+    return found
+
+
 def _names(where: str, key: str, value) -> tuple[str, ...]:
     if not isinstance(value, list) or not value or not all(isinstance(item, str) and item for item in value):
         raise SettingsError(f"{where}: {key} must be a list of names")
@@ -671,6 +743,7 @@ def load_settings(path: str | Path) -> Settings:
     email = _email(data.get("email", {}), path.parent)
     names = {org: {"teams": found.get("teams", {})} for org, found in data.get("organizations", {}).items()}
     channels = _channels(data.get("alert_channels", {}), names, path.parent)
+    git_servers = _git_servers(data.get("git_servers", {}), data.get("package_gateway", {}))
     kubernetes = data.get("kubernetes", {})
     team_size = _size("kubernetes", "team_size", kubernetes.get("team_size", "50Gi"))
     _size("kubernetes", "home_size", kubernetes.get("home_size", "10Gi"))
@@ -698,6 +771,7 @@ def load_settings(path: str | Path) -> Settings:
                 max_hours=_hours(here, "max_hours", team, org, hub),
                 storage_size=_size(here, "storage_size", team.get("storage_size", team_size)),
                 jobs=_jobs(f"{here}.jobs", f"{org_name}/{team_name}", team.get("jobs"), email, channels),
+                git=_team_git(f"{here}.git", team.get("git", {}), git_servers),
                 libraries={
                     name: _library(f"{here}.libraries.{name}", library, app_schema)
                     for name, library in team.get("libraries", {}).items()
@@ -760,4 +834,5 @@ def load_settings(path: str | Path) -> Settings:
         team_packages=team_packages,
         email=email,
         channels=channels,
+        git_servers=git_servers,
     )

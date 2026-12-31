@@ -70,6 +70,9 @@ weasyprint = ">=66"
 # For people's own projects. Keep Pixi on the version this workspace requires.
 pixi = "0.87.*"
 pixi-kernel = "*"
+# Git in JupyterLab, with differences between notebooks that people can read.
+git = "*"
+jupyterlab-git = ">=0.55"
 
 [feature.session.pypi-dependencies]
 statsforge-sas = { path = "packages/sas-compat", editable = true }

@@ -55,6 +55,7 @@ jobs.client_id = "statsforge-dev-credit-jobs"
 jobs.releasers = ["statsforge-dev-pipeline"]
 jobs.releases_only = true
 jobs.release_approval = true
+git.github = ["acme-credit"]
 
 [organizations.commercial-banking.teams.quick-look]
 title = "Quick Look"
@@ -69,6 +70,10 @@ pypi_index = "pypi"
 [package_gateway]
 url = "https://statsforge:8083"
 listen = "0.0.0.0"
+
+[git_servers.github]
+url = "http://127.0.0.1:8091"  # in the application's pod, where no session can reach it
+client_id = "statsforge-dev-git"
 
 [team_packages]
 folder = "/var/lib/statsforge/team-packages"

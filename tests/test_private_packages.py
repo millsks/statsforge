@@ -120,6 +120,7 @@ def test_pixi_installs_from_private_channels(tmp_path, monkeypatch):
         sockets = [bind_sockets(0, "127.0.0.1") for _ in range(2)]
         upstream, gateway = (f"http://127.0.0.1:{found[0].getsockname()[1]}" for found in sockets)
         text = (ROOT / "statsforge.toml").read_text(encoding="utf-8").partition("# --- Packages")[0]
+        text = text.replace("git.github = ", "# ")
         text = text.replace("[hub]", f'[hub]\npacks_dir = "{(ROOT / "packs").as_posix()}"', 1)
         (tmp_path / "statsforge.toml").write_text(text + SETTINGS.format(upstream=upstream, gateway=gateway))
         settings = load_settings(tmp_path / "statsforge.toml")

@@ -68,7 +68,7 @@ def test_each_part_gets_only_its_own_secrets(copy):
     found = {part.name: {file.name for file in part.iterdir()} for part in folder.iterdir()}
     assert found == {
         "hub": {"crypt-keys", "cookie-secret", "proxy-token", "gateway-token", "oidc-client-secret"}
-        | {"hub-database-password"},
+        | {"hub-database-password", "git-github-secret"},
         "gateway": {"gateway-token", "database-read-password", "database-write-password"},
         "packages": {"gateway-token"},
         "jobs": {"retail-banking--fraud-analytics", "commercial-banking--credit-risk"},

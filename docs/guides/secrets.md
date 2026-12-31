@@ -14,6 +14,7 @@ Files are safer than environment variables here. A file can change while the pro
 | `cookie-secret` | Hub | Signs the cookies that keep people signed in |
 | `proxy-token` | Hub | Lets the hub control the web proxy |
 | `email-password` | Hub | The password for `email.username`, if your [mail server](jobs.md#set-up-email) wants one |
+| `git-<name>-secret` | Hub | The client secret of the app for a [Git server](git.md), if you use one |
 | `gateway-token` | Hub, Data gateway, Package gateway | Lets the gateways ask the hub who is calling |
 | `database-read-password` | Data gateway | The password for the user in `data.database_read_url` |
 | `database-write-password` | Data gateway | The password for the user in `data.database_write_url` |
@@ -41,7 +42,7 @@ On Kubernetes, the manifests expect these Secrets, with the file names above as 
 
 | Secret | Keys |
 | --- | --- |
-| `statsforge-hub` | `hub-database-password`, `oidc-client-secret`, `crypt-keys`, `cookie-secret`, and `email-password` if you use it |
+| `statsforge-hub` | `hub-database-password`, `oidc-client-secret`, `crypt-keys`, `cookie-secret`, and `email-password` and `git-<name>-secret` if you use them |
 | `statsforge-data` | `database-read-password`, `database-write-password`, and the two `object-storage` keys if you use them |
 | `statsforge-internal` | `proxy-token`, `gateway-token` |
 | `statsforge-jobs`, if teams schedule jobs | `<organization>--<team>` for each of them |
@@ -67,9 +68,10 @@ Kubernetes can take a minute or two to update the files after a Secret changes.
 | Object storage keys | No | Make a second key, change both files, then delete the old one. |
 | `oidc-client-secret` | No | Add the new one at your identity provider, change the file, then remove the old one. The hub reads it for every sign-in. |
 | `email-password` | No | Change it at the mail server and in the file. Emails wait until both match. |
+| `git-<name>-secret` | No | Generate a second one at GitHub, change the file, then delete the old one. |
 | An alert channel's secret | No | Alerts wait, for a day at most, until the new one works. |
 | A team's job secret | No | The same. The hub reads it before every run. |
-| `crypt-keys` | Yes | Put the new key on the first line and keep the old one below it, then restart. Remove the old key after a week or so. Anyone whose details still use it signs in again. |
+| `crypt-keys` | Yes | Put the new key on the first line and keep the old one below it, then restart. Remove the old key after a week or so. Anyone whose details still use it signs in again, and connects their [Git account](git.md) again. |
 | `cookie-secret` | Yes | Change the file and restart. Everyone signs in again. |
 | `proxy-token`, `gateway-token` | Yes | Change the Secret, then restart right away. |
 

@@ -21,7 +21,9 @@ SESSIONS_SERVICE = "statsforge-sessions"  # gives each session a name that its c
 NAMESPACE_FILE = Path("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
 
 
-def pod_settings(launch, options: dict, data_url: str = "", projects: dict | None = None) -> dict:
+def pod_settings(
+    launch, options: dict, data_url: str = "", projects: dict | None = None, git: dict | None = None
+) -> dict:
     """KubeSpawner settings for one session. Kept free of side effects so it can be tested."""
     team, pack = launch.team, launch.pack
     # A pack without its own image runs from the application's, which holds an environment for each pack.
@@ -42,7 +44,10 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
         {"name": "home", "mountPath": "/work/home"},
         {"name": "team", "mountPath": "/work/team", "readOnly": not launch.can_write},
     ]
-    releases = {}
+    releases, git_settings = {}, {}
+    if git and not launch.job:
+        about = json.dumps(git).replace("{", "{{").replace("}", "}}")
+        git_settings = {"STATSFORGE_GIT": about, "GIT_CONFIG_SYSTEM": "/tmp/statsforge/gitconfig"}  # noqa: S108
     if team.jobs and team.jobs.releasers and not launch.job:
         volumes.append({"name": "releases", "emptyDir": {"sizeLimit": "2Gi"}})
         mounts.append({"name": "releases", "mountPath": "/work/releases"})
@@ -95,6 +100,7 @@ def pod_settings(launch, options: dict, data_url: str = "", projects: dict | Non
             "STATSFORGE_PACK": launch.pack.name,
             **time_limits(launch),
             **releases,
+            **git_settings,
             # KubeSpawner formats environment values as templates, so JSON braces are doubled.
             "STATSFORGE_LIBRARIES": json.dumps(libraries).replace("{", "{{").replace("}", "}}"),
             "STATSFORGE_DATA_URL": data_url,
@@ -149,7 +155,8 @@ class TeamKubeSpawner(HasCertificate, RemembersAccess, KubeSpawner):
         self.can_write = launch.can_write
         self.team_volume = team_volume(launch.team, settings.kubernetes)
         projects = settings.projects_for(launch.team)
-        for name, value in pod_settings(launch, settings.kubernetes, settings.data.get("url", ""), projects).items():
+        given = settings.data.get("url", ""), projects, settings.git_for(launch.team)
+        for name, value in pod_settings(launch, settings.kubernetes, *given).items():
             setattr(self, name, value)
         # A new name each time, so nothing can connect to an earlier session's address by mistake.
         host = f"{launch.team.name[:40].rstrip('-')}-{secrets.token_hex(6)}"

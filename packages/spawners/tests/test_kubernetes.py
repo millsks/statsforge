@@ -43,7 +43,9 @@ def test_the_pod_kubespawner_builds(monkeypatch):
     monkeypatch.setattr("kubespawner.spawner.shared_client", lambda *_: None)
     spawner = TeamKubeSpawner(_mock=True, namespace="statsforge")
     spawner.user = SimpleNamespace(name="ana", id=1, url="/user/ana/", escaped_name="ana")
-    spawner.apply_launch(make(), SimpleNamespace(kubernetes={}, data={}, projects_for=lambda team: PROJECTS))
+    spawner.apply_launch(
+        make(), SimpleNamespace(kubernetes={}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None)
+    )
     pod = asyncio.run(spawner.get_pod_manifest()).to_dict()
 
     spec, container = pod["spec"], pod["spec"]["containers"][0]
@@ -71,6 +73,7 @@ def test_database_libraries_go_through_the_gateway():
     database = {"kind": "postgres", "schema": "fraud"}
     launch = dataclasses.replace(launch, team=dataclasses.replace(launch.team, libraries={"warehouse": database}))
     settings = pod_settings(launch, {}, "http://statsforge:8082")
+    assert "STATSFORGE_GIT" not in settings["environment"]
     assert settings["environment"]["STATSFORGE_DATA_URL"] == "http://statsforge:8082"
     assert len(settings["volumes"]) == 2
 
@@ -134,7 +137,9 @@ def start_session(monkeypatch, tmp_path, containers, options=None, launch=None):
     monkeypatch.setattr("kubespawner.KubeSpawner.start", started)
     spawner = TeamKubeSpawner(_mock=True, namespace="statsforge")
     spawner.api = Cluster()
-    settings = SimpleNamespace(kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS)
+    settings = SimpleNamespace(
+        kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None
+    )
     spawner.apply_launch(launch or without_image(make()), settings)
     return asyncio.run(spawner.start()), asked
 
@@ -166,7 +171,7 @@ def test_a_session_gets_its_own_name_and_certificate(monkeypatch, tmp_path):
         return "https://" + spawner.session_hosts()[0] + ":8888"
 
     monkeypatch.setattr("kubespawner.KubeSpawner.start", started)
-    settings = SimpleNamespace(kubernetes={}, data={}, projects_for=lambda team: PROJECTS)
+    settings = SimpleNamespace(kubernetes={}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None)
     spawner = TeamKubeSpawner(_mock=True, namespace="statsforge", internal_ssl=True)
     spawner.api = Storage()
     names = set()
@@ -261,7 +266,9 @@ def start_on(monkeypatch, storage, options=None, team=None):
     spawner.api = storage
     launch = make()
     launch = dataclasses.replace(launch, team=dataclasses.replace(launch.team, **(team or {})))
-    settings = SimpleNamespace(kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS)
+    settings = SimpleNamespace(
+        kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None
+    )
     spawner.apply_launch(launch, settings)
     return asyncio.run(spawner.start())
 
@@ -320,3 +327,12 @@ def test_people_get_a_releases_folder_and_jobs_do_not():
     assert settings["environment"]["STATSFORGE_RELEASES"] == "/work/releases"
     for other in (launch, dataclasses.replace(launch, team=with_releases, job="ab12")):
         assert "STATSFORGE_RELEASES" not in pod_settings(other, {})["environment"]
+
+
+def test_people_get_git_and_jobs_do_not():
+    git = {"gateway": "https://statsforge:8083", "servers": {"github": "https://github.com"}, "connect": "https://x"}
+    environment = pod_settings(make(), {}, git=git)["environment"]
+    assert json.loads(environment["STATSFORGE_GIT"].format()) == git  # as KubeSpawner reads it
+    assert environment["GIT_CONFIG_SYSTEM"] == "/tmp/statsforge/gitconfig"  # noqa: S108
+    job = pod_settings(dataclasses.replace(make(), job="ab12"), {}, git=git)["environment"]
+    assert "STATSFORGE_GIT" not in job and "GIT_CONFIG_SYSTEM" not in job
