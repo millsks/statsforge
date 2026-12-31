@@ -4,6 +4,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("cronsim", reason="The hub doesn't run here")
 from statsforge_hub.catalog import CatalogStore
 from statsforge_hub.settings import SettingsError, load_settings
 
