@@ -155,6 +155,8 @@ The code of each run is kept as long as its record. The same code is stored only
 
 ### Keep the packages
 
+To see which packages a run had, and what is known about them today, see [packages and vulnerabilities](sboms.md).
+
 By default, a run can be repeated as long as its packages are still at their [source](package-sources.md). Artifactory usually keeps them. If yours doesn't, Statsforge can keep its own copies for as long as you say:
 
 ```toml

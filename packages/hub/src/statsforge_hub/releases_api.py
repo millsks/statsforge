@@ -12,6 +12,7 @@ from .job_releases import LIVE, REJECTED, REPLACED, WAITING, apply, label, plan,
 from .job_store import now
 from .jobs import JobError, claims_in
 from .jobs_api import _Handler
+from .sbom_api import look_at_release
 
 
 def _shown(release: dict) -> dict:
@@ -60,6 +61,7 @@ def _number(body: dict):
 
 class SendRelease(_Releases, _Caller):
     clients = "releasers"
+    sboms = None
 
     async def post(self, organization, team):
         client, team, groups = await self.caller(organization, team)
@@ -75,9 +77,13 @@ class SendRelease(_Releases, _Caller):
             found = plan(bundle, team, settings, self.store)
         except ValueError as error:  # also text that isn't base64
             raise web.HTTPError(400, str(error)) from None
+        refused = await self.look_at_packages(bundle, found)
         if body.get("check") is True:
             self.answer({"state": "checked", "about": found.about, "name": found.name})
             return
+        if refused:
+            self.audit("release-refuse", user=client, team=team.key, release=found.name, commit=commit, why=refused)
+            raise web.HTTPError(409, f"This environment refuses the release. {' '.join(refused)}")
         try:
             account = claims_in(await self.scheduler.authenticator.job_groups(team))
         except JobAccessRefused as error:
@@ -105,6 +111,16 @@ class SendRelease(_Releases, _Caller):
         if not team.jobs.release_approval and account <= covers:
             self._use(release, team, client, "release-use")
         self.answer(_shown(self.store.release(release["id"])), 201)
+
+    async def look_at_packages(self, bundle: bytes, found) -> list[str]:
+        """Add what is known about its packages to what a release changes. Returns why it can't be used, if so."""
+        mode = self.scheduler.settings.vulnerabilities["releases"]
+        if mode == "off" or not self.sboms:
+            return []
+        warnings, problems = await look_at_release(self.sboms, bundle, found.jobs)
+        if warnings or problems:
+            found.about["warnings"] = warnings + problems
+        return warnings + problems if mode == "refuse" else []
 
 
 class SentRelease(_Caller):
@@ -174,7 +190,8 @@ class Rollback(_Releases, _Handler):
         self.go_back(team, name, _number(self.get_json_body() or {}), user)
 
 
-def handlers(scheduler, emails_of=None) -> list:
+def handlers(scheduler, emails_of=None, sboms=None) -> list:
+    SendRelease.sboms = sboms
     if emails_of:
         _Releases.emails_of = staticmethod(emails_of)
     people = {"scheduler": scheduler}

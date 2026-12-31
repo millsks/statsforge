@@ -31,6 +31,7 @@ cronsim = "2.*"
 pyjwt = "2.*"
 cryptography = "*"
 psycopg2 = "*"
+pixi-sbom = ">=1.15,<2"
 
 [feature.hub.pypi-dependencies]
 statsforge-hub = { path = "packages/hub", editable = true }

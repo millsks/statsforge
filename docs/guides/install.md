@@ -61,7 +61,7 @@ To list what an image contains, and check it, use [pixi-sbom](https://millsks.gi
 pixi exec pixi-sbom --environment app --output app.cdx.json
 ```
 
-It can also look up known vulnerabilities and enforce a license policy. Do the same for each pack. It doesn't cover UBI 9 itself, so scan the finished image too, with whatever your company uses.
+Once Statsforge runs, [it can also say](sboms.md) which teams and jobs use a package. pixi-sbom can look up known vulnerabilities and enforce a license policy. Do the same for each pack. It doesn't cover UBI 9 itself, so scan the finished image too, with whatever your company uses.
 
 ## The packages
 

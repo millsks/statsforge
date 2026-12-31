@@ -17,6 +17,7 @@ from pathlib import Path
 
 import requests
 
+from .installed import installed
 from .jobs import ask_hub
 from .releases import unpack
 
@@ -68,6 +69,8 @@ def run(ask, home: Path, every: float = EVERY):
         unpack(base64.b64decode(job["bundle"]), folder)
     else:
         file.write_bytes(base64.b64decode(job["code"]))
+    if job.get("say_packages"):
+        ask("PUT", {"packages": base64.b64encode(installed()).decode()})
     notebook = file.suffix == ".ipynb"
     environment = os.environ | {
         "STATSFORGE_JOB_NAME": job["job"],

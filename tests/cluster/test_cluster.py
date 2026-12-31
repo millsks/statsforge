@@ -345,6 +345,19 @@ def test_a_run_is_repeated_without_changing_anything(sessions):
     execute(ana, "rm", "/work/team/by-a-run.txt")
 
 
+def test_which_packages_a_run_had(sessions):
+    """The image has everything that this needs, and the hub can write its working files."""
+    ana = sessions["ana"].name
+    code = "open('/tmp/p.py', 'w').write('print(1)')\njobs.create('plain', '/tmp/p.py', replace=True)\n"
+    run = python(ana, JOBS + code + "print(jobs.run('plain'))")[1].strip()
+    assert "[succeeded]" in ended(sessions["ana"], run)
+    ask = f"from statsforge_sas import sbom\nprint('pandas' in list(sbom(run={run!r}).packages['package']))"
+    assert python(ana, ask) == (True, "True")
+    command = ["python", "-m", "statsforge_hub.inventory", "uses", "pandas"]
+    worked, printed = execute("deployment/statsforge", *command, container="hub")
+    assert worked and "plain" in printed, printed
+
+
 def test_a_table_knows_how_it_was_made(sessions):
     save = "from statsforge_sas import history, lib\nw = lib('warehouse')\n"
     save += "w['from_accounts'].save(w[sorted(w)[0]].read(limit=1), mode='replace')\n"

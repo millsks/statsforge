@@ -23,7 +23,7 @@ from .settings import SettingsError, check_notify
 
 SCOPE = "access:servers!server="
 HIDDEN = "This run could see data that is hidden from you, so its log and output are too."
-MOST_LOG, MOST_OUTPUT = 1 << 20, 20 << 20
+MOST_LOG, MOST_OUTPUT, MOST_PACKAGES = 1 << 20, 20 << 20, 5 << 20
 
 
 class _Handler(APIHandler):
@@ -356,6 +356,7 @@ class OwnRun(_Handler):
             {
                 "bundle": base64.b64encode(bundle).decode(),
                 "repeat": bool(run["repeat_of"]),
+                "say_packages": bool(self.scheduler.history) and not run["project"],
                 "release": run["release"],
                 "project": run["project"],
                 "mirrors": self.scheduler.settings.mirrors(team) if run["project"] else {},
@@ -372,6 +373,9 @@ class OwnRun(_Handler):
 
     def put(self):
         run, body = self._own(), self.get_json_body() or {}
+        if body.get("packages"):  # what is installed, said before any code of the job runs
+            self._packages(run, str(body["packages"]))
+            return
         team = self.scheduler.teams()[run["team"]]
         values = {"log": str(body.get("log", ""))[-MOST_LOG:].replace("\x00", "")}
         state = body.get("state")
@@ -387,6 +391,15 @@ class OwnRun(_Handler):
         if "state" in values:
             self.scheduler.audit(run, state, values["reason"])
             self.scheduler.look_now()
+        self.answer({})
+
+    def _packages(self, run: dict, packages: str):
+        try:
+            content = base64.b64decode(packages, validate=True)
+        except binascii.Error, ValueError:
+            content = b""
+        if self.scheduler.history and content and len(content) <= MOST_PACKAGES:
+            self.scheduler.history.used_packages(run["id"], content)
         self.answer({})
 
 

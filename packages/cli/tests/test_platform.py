@@ -98,6 +98,9 @@ def test_the_platform_matches_what_this_repository_runs():
             for name in packages
             for requirement in read(ROOT / "packages" / name / "pyproject.toml")["project"]["dependencies"]
         }
+        if feature == "hub":
+            assert '"pixi-sbom ' in (ROOT / "release/conda.py").read_text()  # a program, which only conda can ask for
+            asked.add("pixi-sbom")
         assert set(ours["feature"][feature]["dependencies"]) <= asked
 
 

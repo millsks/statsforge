@@ -73,6 +73,11 @@ listen = "0.0.0.0"
 # teams that need it. The packages of old runs work the same way, with copies under [package_gateway] and
 # keep_packages_days. See docs/guides/history.md.
 
+# A release with a package that is known to be exploited gives a warning. PROD could refuse it instead. The hub looks
+# this up at osv.dev, cisa.gov and prefix.dev, or at your own copies. See docs/guides/sboms.md.
+# [vulnerabilities]
+# releases = "refuse"
+
 # Teams publish packages of their own code here. The statsforge-team-packages claim in app.yaml keeps them.
 [team_packages]
 folder = "/var/lib/statsforge/team-packages"

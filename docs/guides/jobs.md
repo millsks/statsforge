@@ -16,7 +16,7 @@ The schedule has five parts, as in cron: minute, hour, day of the month, month a
 
 **The job keeps a copy of the file.** Later edits change nothing until you create the job again with `replace=True`. Only that one file is copied. If it imports code from the team folder, the job uses whatever is there when it runs. For code that shouldn't change by surprise, use a [team package](team-packages.md), or a release.
 
-To see what a table was made from, and by which run, see [how a result was made](history.md).
+To see what a table was made from, and by which run, see [how a result was made](history.md). To see which packages a run had, see [packages and vulnerabilities](sboms.md).
 
 **In production, jobs should come from Git.** A pipeline sends a release with all of a team's jobs, their code and whatever they import, and someone approves it. See [Move work from development to production](staging.md).
 

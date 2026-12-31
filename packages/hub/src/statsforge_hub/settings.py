@@ -230,6 +230,7 @@ class Settings:
     email: Email | None = None
     channels: dict[str, Channel] = field(default_factory=dict)
     git_servers: dict[str, GitServer] = field(default_factory=dict)
+    vulnerabilities: dict = field(default_factory=lambda: {"releases": "warn"})
 
     def git_for(self, team: Team) -> dict | None:
         """What a session needs to know to use Git."""
@@ -531,6 +532,20 @@ def _sign_in(oidc: dict) -> dict:
     if not isinstance(oidc.get("job_scopes", []), list):
         raise SettingsError("oidc.job_scopes is a list")
     return oidc
+
+
+def _vulnerabilities(data: dict) -> dict:
+    """Where to look up vulnerabilities, and what happens to a release with one that is known to be exploited."""
+    addresses = ("osv_url", "kev_url", "mapping_url")
+    if unknown := set(data) - {"releases", *addresses}:
+        raise SettingsError(f"vulnerabilities: unknown setting {', '.join(sorted(unknown))}")
+    found = {"releases": "warn", **data}
+    if found["releases"] not in ("off", "warn", "refuse"):
+        raise SettingsError("vulnerabilities.releases is off, warn or refuse")
+    for name in addresses:
+        if name in found:
+            found[name] = _web_address(f"vulnerabilities.{name}", found[name])
+    return found
 
 
 def _sources(data: dict, organizations: dict) -> dict[str, Source]:
@@ -908,4 +923,5 @@ def load_settings(path: str | Path) -> Settings:
         email=email,
         channels=channels,
         git_servers=git_servers,
+        vulnerabilities=_vulnerabilities(data.get("vulnerabilities", {})),
     )
