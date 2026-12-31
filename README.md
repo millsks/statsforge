@@ -60,6 +60,7 @@ Open http://127.0.0.1:8000 and choose a made-up user:
 | dee | No access |
 | eli | A team that no administrator has set up |
 | fay | Fraud Analytics, but can only read database tables |
+| pat | The page for administrators, and no team |
 
 Start a session, then open `getting-started.ipynb`. It reads a SAS file, reads a database table, runs SQL and saves a result.
 
@@ -105,6 +106,7 @@ Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a vis
 - [Limit rows and columns](docs/guides/data-rules.md)
 - [See how a result was made](docs/guides/history.md), and do an old run again
 - [Logs](docs/guides/logs.md) and [audit records](docs/guides/audit.md): who did what, for Splunk or any other logging system
+- [The page for administrators](docs/guides/platform-page.md): who is running what, and how teams are set up
 - [Packages and vulnerabilities](docs/guides/sboms.md): SBOMs for a run, a release or the whole platform
 
 **Work on it**
@@ -152,7 +154,7 @@ See [Contributing](CONTRIBUTING.md). Report security problems privately, as the 
 - **OpenShift is untested.** CI installs Statsforge into a small Kubernetes and checks that teams stay apart, but it hasn't run on OpenShift or with real shared storage. The project doesn't publish an image.
 - **SAS libraries are read-only.** New results go to PostgreSQL, object storage or the team folder.
 - **Object storage is tested with a small S3 server,** not yet with StorageGRID or AWS.
-- **The admin role** has no extra powers beyond `member` yet.
+- **Settings need a restart.** The page for administrators shows teams and limits, but a change to the settings file takes effect when Statsforge starts again.
 
 ## License
 

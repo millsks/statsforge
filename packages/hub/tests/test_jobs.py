@@ -536,7 +536,9 @@ def test_a_job_that_keeps_failing_sends_one_email_a_day(store, hub, mailing):
 
 
 def test_a_late_job_is_mentioned_once(store, hub, mailing):
-    add(store, late_after=60, notify=["ops@example.com"], next_at=now() - timedelta(minutes=61))
+    due = now() - timedelta(minutes=62)
+    schedule = f"{due.minute} {due.hour} * * *"  # or the usual one would come due again for an hour of each day
+    add(store, late_after=60, notify=["ops@example.com"], next_at=due, schedule=schedule)
     hub.look()
     hub.look()
     assert [kind for kind, _ in kinds(store)] == ["late"]

@@ -101,9 +101,9 @@ The IdP decides who belongs to what. Statsforge stores only what each team gets.
 | Role | Team data |
 | --- | --- |
 | `reader` | Read |
-| `member`, `admin` | Read and change |
+| `member`, `admin` | Read and change. An `admin` also sees and stops the team's sessions. |
 
-Someone with several roles in a team gets the highest. No valid entitlement means no access. A team that appears in a claim but not in the settings waits for an administrator to add it. See [Entitlements](../guides/entitlements.md).
+Someone with several roles in a team gets the highest. No valid entitlement means no access. A separate one for the platform shows [every team's setup and sessions](../guides/platform-page.md), and gives no data. A team that appears in a claim but not in the settings waits for an administrator to add it. See [Entitlements](../guides/entitlements.md).
 
 ### Isolation inside one namespace
 

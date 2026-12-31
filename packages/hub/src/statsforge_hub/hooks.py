@@ -81,7 +81,8 @@ def session_stopped(spawner):
     spawner.stop_reason = ""
     _, began = getattr(spawner, "launch_decision", (None, True))  # JupyterHub also stops one that was refused
     if began and not is_account(name):
-        actor, team = audit.SYSTEM if why else name, (spawner.user_options or {}).get("team", "")
+        actor = getattr(spawner, "stopped_by", audit.SYSTEM) if why else name
+        team = (spawner.user_options or {}).get("team", "")
         audit.write("session.stop", actor, team, target=f"{name}/{spawner.name}", session=spawner.name, reason=why)
 
 

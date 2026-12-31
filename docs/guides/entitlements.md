@@ -20,6 +20,14 @@ Organization, team and role names must be lowercase for the pattern to match. Li
 
 Someone with both roles in a team gets the higher one. Anything that doesn't match gives no access.
 
+| Role | In its team |
+| --- | --- |
+| `reader` | Reads data |
+| `member` | Reads and saves data, and creates jobs |
+| `admin` | The same, and sees and stops the team's sessions on the [page for administrators](platform-page.md) |
+
+Another entry, `statsforge:platform:admin`, is for the people who run Statsforge. It shows them [every team's setup and sessions](platform-page.md#who-sees-what), but no data.
+
 To limit what someone sees within a team, such as one region's rows, add claims to [data rules](data-rules.md).
 
 [Scheduled jobs](jobs.md) use the same entitlements, through an account for each team.

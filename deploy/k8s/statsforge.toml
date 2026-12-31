@@ -17,6 +17,9 @@ server_url = "https://sso.example.com"  # its other addresses are found from the
 entitlements_claim = "entitlements"
 entitlements_pattern = "statsforge:{organization}:{team}:{role}"
 
+# Who sees every team on the page for administrators. This is the usual name:
+# platform_admins = ["statsforge:platform:admin"]
+
 # Names that don't fit the pattern can be listed one by one:
 # [oidc.entitlement_names]
 # "CN=APP-FRAUD-RW,OU=Groups,DC=example,DC=com" = "retail-banking/fraud-analytics:member"

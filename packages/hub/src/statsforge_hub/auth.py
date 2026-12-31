@@ -15,7 +15,7 @@ from tornado.ioloop import PeriodicCallback
 from traitlets import Any, Callable, Enum, Float, Instance, List, Set, Unicode
 
 from . import audit
-from .claims import CLAIM_GROUP, EntitlementRules, as_list
+from .claims import CLAIM_GROUP, PLATFORM_GROUP, EntitlementRules, as_list
 from .job_access import JobAccessRefused, JobSignIn, account_team, groups_for, is_account, refused
 from .launch import has_write_role
 from .recheck import AccessRecheck, stop_long_sessions
@@ -67,6 +67,10 @@ def _is_refusal(error: Exception) -> bool:
     return isinstance(error, web.HTTPError) and error.status_code == 403
 
 
+def _is_text(value) -> bool:
+    return isinstance(value, str)
+
+
 def sign_in_options(settings) -> dict:
     """What the settings file says about the sign-in service. The check before a deployment uses the same."""
     oidc = settings.oidc
@@ -80,6 +84,7 @@ def sign_in_options(settings) -> dict:
         "token_auth_method": oidc.get("token_auth_method", ""),
         "entitlements_claim": oidc.get("entitlements_claim", "entitlements"),
         "entitlements": settings.entitlements,
+        "platform_entitlements": set(settings.platform_entitlements),
         "data_claims": {claim for rule in settings.rules for claim in rule.claims},
         "job_scopes": oidc.get("job_scopes", []),
         "job_audience": oidc.get("job_audience", ""),
@@ -115,6 +120,7 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
     )
     entitlements_claim = Unicode("entitlements", config=True, help="Claim that lists entitlements.")
     entitlements = Instance(EntitlementRules, args=(), config=True, help="How entitlements name team roles.")
+    platform_entitlements = Set(config=True, help="Entries that make someone an administrator of the platform.")
     data_claims = Set(config=True, help="Entries in the entitlements claim that data rules mention.")
     expired_sign_in_hours = Float(
         24, min=0, config=True, help="How long sessions keep running once the IdP refuses their owner's sign-in."
@@ -205,11 +211,12 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         claims = auth_state.get(self.user_auth_state_key) or {}
         entries = claims.get(self.entitlements_claim)
         found = self.entitlements.parse(entries)
+        platform = {PLATFORM_GROUP} if self.platform_entitlements & set(filter(_is_text, as_list(entries))) else set()
         if not found:
-            return set()  # a claim for a data rule alone doesn't let anyone sign in
+            return platform  # a claim for a data rule alone doesn't let anyone sign in
         # Each team appears twice: once for belonging, and once with the role.
         teams = {name for item in found for name in (item.key, f"{item.key}:{item.role}")}
-        return teams | {CLAIM_GROUP + entry for entry in as_list(entries) if entry in self.data_claims}
+        return platform | teams | {CLAIM_GROUP + entry for entry in as_list(entries) if entry in self.data_claims}
 
     async def get_authenticated_user(self, handler, data):
         """Every sign-in goes through here. This only writes down how it went."""
@@ -406,8 +413,8 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
                 self.log.warning("Stopping a session: %s can no longer write to %s", user.name, team)
                 self.stop_session(user, name, "They can no longer change the team's data.")
 
-    def stop_session(self, user, name, why: str):
-        user.spawners[name].stop_reason = why
+    def stop_session(self, user, name, why: str, by: str = audit.SYSTEM):
+        user.spawners[name].stop_reason, user.spawners[name].stopped_by = why, by
         task = asyncio.ensure_future(user.stop(name))
         self._stopping.add(task)
         task.add_done_callback(self._stopping.discard)

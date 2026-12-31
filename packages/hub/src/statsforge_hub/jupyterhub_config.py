@@ -8,7 +8,7 @@ from pathlib import Path
 
 from jupyterhub.log import log_request
 
-from statsforge_hub import audit, certificates, logs
+from statsforge_hub import audit, certificates, logs, platform_page
 from statsforge_hub.auth import StatsforgeAuthenticator, sign_in_options
 from statsforge_hub.database import before_start, hub_address
 from statsforge_hub.dburl import HubDatabaseError, check_schema
@@ -90,6 +90,7 @@ c.JupyterHub.template_vars = {
     for name in ("statsforge_logo", "statsforge_logo_dark", "statsforge_icon")
 }
 c.JupyterHub.template_vars["statsforge_git"] = bool(settings.git_servers)
+c.JupyterHub.template_vars["statsforge_may_look"] = platform_page.may_look
 
 # Sign-in
 c.JupyterHub.authenticator_class = StatsforgeAuthenticator
@@ -151,6 +152,7 @@ def start_scheduler(app):
         *git_handlers(accounts, schedulers[0]),
         *history_handlers(history, schedulers[0]),
         *sbom_handlers(schedulers[0], history, sboms),
+        *platform_page.handlers(schedulers[0]),
     ]
 
 

@@ -22,6 +22,7 @@ USERS = {
         "statsforge:commercial-banking:credit-risk:member",
     ],
     "dee": [],
+    "pat": ["statsforge:platform:admin"],  # an administrator of the platform, without a team
     "fay": ["statsforge:retail-banking:fraud-analytics:reader"],
     "eli": ["statsforge:retail-banking:not-set-up-yet:member"],
     # What scheduled jobs sign in as. Nobody can choose one of these in a browser.
