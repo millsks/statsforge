@@ -44,6 +44,7 @@
 {% endblock stylesheet %}
 {% block nav_bar_left_items %}
   {{ super() }}
+  {% if user %}<li class="nav-item"><a class="nav-link" href="{{ base_url }}pages">Pages</a></li>{% endif %}
   {% if statsforge_git %}<li class="nav-item"><a class="nav-link" href="{{ base_url }}git">Git</a></li>{% endif %}
   {% if statsforge_may_look %}<li class="nav-item"><a class="nav-link" href="{{ base_url }}platform">Platform</a></li>{% endif %}
 {% endblock nav_bar_left_items %}

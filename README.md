@@ -61,6 +61,7 @@ Open http://127.0.0.1:8000 and choose a made-up user:
 | eli | A team that no administrator has set up |
 | fay | Fraud Analytics, but can only read database tables |
 | pat | The page for administrators, and no team |
+| vic | Only the pages that Fraud Analytics shares |
 
 Start a session, then open `getting-started.ipynb`. It reads a SAS file, reads a database table, runs SQL and saves a result.
 
@@ -107,6 +108,7 @@ Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a vis
 - [See how a result was made](docs/guides/history.md), and do an old run again
 - [Logs](docs/guides/logs.md) and [audit records](docs/guides/audit.md): who did what, for Splunk or any other logging system
 - [Change settings while people work](docs/guides/change-settings.md): teams, limits, packs and data rules, without a restart
+- [Published pages](docs/guides/published-pages.md): share finished results with people who don't write code
 - [The page for administrators](docs/guides/platform-page.md): who is running what, and how teams are set up
 - [Packages and vulnerabilities](docs/guides/sboms.md): SBOMs for a run, a release or the whole platform
 

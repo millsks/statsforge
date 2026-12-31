@@ -23,6 +23,7 @@ USERS = {
     ],
     "dee": [],
     "pat": ["statsforge:platform:admin"],  # an administrator of the platform, without a team
+    "vic": ["statsforge:retail-banking:fraud-analytics:viewer"],  # opens shared pages, and nothing else
     "fay": ["statsforge:retail-banking:fraud-analytics:reader"],
     "eli": ["statsforge:retail-banking:not-set-up-yet:member"],
     # What scheduled jobs sign in as. Nobody can choose one of these in a browser.
@@ -56,11 +57,9 @@ class Signer:
 def make_app(callback_url: str, users_file: Path) -> web.Application:
     codes, tokens = {}, {}
     signer = Signer()
-    if users_file.exists():  # an earlier copy may be from before there were jobs
-        users = json.loads(users_file.read_text())
-        users_file.write_text(json.dumps({n: g for n, g in USERS.items() if n.startswith(CLIENT)} | users, indent=2))
-    else:
-        users_file.write_text(json.dumps(USERS, indent=2))
+    # An earlier copy may be from before some of them existed. Whatever someone has changed stays.
+    changed = json.loads(users_file.read_text()) if users_file.exists() else {}
+    users_file.write_text(json.dumps(USERS | changed, indent=2))
 
     def load_users():
         # Read every time, so editing the file shows what a role change does.

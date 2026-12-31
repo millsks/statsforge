@@ -24,6 +24,8 @@ from statsforge_hub.job_store import JobStore
 from statsforge_hub.jobs import Scheduler
 from statsforge_hub.jobs_api import handlers as job_handlers
 from statsforge_hub.live_settings import LiveSettings
+from statsforge_hub.pages import PageStore, Reader
+from statsforge_hub.pages_api import handlers as page_handlers
 from statsforge_hub.releases_api import handlers as release_handlers
 from statsforge_hub.sbom import Sboms
 from statsforge_hub.sbom_api import handlers as sbom_handlers
@@ -79,6 +81,15 @@ try:
 except HubDatabaseError as error:
     logs.stop(str(error))
 c.JupyterHub.allow_named_servers = True
+
+
+def first_page(handler):
+    """After signing in. Someone who only opens pages has no session to start."""
+    user = handler.current_user
+    return handler.hub.base_url + ("pages" if user and Reader.of(user).only_reads else "home")
+
+
+c.JupyterHub.default_url = first_page
 # The scheduler has limits of its own for jobs, and is the only service that starts anything.
 c.JupyterHub.named_server_limit_per_user = lambda handler: (
     0 if handler.current_user.kind == "service" else settings.hub.get("sessions_per_user", 4)
@@ -160,6 +171,7 @@ def start_scheduler(app):
     history = HistoryStore(c.JupyterHub.db_url, settings)
     schedulers[0].tidy.append(history.forget_old)
     schedulers[0].history = history
+    pages = schedulers[0].pages = PageStore(c.JupyterHub.db_url)
     usage = schedulers[0].usage = Usage(c.JupyterHub.db_url, settings)
     usage.start(app.users)
     schedulers[0].tidy.append(usage.forget_old)
@@ -172,6 +184,7 @@ def start_scheduler(app):
         *git_handlers(accounts, schedulers[0]),
         *history_handlers(history, schedulers[0]),
         *sbom_handlers(schedulers[0], history, sboms),
+        *page_handlers(schedulers[0], pages),
         *usage_handlers(schedulers[0], usage),
         *platform_page.handlers(schedulers[0]),
     ]

@@ -13,6 +13,8 @@ from dataclasses import dataclass
 # "reader" can look at a team's shared data. "member" and "admin" can also change it.
 ROLES = ("reader", "member", "admin")
 WRITER_ROLES = ("member", "admin")
+# For people outside the team. It opens the pages that the team shares, and nothing else, so it isn't belonging.
+VIEWER = "viewer"
 # The hub passes claims that data rules mention to the gateway as groups. Team groups always have a / before the :.
 CLAIM_GROUP = "claim:"
 # Who may see the page for administrators, whatever team it is about. No team's group can look like this.
@@ -64,7 +66,7 @@ def parse_membership(value: object) -> Membership | None:
     """Read ``organization/team:role``, the form used in the settings file."""
     team, _, role = value.partition(":") if isinstance(value, str) else ("", "", "")
     organization, _, name = team.partition("/")
-    if is_slug(organization) and is_slug(name) and role in ROLES:
+    if is_slug(organization) and is_slug(name) and role in (*ROLES, VIEWER):
         return Membership(organization, name, role)
     return None
 
@@ -78,7 +80,9 @@ class EntitlementRules:
         for name, target in (names or {}).items():
             membership = parse_membership(target)
             if membership is None:
-                raise ValueError(f"{name!r} must point to organization/team:role, with role {', '.join(ROLES)}")
+                raise ValueError(
+                    f"{name!r} must point to organization/team:role, with role {', '.join((*ROLES, VIEWER))}"
+                )
             self._names[name] = membership
         if not self._pattern and not self._names:
             raise ValueError("set a pattern, or list entitlement names")

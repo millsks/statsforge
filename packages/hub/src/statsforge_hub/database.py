@@ -33,7 +33,13 @@ from .secretfiles import SecretError, SecretFiles
 from .settings import load_settings
 
 COPY = "statsforge_copy"  # says what the copy is. The name of each copied table starts with this too.
-OUR_TABLES = (JOB_TABLES, "statsforge_git", "statsforge_history", "statsforge_usage")  # what JupyterHub doesn't know
+OUR_TABLES = (
+    JOB_TABLES,
+    "statsforge_git",
+    "statsforge_history",
+    "statsforge_usage",
+    "statsforge_pages",
+)  # what JupyterHub doesn't know
 _LOCK = 7_402_118_365  # any number that nothing else in this database uses
 
 

@@ -28,6 +28,7 @@ The hub asks your identity provider again [every five minutes](entitlements.md#w
 | --- | --- |
 | Running now | Each session with its person, team, pack and last use. Each run of a job that is going or waiting. How many sessions each team has open, next to its limit. |
 | Usage | What each organization and team [has used](#usage), over a day or up to 12 months |
+| Pages | What teams have [published](published-pages.md), who can open it, and a button to take it down |
 | Teams | Limits, libraries, package sources, Git, data rules, and how long records and copies are kept |
 | Packs and packages | Which packs are turned on, with their versions. Where packages come from, and which teams may use each source. |
 | Data rules | Which tables have hidden rows or columns, and who sees them anyway |

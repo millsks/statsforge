@@ -115,6 +115,7 @@ class Scheduler:
         self.log = authenticator.log
         self.tidy = []  # more to do once an hour
         self.history = None  # what remembers how results were made
+        self.pages = None  # what teams have published
         self.usage = None  # what counts how much each team uses
         self._looking, self._tidied, self._hub_is_up = asyncio.Lock(), 0.0, False
 

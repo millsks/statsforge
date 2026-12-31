@@ -99,6 +99,21 @@
         <dd class="col-sm-9">Their size when last measured, about once a day. Object storage and SAS drives aren't
           included.</dd>
       </dl>
+    {% elif section == "pages" %}
+      {% if pages %}
+        {% call table("Published pages", ["Page", "Team", "Opens for", "Updated", "By", ""], ["Updated", "By"]) %}
+          {% for page in pages %}
+            <tr><td>{{ page.title }}<br><code>{{ page.name }}</code></td><td>{{ seen.teams[page.team].title }}</td>
+              <td>The team{% if page.shared %}, and its viewers{% endif %}{% if page.claims %}, with {{ page.claims | sort | join(", ") }}{% endif %}</td>
+              <td class="d-none d-md-table-cell">{{ page.updated.strftime("%Y-%m-%d %H:%M") }} UTC</td>
+              <td class="d-none d-md-table-cell">{% if page.job %}the job {{ page.job }}{% else %}{{ page.published_by }}{% endif %}</td>
+              <td><form method="post" action="{{ base_url }}pages/{{ page.team }}/{{ page.name }}/take-down">
+                <input type="hidden" name="_xsrf" value="{{ xsrf }}"><input type="hidden" name="back" value="platform">
+                <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Take down {{ page.title }}">Take down</button>
+              </form></td></tr>
+          {% endfor %}
+        {% endcall %}
+      {% else %}<p>No team has published a page.</p>{% endif %}
     {% elif section == "teams" %}
       {% for one in seen.organizations() %}
         <h2 class="h3 mt-4">{{ one.about.title }}</h2>

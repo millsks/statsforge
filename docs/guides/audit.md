@@ -125,6 +125,10 @@ Statsforge sends no timings to a tracing system.
 | `job.end` | A run ended | `run`, `state` |
 | `job.alert` | An alert was sent, or given up | `run`, `kind`, `channel` |
 | `job.alert-test` | Someone sent a test alert | Nothing more |
+| `page.publish` | A page was published, or replaced | `version`, `fingerprint`, `run` |
+| `page.share` | A page was opened to people outside the team, or closed again | `shared` |
+| `page.view` | Someone opened a page | `version` |
+| `page.take-down` | A page was taken down | Nothing more |
 | `release.send` | A pipeline sent a release | `commit` |
 | `release.use` | A release came into use | `commit` |
 | `release.approve` | Someone approved a release | `commit` |

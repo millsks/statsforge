@@ -13,7 +13,7 @@ from urllib.parse import quote, urlencode
 import jwt
 from tornado.httpclient import HTTPClientError
 
-from .claims import CLAIM_GROUP, EntitlementRules, as_list
+from .claims import CLAIM_GROUP, VIEWER, EntitlementRules, as_list
 from .settings import Settings, Team
 
 PREFIX = "job:"  # nobody can sign in with a name that starts like this
@@ -48,7 +48,7 @@ def account_team(settings: Settings, username: str) -> Team | None:
 
 def groups_for(team: Team, entries: object, rules: EntitlementRules, data_claims: set[str]) -> set[str]:
     """What the account may reach. Entitlements for any other team are ignored, so one can't be used for another."""
-    roles = {item.role for item in rules.parse(entries) if item.key == team.key}
+    roles = {item.role for item in rules.parse(entries) if item.key == team.key and item.role != VIEWER}
     if not roles:
         return set()
     teams = {team.key} | {f"{team.key}:{role}" for role in roles}
