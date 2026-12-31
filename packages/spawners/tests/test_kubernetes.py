@@ -16,6 +16,7 @@ from statsforge_hub.settings import JobAccount, Pack, Team
 from statsforge_spawners.kubernetes import NoTeamFolder, TeamKubeSpawner, pod_settings
 from statsforge_spawners.local import LocalTeamSpawner
 
+LOGS = {"logs": {"format": "json"}, "hub": {"environment": "prod"}}
 PROJECTS = {"channels": ["conda-forge"], "pypi_index": "https://pypi.org/simple"}
 
 
@@ -44,7 +45,8 @@ def test_the_pod_kubespawner_builds(monkeypatch):
     spawner = TeamKubeSpawner(_mock=True, namespace="statsforge")
     spawner.user = SimpleNamespace(name="ana", id=1, url="/user/ana/", escaped_name="ana")
     spawner.apply_launch(
-        make(), SimpleNamespace(kubernetes={}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None)
+        make(),
+        SimpleNamespace(**LOGS, kubernetes={}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None),
     )
     pod = asyncio.run(spawner.get_pod_manifest()).to_dict()
 
@@ -138,7 +140,7 @@ def start_session(monkeypatch, tmp_path, containers, options=None, launch=None):
     spawner = TeamKubeSpawner(_mock=True, namespace="statsforge")
     spawner.api = Cluster()
     settings = SimpleNamespace(
-        kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None
+        **LOGS, kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None
     )
     spawner.apply_launch(launch or without_image(make()), settings)
     return asyncio.run(spawner.start()), asked
@@ -171,7 +173,9 @@ def test_a_session_gets_its_own_name_and_certificate(monkeypatch, tmp_path):
         return "https://" + spawner.session_hosts()[0] + ":8888"
 
     monkeypatch.setattr("kubespawner.KubeSpawner.start", started)
-    settings = SimpleNamespace(kubernetes={}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None)
+    settings = SimpleNamespace(
+        **LOGS, kubernetes={}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None
+    )
     spawner = TeamKubeSpawner(_mock=True, namespace="statsforge", internal_ssl=True)
     spawner.api = Storage()
     names = set()
@@ -267,7 +271,7 @@ def start_on(monkeypatch, storage, options=None, team=None):
     launch = make()
     launch = dataclasses.replace(launch, team=dataclasses.replace(launch.team, **(team or {})))
     settings = SimpleNamespace(
-        kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None
+        **LOGS, kubernetes=options or {}, data={}, projects_for=lambda team: PROJECTS, git_for=lambda team: None
     )
     spawner.apply_launch(launch, settings)
     return asyncio.run(spawner.start())

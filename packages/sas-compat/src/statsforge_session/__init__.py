@@ -59,4 +59,7 @@ def _usual(environment) -> list[str]:
 
 
 def main(command: list[str]):
+    from . import logs  # not before, because it is also a program of its own
+
+    command = logs.command(command, os.environ)
     os.execvpe(command[0], command, prepare(os.environ))  # noqa: S606

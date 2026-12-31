@@ -2,12 +2,13 @@
 
 import os
 import secrets as random_secrets
+import sys
 from base64 import b64encode
 from pathlib import Path
 
 from jupyterhub.log import log_request
 
-from statsforge_hub import audit, certificates
+from statsforge_hub import audit, certificates, logs
 from statsforge_hub.auth import StatsforgeAuthenticator, sign_in_options
 from statsforge_hub.database import before_start, hub_address
 from statsforge_hub.dburl import HubDatabaseError, check_schema
@@ -32,8 +33,13 @@ c = get_config()  # noqa: F821
 
 settings = load_settings(os.environ["STATSFORGE_SETTINGS"])
 hub, oidc = settings.hub, settings.oidc
+logs.setup(settings, "hub")
+if logs.as_json():
+    c.JupyterHub.logging_config = {"formatters": {"console": {"class": "statsforge_hub.logs.JsonFormatter"}}}
+    # Only used where the hub starts the proxy itself, which isn't the case on Kubernetes.
+    c.ConfigurableHTTPProxy.command = [sys.executable, "-m", "statsforge_hub.logs", "proxy", "configurable-http-proxy"]
 if not oidc.get("client_id") or not (oidc.get("server_url") or oidc.get("token_url")):
-    raise SystemExit("Set client_id and server_url under [oidc] in the settings file.")
+    logs.stop("Set client_id and server_url under [oidc] in the settings file.")
 
 try:
     secrets = SecretFiles.from_environment()
@@ -45,9 +51,9 @@ try:
     gateway_token = secrets.get("gateway-token")
     c.JupyterHub.db_url = hub_address(settings, secrets)
 except (HubDatabaseError, SecretError) as error:
-    raise SystemExit(str(error)) from None
+    logs.stop(str(error))
 except ValueError:
-    raise SystemExit("The 'cookie-secret' secret isn't hexadecimal. Make one with `openssl rand -hex 32`.") from None
+    logs.stop("The 'cookie-secret' secret isn't hexadecimal. Make one with `openssl rand -hex 32`.")
 c.StatsforgeAuthenticator.read_client_secret = lambda: secrets.get("oidc-client-secret")
 
 # Connections between the hub, the proxy, sessions and the gateways. See docs/guides/encryption.md.
@@ -56,7 +62,7 @@ try:
     if folder := certificates.in_use(settings):
         certificates.give_to_jupyterhub(c, folder, config_dir / "certificates")
 except certificates.CertificateError as error:
-    raise SystemExit(str(error)) from None
+    logs.stop(str(error))
 http = "https" if folder else "http"
 
 # Hub
@@ -68,7 +74,7 @@ try:
     check_schema(c.JupyterHub.db_url, hub["db_schema"])
     before_start(c.JupyterHub.db_url)  # JupyterHub upgrades its tables next, if they need it
 except HubDatabaseError as error:
-    raise SystemExit(str(error)) from None
+    logs.stop(str(error))
 c.JupyterHub.allow_named_servers = True
 # The scheduler has limits of its own for jobs, and is the only service that starts anything.
 people_may = hub.get("sessions_per_user", 4)
@@ -176,7 +182,7 @@ if target == "local":
     from statsforge_spawners.local import LocalTeamSpawner
 
     if hub.get("allow_insecure_local_sessions") is not True:
-        raise SystemExit("The local spawner has no isolation between teams. Use it for development only.")
+        logs.stop("The local spawner has no isolation between teams. Use it for development only.")
     c.JupyterHub.spawner_class = LocalTeamSpawner
     c.LocalTeamSpawner.data_dir = str((settings.path.parent / hub.get("data_dir", ".dev")).resolve())
     c.LocalTeamSpawner.environments_dir = str(
@@ -195,14 +201,14 @@ elif target == "kubernetes":
     c.ConfigurableHTTPProxy.should_start = False
     c.ConfigurableHTTPProxy.api_url = settings.kubernetes.get("proxy_api_url", f"{http}://127.0.0.1:{PROXY_API_PORT}")
 else:
-    raise SystemExit(f"Unknown spawner {target!r}. Use 'local' or 'kubernetes'.")
+    logs.stop(f"Unknown spawner {target!r}. Use 'local' or 'kubernetes'.")
 
 # What was refused anywhere in the hub goes into the audit records, with everything else. See docs/guides/audit.md.
 c.JupyterHub.tornado_settings = {"log_function": lambda handler: audit.log_request(handler, log_request)}
 try:
     audit.start(settings, "hub")
 except audit.AuditError as error:
-    raise SystemExit(str(error)) from None
+    logs.stop(str(error))
 
 c.ConfigurableHTTPProxy.pid_file = str(config_dir / "proxy.pid")
 # For other applications that sign in through the hub. Nothing does, so a new key at each start is fine, but it

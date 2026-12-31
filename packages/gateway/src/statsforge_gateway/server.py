@@ -7,7 +7,7 @@ import os
 import tempfile
 
 from psycopg.conninfo import make_conninfo
-from statsforge_hub import audit
+from statsforge_hub import audit, logs
 from statsforge_hub.certificates import CertificateError
 from statsforge_hub.secretfiles import SecretError, SecretFiles
 from statsforge_hub.settings import GATEWAY_PORT, load_settings, storage_folder
@@ -214,7 +214,9 @@ def addresses(options: dict, secrets: SecretFiles):
 
 
 async def serve():
-    settings, secrets = load_settings(os.environ["STATSFORGE_SETTINGS"]), SecretFiles.from_environment()
+    settings = load_settings(os.environ["STATSFORGE_SETTINGS"])
+    logs.setup(settings, "data-gateway")
+    secrets = SecretFiles.from_environment()
     options = settings.data
     database = Database(
         *addresses(options, secrets),
@@ -259,11 +261,10 @@ async def serve():
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     try:
         asyncio.run(serve())
     except (audit.AuditError, CertificateError, SecretError) as error:
-        raise SystemExit(str(error)) from None
+        logs.stop(str(error))
 
 
 if __name__ == "__main__":

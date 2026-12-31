@@ -358,14 +358,22 @@ def test_which_packages_a_run_had(sessions):
     assert worked and "plain" in printed, printed
 
 
-def test_the_containers_write_audit_records(sessions):
-    """Where a log collector reads them, as whole lines of JSON."""
+def test_every_container_writes_json(sessions):
+    """Each line of it, so a collector needs one rule. The audit records are among them."""
     python(sessions["ana"].name, "from statsforge_sas import lib\nlib('warehouse')['alerts'].read(limit=1)")
-    for container, event in (("hub", "session.start"), ("gateway", "data.read"), ("packages", "service.start")):
-        printed = cluster.kubectl("logs", "deployment/statsforge", "-c", container)
-        records = [json.loads(line) for line in printed.splitlines() if line.startswith('{"timestamp"')]
-        assert any(one["event_name"] == f"statsforge.{event}" for one in records), printed[-3000:]
-        assert {one["resource"]["deployment.environment.name"] for one in records} == {"sit"}
+    expected = {"certificates": "", "proxy": "", "hub": "session.start", "gateway": "data.read"}
+    for container, event in (expected | {"packages": "service.start"}).items():
+        lines = cluster.kubectl("logs", "deployment/statsforge", "-c", container).splitlines()
+        others = [line for line in lines if not line.startswith("{")]
+        assert lines and not others, (container, others[:10])
+        records = [json.loads(line) for line in lines]
+        assert {one["resource"]["deployment.environment.name"] for one in records} == {"sit"}, container
+        if event:
+            assert any(one.get("event_name") == f"statsforge.{event}" for one in records), container
+    lines = cluster.kubectl("logs", sessions["ana"].name).splitlines()
+    others = [line for line in lines if not line.startswith("{")]
+    assert lines and not others, others[:10]
+    assert all(json.loads(line)["attributes"]["user.name"] == "ana" for line in lines)
 
 
 def test_a_table_knows_how_it_was_made(sessions):

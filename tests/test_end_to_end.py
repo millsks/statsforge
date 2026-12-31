@@ -58,6 +58,7 @@ def site(tmp_path_factory, postgres, maybe_s3_server):
     settings = settings.replace(":8000", ":18000").replace(":8090", ":18090")
     settings = settings.replace("[data]\n", '[data]\ncopies = ".dev/copies"\n', 1)
     settings = settings.replace("[package_gateway]\n", '[package_gateway]\ncopies = ".dev/kept"\n', 1)
+    settings += '\n[logs]\nformat = "json"\n'  # as in a deployment
     settings += f'\n[vulnerabilities]\nosv_url = "{KNOWN}"\nkev_url = "{KNOWN}/kev"\nmapping_url = "{KNOWN}/mapping"\n'
     settings += f'\n[package_sources.small]\nkind = "conda"\nurl = "{SMALL}"\n'
     keeps = 'title = "Fraud Analytics"\nkeep_inputs_days = 30\nkeep_packages_days = 30'
@@ -353,7 +354,7 @@ def test_claims_decide_object_storage_access(site, s3_server):
 def audited(folder, event: str = "", about: dict | None = None) -> list[dict]:
     """The audit records of one event with these attributes. They are lines among all others in the log."""
     lines = (folder / "log.txt").read_text().splitlines()
-    records = [json.loads(line) for line in lines if line.startswith('{"timestamp"')]
+    records = [json.loads(line) for line in lines if line.startswith("{") and '"statsforge.audit"' in line]
     return [
         one
         for one in records
@@ -1665,3 +1666,24 @@ print("run", run)
     assert all(found == list(range(1, len(found) + 1)) for found in numbers.values())
     log = (folder / "log.txt").read_text()
     assert "The audit event" not in log and "no audit event" not in log
+
+
+def test_every_part_logs_in_one_format(site):
+    """The hub, the proxy, both gateways and sessions, so a collector needs one rule for all."""
+    url, folder = site
+    browser = stop_all(url, "ana")
+    assert isinstance(start(browser, url, "ana", FRAUD), str)
+    lines = (folder / "log.txt").read_text().splitlines()
+    records, others = [json.loads(line) for line in lines if line.startswith("{")], []
+    for line in lines:
+        # `statsforge dev` itself talks to the person who started it, and so do the pretend services inside it.
+        if line.startswith("{") or not line.strip():
+            continue
+        others.append(line)
+    services = {one["resource"]["service.name"] for one in records}
+    assert services == {"hub", "proxy", "data-gateway", "package-gateway", "session"}
+    for one in records:
+        assert {"timestamp", "severity_text", "severity_number", "body", "scope", "resource", "attributes"} <= set(one)
+    session = next(one for one in records if one["resource"]["service.name"] == "session")
+    assert session["attributes"]["user.name"] and session["attributes"]["statsforge.team"]
+    assert not [line for line in others if not line.startswith("[statsforge] ")], others[:20]

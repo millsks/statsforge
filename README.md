@@ -104,7 +104,7 @@ Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a vis
 - [Move work from development to production](docs/guides/staging.md)
 - [Limit rows and columns](docs/guides/data-rules.md)
 - [See how a result was made](docs/guides/history.md), and do an old run again
-- [Audit records](docs/guides/audit.md): who did what, for Splunk or any other logging system
+- [Logs](docs/guides/logs.md) and [audit records](docs/guides/audit.md): who did what, for Splunk or any other logging system
 - [Packages and vulnerabilities](docs/guides/sboms.md): SBOMs for a run, a release or the whole platform
 
 **Work on it**

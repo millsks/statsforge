@@ -26,6 +26,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import OperationalError
 
+from . import logs
 from .dburl import HubDatabaseError, check_schema, in_schema, with_password
 from .job_store import PREFIX as JOB_TABLES
 from .secretfiles import SecretError, SecretFiles
@@ -102,10 +103,10 @@ def before_start(url: str):
             return
         if found.copy and found.copy.upgraded_to == found.wanted:
             # The last upgrade stopped halfway. This copy is the one from before it, so it has to stay.
-            print("Continuing an upgrade of the hub's database that didn't finish.", flush=True)
+            logs.say("Continuing an upgrade of the hub's database that didn't finish.")
             return
         _make_copy(connection, found)
-    print("Copied the hub's tables before upgrading them. See docs/guides/upgrade.md to go back.", flush=True)
+    logs.say("Copied the hub's tables before upgrading them. See docs/guides/upgrade.md to go back.")
 
 
 def restore(url: str, force: bool = False) -> list[str]:

@@ -14,7 +14,6 @@ import logging
 import os
 import socket
 import ssl
-import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,6 +22,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from . import logs
 from .settings import Settings, load_settings
 
 FOLDER = "STATSFORGE_CERTIFICATES"
@@ -267,11 +267,11 @@ def main(argv=None) -> int:
             print(f"Made {APPLICATION} and {SESSIONS} in {args.folder}. Keep the .key files secret.")
         else:
             settings = load_settings(os.environ["STATSFORGE_SETTINGS"])
+            logs.setup(settings, "certificates")
             issue(settings, args.source, args.target, os.environ.get("STATSFORGE_NAMESPACE", ""), args.web)
-            print(f"Made certificates for {socket.gethostname()}, for up to {DAYS} days")
+            logs.say(f"Made certificates for {socket.gethostname()}, for up to {DAYS} days")
     except CertificateError as error:
-        print(error, file=sys.stderr)
-        return 1
+        logs.stop(str(error))
     return 0
 
 

@@ -22,6 +22,7 @@ from jupyterhub.crypto import CryptKeeper
 from statsforge import devgit
 from statsforge_gateway.access import AccessDenied, Caller
 from statsforge_gateway.packages import SharedSecrets, make_app, make_client
+from statsforge_hub import logs
 from statsforge_hub.git_accounts import GitAccounts, GitRefused, GitUnavailable, client_works
 from statsforge_hub.secretfiles import SecretFiles
 from statsforge_hub.settings import SettingsError, load_settings
@@ -141,7 +142,8 @@ async def running(folder, lasts=28800, **options):
             accounts.engine.dispose()
 
 
-def test_clone_commit_and_push_without_a_token_in_the_session(tmp_path, capsys, caplog):
+def test_clone_commit_and_push_without_a_token_in_the_session(tmp_path, capsys, caplog, monkeypatch):
+    monkeypatch.setattr(logs, "_format", "json")
     tokens = []
     caplog.set_level(logging.INFO)
 
@@ -182,7 +184,9 @@ def test_clone_commit_and_push_without_a_token_in_the_session(tmp_path, capsys, 
     assert pushed["attributes"]["statsforge.target.name"] == "acme-fraud/reports"
 
 
-def test_only_the_places_that_a_team_may_use(tmp_path, capsys):
+def test_only_the_places_that_a_team_may_use(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(logs, "_format", "json")
+
     async def check():
         async with running(tmp_path) as place:
             for person in ("ana", "fay"):

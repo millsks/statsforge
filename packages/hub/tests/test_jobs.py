@@ -24,7 +24,7 @@ import jwt
 import sqlalchemy
 from cryptography.hazmat.primitives.asymmetric import rsa
 from statsforge import devmail
-from statsforge_hub import audit, certificates, job_alerts, jobs
+from statsforge_hub import audit, certificates, job_alerts, jobs, logs
 from statsforge_hub.claims import EntitlementRules
 from statsforge_hub.job_access import JobAccessRefused, JobSignIn, account_name, account_team, groups_for
 from statsforge_hub.job_alerts import Mailer, Poster
@@ -392,7 +392,8 @@ def test_a_run_that_does_not_stop_itself_is_stopped(store, hub):
     assert not hub.sessions
 
 
-def test_stopping_and_the_audit_log(store, hub, capsys):
+def test_stopping_and_the_audit_log(store, hub, capsys, monkeypatch):
+    monkeypatch.setattr(logs, "_format", "json")
     run = store.add_run(add(store), now())
     hub.look()
     assert asyncio.run(hub.scheduler.stop(store.run(run["id"]), "fay"))
