@@ -1,0 +1,13 @@
+# Where the data gateway keeps copies of what jobs read. A real one needs a claim, or object storage.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: statsforge }
+spec:
+  template:
+    spec:
+      containers:
+        - name: gateway
+          volumeMounts:
+            - { name: copies, mountPath: /var/lib/statsforge/copies }
+      volumes:
+        - { name: copies, emptyDir: {} }

@@ -145,6 +145,8 @@ The data gateway tells the hub about each [read and save](../guides/history.md),
 
 - A job's run is one maker, so its inputs are exact. By hand, each notebook or program is one.
 - Sessions report SAS files and reports themselves, because the gateway doesn't see those. Such records are marked.
+- A run can be repeated to compare it. The gateway keeps what it saves apart, so no table changes, and refuses everything while it can't tell whether a run is a repeated one.
+- Copies of what jobs read are optional. They are reached only through a repeated run, under the data rules of today.
 - Fingerprints are never shown, because someone could use one to guess a hidden value.
 
 ### Git in a session

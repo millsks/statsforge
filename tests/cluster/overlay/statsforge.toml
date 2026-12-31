@@ -22,6 +22,7 @@ home_size = "1Gi"
 team_size = "1Gi"
 
 [data]
+copies = "/var/lib/statsforge/copies"
 url = "https://statsforge:8082"
 database_read_url = "postgresql://statsforge_read@postgres:5432/statsforge?sslmode=verify-full&sslrootcert=/etc/statsforge/database-ca.crt"
 database_write_url = "postgresql://statsforge_write@postgres:5432/statsforge?sslmode=verify-full&sslrootcert=/etc/statsforge/database-ca.crt"
@@ -36,6 +37,7 @@ packs = ["data-science"]
 
 [organizations.retail-banking.teams.fraud-analytics]
 title = "Fraud Analytics"
+keep_inputs_days = 30
 cpu_limit = 0.5
 mem_limit = "1G"
 libraries.fraud = { kind = "sas", claim = "sas-fraud" }

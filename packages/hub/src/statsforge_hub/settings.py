@@ -121,6 +121,7 @@ class Team:
     idle_hours: float = 4
     max_hours: float = 0
     history_days: float = 0  # how long to keep records of how results were made. 0 keeps them.
+    keep_inputs_days: float = 0  # how long to keep copies of what jobs read, to repeat a run. 0 keeps none.
     storage_size: str = "50Gi"  # the team's shared folder, on Kubernetes
     jobs: JobAccount | None = None  # without one, the team can't schedule anything
     git: dict[str, tuple[str, ...]] = field(default_factory=dict)  # server: organizations or repositories there
@@ -584,6 +585,30 @@ def _team_packages(data: dict, sources: dict, organizations: dict, folder: Path)
     return {"folder": str((folder / data["folder"]).resolve()), "share": tuple(share)}
 
 
+def _copies(gateway: dict, organizations: dict, storage: dict, folder: Path):
+    """Where the data gateway keeps copies of what jobs read: a folder, or a place in object storage."""
+    for team in (team for organization in organizations.values() for team in organization.teams.values()):
+        if team.keep_inputs_days and not gateway.get("copies"):
+            raise SettingsError(f"{team.key}: keep_inputs_days needs a place for the copies, so set data.copies")
+        if team.keep_inputs_days and 0 < team.history_days < team.keep_inputs_days:
+            raise SettingsError(f"{team.key}: history_days has to be at least keep_inputs_days, or 0")
+    place = gateway.get("copies")
+    if place is None:
+        return
+    if not isinstance(place, str) or not place:
+        raise SettingsError("data.copies: use a folder, or an address such as s3://bucket/folder")
+    if not place.startswith("s3://"):
+        gateway["copies"] = str((folder / place).resolve())
+        return
+    if not storage:
+        raise SettingsError("data.copies: set object_storage too, because the copies go there")
+    ours = place.removeprefix("s3://").strip("/")
+    for library in _libraries(organizations, "s3"):  # or people could read the copies as tables
+        theirs = storage_folder(library)
+        if f"{ours}/".startswith(f"{theirs}/") or f"{theirs}/".startswith(f"{ours}/"):
+            raise SettingsError(f"data.copies: {ours} and the library at {theirs} can't be inside each other")
+
+
 def storage_folder(library: dict) -> str:
     """The bucket and folder of an object storage library."""
     return "/".join(part for part in (library["bucket"], library.get("prefix")) if part)
@@ -745,6 +770,7 @@ def load_settings(path: str | Path) -> Settings:
         "idle_hours": 4,
         "max_hours": 0,
         "history_days": 0,
+        "keep_inputs_days": 0,
         **data.get("hub", {}),
     }
     app_schema = hub["db_schema"]
@@ -794,6 +820,7 @@ def load_settings(path: str | Path) -> Settings:
                 idle_hours=_hours(here, "idle_hours", team, org, hub),
                 max_hours=_hours(here, "max_hours", team, org, hub),
                 history_days=_hours(here, "history_days", team, org, hub),
+                keep_inputs_days=_hours(here, "keep_inputs_days", team, org, hub),
                 storage_size=_size(here, "storage_size", team.get("storage_size", team_size)),
                 jobs=_jobs(f"{here}.jobs", f"{org_name}/{team_name}", team.get("jobs"), email, channels),
                 git=_team_git(f"{here}.git", team.get("git", {}), git_servers),
@@ -810,6 +837,8 @@ def load_settings(path: str | Path) -> Settings:
             teams=teams,
             projects=org.get("projects", True) is True,
         )
+
+    _copies(gateway, organizations, data.get("object_storage", {}), path.parent)
 
     clients = [team.jobs.client_id for org in organizations.values() for team in org.teams.values() if team.jobs]
     if len(set(clients)) < len(clients):

@@ -106,7 +106,7 @@ def _shown_run(run: dict) -> dict:
     kept = ("id", "job_name", "state", "asked_by", "due", "created", "started", "ended", "reason", "code_hash")
     return {
         name: run[name]
-        for name in (*kept, "pack", "author", "has_output", "attempt", "release", "lock_hash")
+        for name in (*kept, "pack", "author", "has_output", "attempt", "release", "lock_hash", "repeat_of")
         if name in run
     }
 
@@ -346,9 +346,16 @@ class OwnRun(_Handler):
         self.store.change_run(run["id"], (STARTING,), state=RUNNING)
         team = self.scheduler.teams()[run["team"]]
         release = self.store.release(run["release_id"]) if run["release_id"] else None
+        bundle = release["bundle"] if release else b""
+        if self.scheduler.history:
+            if run["repeat_of"]:
+                bundle = self.scheduler.history.bundle_of(run["repeat_of"])
+            image = getattr(self.current_user.spawners[f"{SERVER}{run['id']}"], "image", "")
+            self.scheduler.history.start(run, release, image)
         self.answer(
             {
-                "bundle": base64.b64encode(release["bundle"]).decode() if release else "",
+                "bundle": base64.b64encode(bundle).decode(),
+                "repeat": bool(run["repeat_of"]),
                 "release": run["release"],
                 "project": run["project"],
                 "mirrors": self.scheduler.settings.mirrors(team) if run["project"] else {},

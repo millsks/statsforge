@@ -8,7 +8,7 @@ from jupyterhub.utils import isoformat
 from tornado import web
 
 from .git_api import GATEWAY
-from .history import BY_HAND, JOB, READ, REPORT, SAVE, HistoryStore, by_hand_id, parse_moment, table_place
+from .history import BY_HAND, CHECK, JOB, READ, REPORT, SAVE, HistoryStore, by_hand_id, parse_moment, table_place
 from .job_access import is_account
 from .jobs import SERVER
 from .jobs_api import _Handler
@@ -17,7 +17,7 @@ PROGRAM = re.compile(r"[0-9a-f]{32}|")
 FINGERPRINT = re.compile(r"file:[0-9a-f]{64}")
 LONGEST = 500
 # Fingerprints stay in the database. Someone could try values until one matches a row that they may not see.
-HIDDEN = ("id", "maker", "place", "fingerprint", "asked_hash", "team")
+HIDDEN = ("id", "maker", "place", "fingerprint", "asked_hash", "team", "copy", "rules")
 
 
 class _History(_Handler):
@@ -42,21 +42,10 @@ class _History(_Handler):
             if run is None or run["team"] != team.key:
                 raise web.HTTPError(400, "There is no such run.")
             release = self.store.release(run["release_id"]) if run["release_id"] else None
-            known = {name: run[name] for name in ("release", "code_hash", "lock_hash", "file", "due")}
-            known |= {name: release[name] for name in ("commit", "source")} if release else {}
-            return (
-                about
-                | empty
-                | known
-                | {"id": run["id"], "kind": JOB, "job": run["job_name"], "pack": self._pack(run["pack"])}
-            )
+            return self.history.maker_of(run, release, about["image"])
         chosen = (spawner.user_options or {}).get("pack", "") if spawner else ""
         identity = by_hand_id(team.key, person, server, started, program)
-        return about | empty | {"id": identity, "kind": BY_HAND, "pack": self._pack(chosen)}
-
-    def _pack(self, name: str) -> str:
-        pack = self.scheduler.settings.packs.get(name)
-        return f"{name} {pack.version}" if pack else name
+        return about | empty | {"id": identity, "kind": BY_HAND, "pack": self.history.pack(chosen)}
 
     def _spawner(self, person: str, server: str):
         user = self.find_user(person)
@@ -79,8 +68,9 @@ class Records(_History):
             except web.HTTPError as error:  # a run that was deleted in the meantime
                 self.log.warning("A record has no maker: %s", error.log_message)
                 continue
+            kind = CHECK if maker.get("repeat_of") and given["kind"] == SAVE else given["kind"]
             event = {
-                "kind": given["kind"],
+                "kind": kind,
                 "place": table_place(team, given["library"], given["table"]),
                 "name": f"{given['library']}.{given['table'].lower()}",
                 "asked": json.dumps(given.get("asked") or {}),
@@ -88,6 +78,8 @@ class Records(_History):
                 "rows": given.get("rows"),
                 "fingerprint": given.get("fingerprint", ""),
                 "limited": given.get("limited") is True,
+                "copy": given.get("copy", ""),
+                "rules": given.get("rules", ""),
                 "reported": False,
                 "at": parse_moment(given["at"]),
             }
@@ -123,7 +115,7 @@ class Reported(_History):
                 place = table_place(team, library, table)
             events.append(
                 {
-                    "kind": kind,
+                    "kind": CHECK if maker.get("repeat_of") and kind == REPORT else kind,
                     "place": place,
                     "name": name,
                     "asked": "{}",
@@ -170,10 +162,96 @@ def _shown(event: dict) -> dict:
     found = {name: value for name, value in event.items() if name not in HIDDEN}
     found |= {"asked": json.loads(event["asked"]), "record": event["maker"]}
     if by := event.get("by"):
-        found["by"] = {name: value for name, value in by.items() if name != "team"} | {"about": json.loads(by["about"])}
+        found["by"] = _maker(by)
     if "read" in event:
         found["read"] = [_shown(one) for one in event["read"]]
     return found
+
+
+def _maker(by: dict) -> dict:
+    """For people. The claims say what the team's job account may see, which isn't everyone's business."""
+    kept = {name: value for name, value in by.items() if name not in ("team", "claims", "code_ref", "bundled")}
+    return kept | {"about": json.loads(by["about"]), "parameters": json.loads(by["parameters"])}
+
+
+class ForGateway(_History):
+    """Whether a session repeats a run, and what that run read. And which copies nobody needs any more."""
+
+    def _check(self):
+        caller = self.current_user
+        if getattr(caller, "kind", "") != "service" or caller.name != GATEWAY:
+            raise web.HTTPError(403, "Only the data gateway can ask for this.")
+
+    def get(self, run_id):
+        self._check()
+        run = self.store.run(run_id)
+        if not run or not run["repeat_of"]:
+            self.answer({"repeat": False})
+            return
+        kept = ("name", "asked_hash", "fingerprint", "rows", "copy", "rules", "limited")
+        reads = [{name: read[name] for name in kept} for read in self.history.reads_of(run["repeat_of"])]
+        self.answer({"repeat": True, "inputs": run["inputs"], "reads": reads})
+
+    def post(self, _):
+        self._check()
+        body = self.get_json_body() or {}
+        team = self.scheduler.settings.team(str(body.get("team")))
+        copies = [str(one) for one in body.get("copies", [])][:1000]
+        # Without its team in the settings, nobody can say how long a copy has to stay.
+        self.answer({"not_needed": self.history.not_needed(team, copies) if team else []})
+
+
+class Repeat(_History):
+    """Do a run again as it was, to see whether it comes to the same result."""
+
+    def get(self, run_id):
+        _, team, _ = self.person(write=False)
+        run = self.history.maker(run_id)
+        if not run or run["team"] != team.key or not run["repeat_of"]:
+            raise web.HTTPError(404, "No such repeated run, or it hasn't started yet.")
+        found = self.history.compare(run)
+        self.answer(found | {name: _maker(found[name]) for name in ("earlier", "now") if found[name]})
+
+    def post(self, run_id):
+        user, team, _ = self.person()
+        earlier, inputs = self.history.maker(run_id), (self.get_json_body() or {}).get("inputs", "now")
+        if not earlier or earlier["team"] != team.key:
+            raise web.HTTPError(404, "There is no record of this run.")
+        if earlier["kind"] != JOB:
+            raise web.HTTPError(409, "Only a job's run can be repeated. Nobody can know what someone did by hand.")
+        if earlier["repeat_of"]:
+            raise web.HTTPError(409, "This run is a repeat itself. Repeat the first one.")
+        code = self.history.code_of(run_id)
+        if not code:
+            raise web.HTTPError(409, "The code of this run wasn't kept. It is from before runs could be repeated.")
+        if inputs not in ("now", "then"):
+            raise web.HTTPError(400, "inputs is 'now' or 'then'.")
+        reads = self.history.reads_of(run_id)
+        if inputs == "then" and (
+            lost := sorted({one["name"] for one in reads if not one["copy"] and not one["reported"]})
+        ):
+            raise web.HTTPError(409, f"There are no copies of what it read from {', '.join(lost)}. Use inputs='now'.")
+        pack = earlier["pack"].partition(" ")[0]
+        if pack not in self.scheduler.settings.organizations[team.organization].packs:
+            raise web.HTTPError(409, f"This organization has no pack called {pack!r} any more.")
+        kept = ("team", "file", "code_hash", "lock_hash", "due", "project", "time_zone", "release")
+        about = {
+            "job_name": earlier["job"],
+            "code": b"-" if earlier["bundled"] else code,
+            "pack": pack,
+            "parameters": json.loads(earlier["parameters"]),
+            "author": user,
+            "asked_by": user,
+            "release_id": "",
+            "repeat_of": run_id,
+            "inputs": inputs,
+            # With a lock file, the packages come from there, and the newest image is the safest.
+            "image": "" if earlier["lock_hash"] else earlier["image"],
+        }
+        run = self.store.add_repeat({name: earlier[name] for name in kept} | about)
+        self.audit("job-repeat", user=user, team=team.key, job=earlier["job"], run=run["id"], repeats=run_id)
+        self.scheduler.look_now()
+        self.answer({"id": run["id"]}, 201)
 
 
 def handlers(history: HistoryStore, scheduler) -> list:
@@ -182,4 +260,7 @@ def handlers(history: HistoryStore, scheduler) -> list:
         ("/api/statsforge/history", Look, about),
         ("/api/statsforge/history/records", Records, about),
         ("/api/statsforge/history/reported", Reported, about),
+        ("/api/statsforge/history/repeats/([0-9a-f]{16})", ForGateway, about),
+        ("/api/statsforge/history/(copies)", ForGateway, about),
+        ("/api/statsforge/runs/([0-9a-f]{16})/repeat", Repeat, about),
     ]
