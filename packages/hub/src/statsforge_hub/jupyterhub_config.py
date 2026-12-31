@@ -12,6 +12,7 @@ from statsforge_hub.dburl import HubDatabaseError, check_schema
 from statsforge_hub.hooks import make_apply_user_options, make_options_form, options_from_form
 from statsforge_hub.job_access import JOB_SECRETS, job_secret
 from statsforge_hub.job_alerts import senders as alert_senders
+from statsforge_hub.job_callers import handlers as caller_handlers
 from statsforge_hub.job_store import JobStore
 from statsforge_hub.jobs import Scheduler
 from statsforge_hub.jobs_api import handlers as job_handlers
@@ -122,7 +123,7 @@ def start_scheduler(app):
     senders.extend(alert_senders(settings, secrets, *given))
     for sender in senders:
         sender.start()
-    return job_handlers(schedulers[0])
+    return [*job_handlers(schedulers[0]), *caller_handlers(schedulers[0])]
 
 
 def expected_run(username, server):

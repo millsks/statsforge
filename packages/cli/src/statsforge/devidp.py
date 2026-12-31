@@ -27,6 +27,8 @@ USERS = {
     # What scheduled jobs sign in as. Nobody can choose one of these in a browser.
     "client:statsforge-dev-fraud-jobs": ["statsforge:retail-banking:fraud-analytics:member"],
     "client:statsforge-dev-credit-jobs": ["statsforge:commercial-banking:credit-risk:member"],
+    # A company's own scheduler, which may run jobs for one team.
+    "client:statsforge-dev-scheduler": ["statsforge:retail-banking:fraud-analytics:member"],
 }
 CLIENT = "client:"
 

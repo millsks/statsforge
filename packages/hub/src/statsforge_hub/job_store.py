@@ -99,6 +99,7 @@ RUNS = Table(
     Column("tell", Boolean, nullable=False, server_default=false()),  # whether people should hear how it ended
     Column("handled", Boolean, nullable=False, server_default=true()),  # whether its end has been acted on
     Column("counts", Boolean, nullable=False, server_default=true()),  # whether other jobs follow it
+    Column("ask_key", String(64), nullable=False, server_default=""),  # what a caller calls it, so it can ask twice
 )
 ALERTS = Table(
     "statsforge_job_alerts",
@@ -219,7 +220,7 @@ class JobStore:
             connection.execute(update(JOBS).where(JOBS.c.id == job["id"]).values(followed_at=seen))
             connection.execute(insert(RUNS).values(**_to_row(run)))
 
-    def _new_run(self, job, due, asked_by="", state=WAITING, reason="", counts=True) -> dict:
+    def _new_run(self, job, due, asked_by="", state=WAITING, reason="", counts=True, ask_key="") -> dict:
         late = job["late_after"] and not asked_by  # someone who asked for a run is watching it
         kept = ("team", "file", "code_hash", "pack", "time_zone", "parameters", "author")
         return {
@@ -239,10 +240,16 @@ class JobStore:
             "final": False,
             "handled": state not in ACTIVE,
             "counts": counts,
+            "ask_key": ask_key,
         } | {name: job[name] for name in kept}
 
     def run(self, run_id: str) -> dict | None:
         return next(iter(self._all(select(RUNS).where(RUNS.c.id == run_id))), None)
+
+    def asked(self, team: str, by: str, key: str) -> dict | None:
+        """The run that a caller already asked for under this key."""
+        wanted = RUNS.c.team == team, RUNS.c.asked_by == by, RUNS.c.ask_key == key
+        return next(iter(self._all(select(RUNS).where(*wanted))), None)
 
     def active(self) -> list[dict]:
         """Every run that hasn't ended, oldest first, without its code."""
@@ -284,6 +291,7 @@ class JobStore:
             "log": "",
             "output": None,
             "attempt": run["attempt"] + 1,
+            "ask_key": "",
             "retry_of": run["id"],
             "not_before": now() + wait,
             "final": False,

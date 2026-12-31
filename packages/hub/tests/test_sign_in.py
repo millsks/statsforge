@@ -12,6 +12,8 @@ pytest.importorskip("oauthenticator", reason="The hub doesn't run here")
 
 from statsforge import devidp
 from statsforge_hub.auth import ClientRefused, SignInUnavailable, StatsforgeAuthenticator
+from statsforge_hub.job_access import JobAccessRefused
+from statsforge_hub.job_callers import Known
 from statsforge_hub.settings import load_settings
 from tornado import web
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError
@@ -258,3 +260,56 @@ def test_nobody_can_sign_in_as_a_job():
     authenticator = StatsforgeAuthenticator(server_url="http://127.0.0.1:1")
     allowed = [asyncio.run(authenticator.check_allowed(name, {"groups": {"x"}})) for name in ("ana", FRAUD_JOBS)]
     assert allowed == [True, False]
+
+
+def scheduler_signs_in(tmp_path, allowed=("statsforge-dev-scheduler",), by="secret", client="statsforge-dev-scheduler"):
+    """A company's own scheduler, with its secret or with a token that it got for that."""
+    settings = load_settings(ROOT / "statsforge.toml")
+
+    async def run():
+        socket, port = bind_unused_port()
+        server = HTTPServer(devidp.make_app(CALLBACK, tmp_path / "users.json"))
+        server.add_socket(socket)
+        url = f"http://127.0.0.1:{port}"
+        authenticator = StatsforgeAuthenticator(server_url=url, settings=settings)
+        team = settings.team("retail-banking/fraud-analytics")
+        try:
+            if by == "secret":
+                return await authenticator.scheduler_groups(team, allowed, client=client, secret=devidp.JOBS_SECRET)
+            body = f"grant_type=client_credentials&client_id={client}&client_secret={devidp.JOBS_SECRET}"
+            answer = await AsyncHTTPClient().fetch(f"{url}/token", method="POST", body=body)
+            token = json.loads(answer.body)["access_token"] if by == "token" else by
+            return await authenticator.scheduler_groups(team, allowed, token=token)
+        finally:
+            server.stop()
+
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize("by", ["secret", "token"])
+def test_a_companys_scheduler_signs_in(tmp_path, by):
+    client, groups = scheduler_signs_in(tmp_path, by=by)
+    assert client == "statsforge-dev-scheduler"
+    assert groups == {"retail-banking/fraud-analytics", "retail-banking/fraud-analytics:member"}
+    # Its entitlements count too. This one belongs to another team's jobs.
+    other = "statsforge-dev-credit-jobs"
+    assert scheduler_signs_in(tmp_path, (other,), by, other) == (other, set())
+
+
+def test_a_token_for_something_else_does_not_work(tmp_path):
+    """It is signed and entitled, but the team doesn't name its client."""
+    with pytest.raises(JobAccessRefused, match="doesn't name 'statsforge-dev-fraud-jobs'"):
+        scheduler_signs_in(tmp_path, by="token", client="statsforge-dev-fraud-jobs")
+    with pytest.raises(JobAccessRefused, match="can't be trusted"):
+        scheduler_signs_in(tmp_path, by="not.a.token")
+
+
+def test_sign_ins_are_remembered_for_a_while():
+    clock = [0]
+    known = Known(lambda: clock[0])
+    known.put({"x"}, "a/b", "me", "secret")
+    assert known.get("a/b", "me", "secret") == {"x"}
+    for other in (("a/b", "me", "wrong"), ("a/c", "me", "secret"), ("a/b", "you", "secret")):
+        assert known.get(*other) is None
+    clock[0] = 301
+    assert known.get("a/b", "me", "secret") is None

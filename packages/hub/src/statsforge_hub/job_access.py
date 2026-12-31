@@ -64,7 +64,9 @@ class JobSignIn:
 
     async def entitlements(self, team: Team, claim: str, token_url: str, keys_url: str, issuer: str, basic: bool):
         """The entitlements claim from a new token. Raises HTTPClientError or OSError if the provider can't say."""
-        client, secret = team.jobs.client_id, self._secret(team)
+        return await self.sign_in(team.jobs.client_id, self._secret(team), claim, token_url, keys_url, issuer, basic)
+
+    async def sign_in(self, client, secret, claim: str, token_url: str, keys_url: str, issuer: str, basic: bool):
         body = {"grant_type": "client_credentials"} | ({"scope": self.scope} if self.scope else {})
         headers = {"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}
         if basic:
@@ -78,14 +80,18 @@ class JobSignIn:
         token = answer.get("access_token") if isinstance(answer, dict) else None
         if not isinstance(token, str) or token.count(".") != 2:
             raise JobAccessRefused("The sign-in service didn't give the team's job account a signed token (JWT).")
-        if not keys_url:
-            raise JobAccessRefused("The sign-in service doesn't say where its signing keys are. Set oidc.jwks_url.")
-        claims = await self._read(token, client, keys_url, issuer)
+        claims = await self.read(token, keys_url, issuer)
+        for name in ("client_id", "azp"):
+            if claims.get(name, client) != client:
+                raise JobAccessRefused("The job account's token belongs to another client.")
         if claim not in claims:
             raise JobAccessRefused(f"The job account's token has no {claim!r} claim.")
         return claims[claim]
 
-    async def _read(self, token: str, client: str, keys_url: str, issuer: str) -> dict:
+    async def read(self, token: str, keys_url: str, issuer: str) -> dict:
+        """What a token says, if the identity provider signed it and it hasn't expired."""
+        if not keys_url:
+            raise JobAccessRefused("The sign-in service doesn't say where its signing keys are. Set oidc.jwks_url.")
         try:
             key = await self._key(jwt.get_unverified_header(token).get("kid"), keys_url)
             claims = jwt.decode(
@@ -99,9 +105,6 @@ class JobSignIn:
             )
         except jwt.PyJWTError as error:
             raise JobAccessRefused(f"The job account's token can't be trusted: {error}") from error
-        for name in ("client_id", "azp"):
-            if claims.get(name, client) != client:
-                raise JobAccessRefused("The job account's token belongs to another client.")
         return claims
 
     async def _key(self, name, url: str):
