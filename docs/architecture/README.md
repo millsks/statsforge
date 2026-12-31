@@ -139,6 +139,14 @@ Each environment is an installation of its own, and Git is the only thing betwee
 - A job can bring a Pixi project with a lock file. The hub checks its sources when the release arrives. The run installs it through the package gateway, which also stands in for the public addresses in a lock file.
 - Its author can't approve it. Neither can someone who sees less than the job account does.
 
+### How results were made
+
+The data gateway tells the hub about each [read and save](../guides/history.md), in order, with a fingerprint of the rows. The hub adds which run, release, lock file or pack was behind it, from its own records. A save waits for its record, for up to 15 seconds.
+
+- A job's run is one maker, so its inputs are exact. By hand, each notebook or program is one.
+- Sessions report SAS files and reports themselves, because the gateway doesn't see those. Such records are marked.
+- Fingerprints are never shown, because someone could use one to guess a hidden value.
+
 ### Git in a session
 
 Sessions reach [Git](../guides/git.md) through the package gateway, as they do packages. People connect an account once in the browser, usually through a GitHub App. The hub keeps the token encrypted, and renews it. For each request, the gateway checks the session, the team and the repository, and gets the person's token from the hub.

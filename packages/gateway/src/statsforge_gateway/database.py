@@ -17,6 +17,7 @@ from psycopg.types.numeric import FloatLoader
 from psycopg_pool import ConnectionPool
 
 from .access import Caller
+from .history import Fingerprint
 from .rules import TEXT, RequestError, View, quoted, view
 
 log = logging.getLogger("statsforge.gateway")
@@ -186,14 +187,14 @@ class Database:
         with self._transaction(caller, write=False) as connection:
             return self._view(connection, caller, schema, self._resolve(connection, schema, table))
 
-    def read(self, caller, schema: str, table: str, request: dict, sink, max_bytes: int) -> tuple[int, View]:
-        """Write the rows to ``sink`` as an Arrow stream. Returns how many there were, and what they came from."""
+    def read(self, caller, schema: str, table: str, request: dict, sink, max_bytes: int) -> tuple[int, View, str]:
+        """Write the rows to ``sink`` as an Arrow stream. Returns how many, what they came from and a fingerprint."""
         with self._transaction(caller, write=False) as connection:
             seen = self._view(connection, caller, schema, self._resolve(connection, schema, table))
             totals = isinstance(request, dict) and bool({"by", "stats"} & set(request))
             build = _build_totals if totals else _build_select
             statement, values, fields = build(seen, request)
-            total = 0
+            total, fingerprint = 0, Fingerprint()
             # PostgreSQL uses only one processor for a server-side cursor, which is too slow for totals.
             with (
                 connection.cursor(name=None if totals else "rows") as cursor,
@@ -210,12 +211,13 @@ class Database:
                     ]
                     writer.write_batch(pa.record_batch(columns, schema=fields))
                     total += len(rows)
+                    fingerprint.add(rows)
                     if sink.tell() > max_bytes:
                         raise RequestError(413, "That result is too large. Choose fewer columns or add a filter.")
-            return total, seen
+            return total, seen, str(fingerprint)
 
-    def write(self, caller, schema: str, table: str, mode: str, source) -> int:
-        """Save an Arrow stream. The whole change succeeds or nothing changes."""
+    def write(self, caller, schema: str, table: str, mode: str, source) -> tuple[int, str]:
+        """Save an Arrow stream. It succeeds as a whole or changes nothing. Returns how many rows, and a fingerprint."""
         try:
             reader = pa.ipc.open_stream(source)
         except pa.ArrowInvalid:
@@ -254,15 +256,17 @@ class Database:
                 )
                 connection.execute(sql.SQL("CREATE TABLE {} ({})").format(sql.Identifier(schema, table), definitions))
 
-            total = 0
+            total, fingerprint = 0, Fingerprint()
             columns = sql.SQL(", ").join(map(sql.Identifier, names))
             copy_in = sql.SQL("COPY {} ({}) FROM STDIN").format(sql.Identifier(schema, table), columns)
             with connection.cursor() as cursor, cursor.copy(copy_in) as copy:
                 for batch in reader:
-                    for row in zip(*(column.to_pylist() for column in batch.columns), strict=True):
+                    rows = list(zip(*(column.to_pylist() for column in batch.columns), strict=True))
+                    for row in rows:
                         copy.write_row(row)
+                    fingerprint.add(rows)
                     total += batch.num_rows
-            return total
+            return total, str(fingerprint)
 
 
 def _build_select(seen: View, request):

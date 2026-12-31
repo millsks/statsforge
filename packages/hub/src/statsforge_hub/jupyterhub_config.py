@@ -11,6 +11,8 @@ from statsforge_hub.database import before_start, hub_address
 from statsforge_hub.dburl import HubDatabaseError, check_schema
 from statsforge_hub.git_accounts import GitAccounts
 from statsforge_hub.git_api import handlers as git_handlers
+from statsforge_hub.history import HistoryStore
+from statsforge_hub.history_api import handlers as history_handlers
 from statsforge_hub.hooks import make_apply_user_options, make_options_form, options_from_form
 from statsforge_hub.job_access import JOB_SECRETS, job_secret
 from statsforge_hub.job_alerts import senders as alert_senders
@@ -127,12 +129,15 @@ def start_scheduler(app):
     senders.extend(alert_senders(settings, secrets, *given))
     for sender in senders:
         sender.start()
+    history = HistoryStore(c.JupyterHub.db_url, settings)
+    schedulers[0].tidy.append(history.forget_old)
     accounts = GitAccounts(settings, secrets, c.JupyterHub.db_url, app.authenticator.log)
     return [
         *job_handlers(schedulers[0]),
         *caller_handlers(schedulers[0]),
         *release_handlers(schedulers[0], accounts.emails),
         *git_handlers(accounts, schedulers[0]),
+        *history_handlers(history, schedulers[0]),
     ]
 
 

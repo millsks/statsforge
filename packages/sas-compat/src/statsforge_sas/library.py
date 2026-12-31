@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 import pyarrow.parquet as pq
 
+from . import records
 from .copies import CantSave, Copies
 from .database import DataError
 from .files import DATASET, OTHER_FILES, TRANSPORT, SasFile, finish, read_sas_file, read_stored
@@ -18,13 +19,20 @@ class Dataset:
     path: Path
     catalog: Path | None = None
     copies: Copies = Copies(None)
+    library: str = ""
 
     @property
     def _is_parquet(self) -> bool:
         return self.path.suffix.lower() == ".parquet"
 
+    def _remember(self, rows: int | None = None):
+        """The gateway doesn't see SAS files, so the session says that it read this one."""
+        about = self.path.stat()
+        records.report_read(f"{self.library}.{self.name}", f"file-dates:{about.st_size}:{about.st_mtime_ns}", rows)
+
     def _read(self, labels: bool, encoding: str | None, special_missing: bool = False, **options) -> pd.DataFrame:
         found = self._find(labels, encoding, **options)
+        self._remember()
         if found.codes and not special_missing:
             used = {name: sorted(set(codes) - {""}) for name, codes in found.codes.items()}
             listed = ", ".join(f"{name} (.{', .'.join(codes)})" for name, codes in used.items())
@@ -57,6 +65,7 @@ class Dataset:
 
     def head(self, rows: int = 5, labels: bool = True, encoding: str | None = None) -> pd.DataFrame:
         if self._is_parquet:
+            self._remember()
             return pd.read_parquet(self.path).head(rows)
         if rows < 1:
             return self._read(labels, encoding, rows=1).head(0)
@@ -80,6 +89,7 @@ class Dataset:
             ``score_missing`` that holds ``A`` for .A, or ``_`` for ._, and is empty otherwise.
         """
         if self._is_parquet:
+            self._remember()
             return pd.read_parquet(self.path, columns=columns)
         source = replace(self, copies=Copies(None)) if original else self
         return source._read(labels, encoding, special_missing, columns=columns)
@@ -111,6 +121,7 @@ class Dataset:
 
     def pieces(self, rows: int = 10_000):
         """The rows a part at a time, for a table that is too large to read at once. Later parts are larger."""
+        self._remember()
         if self._is_parquet:
             with pq.ParquetFile(self.path) as file:
                 if not file.metadata.num_rows:
@@ -181,7 +192,7 @@ class Library:
                     raise DataError(f"{file.name} is {OTHER_FILES[file.suffix.lower()]}.")
             raise KeyError(f"No dataset {name!r} in library {self.name!r}. Found: {', '.join(files) or 'none'}")
         catalog = next((f for f in self.path.iterdir() if f.name.lower() == "formats.sas7bcat"), None)
-        return Dataset(name.lower(), files[name.lower()], catalog, Copies.of(self.name))
+        return Dataset(name.lower(), files[name.lower()], catalog, Copies.of(self.name), self.name)
 
     def __repr__(self):
         return f"Library({self.name!r}: {', '.join(self) or 'empty'})"

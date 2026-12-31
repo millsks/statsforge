@@ -15,6 +15,7 @@ import pyarrow as pa
 import requests
 from urllib3.exceptions import NewConnectionError
 
+from . import records
 from .sources import authority
 
 
@@ -54,6 +55,7 @@ class DatabaseLibrary:
         if table is not None:
             url += f"/{quote(table, safe='')}"
         headers = {"Authorization": f"token {os.environ.get('JUPYTERHUB_API_TOKEN', '')}"}
+        headers["X-Statsforge-Program"] = records.program()  # so that a result is linked with what it was made from
         # Nobody is there to run a job's code again, so it waits while Statsforge restarts.
         patience = time.monotonic() + (JOBS_WAIT if os.environ.get("STATSFORGE_JOB") else 0)
         while True:
@@ -140,6 +142,7 @@ class DatabaseTable:
                 message = f"Your access shows only part of {self.name!r}: {', '.join(limits)}. Totals are affected too."
                 warnings.warn(message, LimitedData, stacklevel=3)
             response.raw.decode_content = True
+            records.describe()
             return pa.ipc.open_stream(response.raw).read_all().to_pandas()
 
     def save(self, frame: pd.DataFrame, mode: str = "create") -> int:
@@ -149,6 +152,7 @@ class DatabaseTable:
             with pa.ipc.new_stream(body, table.schema) as writer:
                 writer.write_table(table, max_chunksize=20_000)
             body.seek(0)
+            records.describe()
             return self.library._call("PUT", self.name, params={"mode": mode}, data=body).json()["rows"]
 
     @property

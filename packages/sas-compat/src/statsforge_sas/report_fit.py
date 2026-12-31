@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+from . import records
 from .database import DataError
 from .report import Table
 
@@ -83,5 +84,6 @@ def say_who_made_it(properties, report):
     """Fill in what the file says about itself. The libraries leave their own author and a date in 2013."""
     now = datetime.now(UTC).replace(microsecond=0, tzinfo=None)
     properties.title, properties.subject = report.title[:255], report.subtitle[:255]
-    properties.author = properties.last_modified_by = properties.comments = ""
+    properties.author = properties.last_modified_by = ""
+    properties.comments = records.words()
     properties.created = properties.modified = now

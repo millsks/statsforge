@@ -9,6 +9,7 @@ from .compare import Comparison, compare
 from .database import DataError, LimitedData
 from .library import Dataset, Library, lib, libraries
 from .projects import new_project
+from .records import history
 from .shared_code import new_package, publish, team_packages
 from .sources import ProjectError, package_sources, remove_token, save_token
 
@@ -20,6 +21,7 @@ __all__ = [
     "LimitedData",
     "ProjectError",
     "compare",
+    "history",
     "lib",
     "libraries",
     "new_package",

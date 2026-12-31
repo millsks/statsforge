@@ -186,6 +186,10 @@ Text on the color is black or white, whichever is easier to read.
 
 HTML reports have real headings for rows and columns, a title, and a description for the logo. Charts have a description and a table of their numbers. Word documents have real headings, every slide has a title, and tables and charts have descriptions. An automatic check with axe found no problems in the HTML. PDF reports have tags for screen readers, and pass [veraPDF](https://verapdf.org)'s check of the PDF/UA-1 standard. Nobody has tried them with a screen reader yet.
 
+## Find out how a report was made
+
+Each file has a number in its properties, and `history("team/alerts.xlsx")` shows what it was made from. See [how a result was made](history.md).
+
 ## Before you replace a SAS report
 
 The numbers follow SAS's documented rules, but [compare them with the original](compare-with-sas.md) before anyone relies on them. The layout won't be identical.

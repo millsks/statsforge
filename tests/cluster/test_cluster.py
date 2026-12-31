@@ -316,6 +316,15 @@ def test_a_job_with_packages_of_its_own(sessions, hub, url, tmp_path):
     assert "python (3, 13)" in ended(ben, run)
 
 
+def test_a_table_knows_how_it_was_made(sessions):
+    save = "from statsforge_sas import history, lib\nw = lib('warehouse')\n"
+    save += "w['from_accounts'].save(w[sorted(w)[0]].read(limit=1), mode='replace')\n"
+    save += "print(history('warehouse.from_accounts'))"
+    worked, printed = python(sessions["ben"].name, save)
+    assert worked and "By hand: ben" in printed and "Packages: data-science" in printed, printed
+    assert "Made from:\n  warehouse." in printed, printed
+
+
 def test_git_goes_through_the_gateway_only(sessions, url):
     """The session can't reach the Git server, and still clones and pushes there."""
     ben, address = sessions["ben"], "http://127.0.0.1:8091/acme-credit/models"

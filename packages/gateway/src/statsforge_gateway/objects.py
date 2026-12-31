@@ -20,6 +20,7 @@ import pyarrow.fs as fs
 import pyarrow.parquet as pq
 from psycopg import sql
 
+from .history import of_bytes, of_files
 from .rules import RequestError, View
 
 # Newer S3 clients add checksums that other companies' storage may not know. Requests are already signed.
@@ -150,7 +151,7 @@ class ObjectStorage:
             columns.append((field.name, str(field.type), label.decode() if label else None))
         return View(sql.SQL(""), columns)
 
-    def read(self, caller, folder: str, table: str, request: dict, sink, max_bytes: int) -> tuple[int, View]:
+    def read(self, caller, folder: str, table: str, request: dict, sink, max_bytes: int) -> tuple[int, View, str]:
         if isinstance(request, dict) and {"by", "stats"} & set(request):
             raise RequestError(400, "Totals only work on database tables. Read the columns you need and use DuckDB.")
         if not isinstance(request, dict) or set(request) - {"columns", "where", "limit"}:
@@ -161,6 +162,8 @@ class ObjectStorage:
         until = time.monotonic() + self._seconds
         with self._storage() as storage:
             data = self._open(storage, folder, table)
+            items = storage.get_file_info(data.files)
+            fingerprint = of_files((item.path, item.size, item.mtime_ns) for item in items)
             names = request.get("columns") or data.schema.names
             if not isinstance(names, list):
                 raise RequestError(400, "columns must be a list of names.")
@@ -200,9 +203,9 @@ class ObjectStorage:
                         raise RequestError(408, "That took too long and was stopped.")
                     if total == limit:
                         break
-        return total, View(sql.SQL(""), [])
+        return total, View(sql.SQL(""), []), fingerprint
 
-    def write(self, caller, folder: str, table: str, mode: str, source) -> int:
+    def write(self, caller, folder: str, table: str, mode: str, source) -> tuple[int, str]:
         """Save an Arrow stream as one Parquet file. Readers see the old file or the new one, never part of one."""
         if mode == "append":
             raise RequestError(400, "Tables in object storage can't be added to. Use a new name, or mode='replace'.")
@@ -228,7 +231,7 @@ class ObjectStorage:
                 with storage.open_output_stream(f"{folder}/{table}{END}") as upload:
                     while chunk := file.read(8 << 20):
                         upload.write(chunk)
-        return total
+        return total, of_bytes(source)
 
     def _check_place(self, storage, folder, table, mode):
         for name, items in self._tables(storage, folder).items():

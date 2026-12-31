@@ -59,7 +59,9 @@ def bundle(manifest=CHAIN, **files):
 
 @pytest.fixture
 def store(tmp_path):
-    return JobStore(f"sqlite:///{tmp_path}/hub.sqlite")
+    found = JobStore(f"sqlite:///{tmp_path}/hub.sqlite")
+    yield found
+    found.engine.dispose()
 
 
 def send(store, content, commit="a" * 40, **values):

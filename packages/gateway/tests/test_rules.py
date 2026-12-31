@@ -36,7 +36,7 @@ def open_with(postgres):
 
 def read(database, who, table="customers", **request):
     sink = io.BytesIO()
-    rows, seen = database.read(who, "fraud", table, request, sink, 1 << 30)
+    rows, seen, _ = database.read(who, "fraud", table, request, sink, 1 << 30)
     sink.seek(0)
     frame = pa.ipc.open_stream(sink).read_all().to_pandas()
     assert len(frame) == rows
@@ -48,7 +48,7 @@ def save(database, who, table, frame, mode):
     with pa.ipc.new_stream(body, data.schema) as writer:
         writer.write_table(data)
     body.seek(0)
-    return database.write(who, "fraud", table, mode, body)
+    return database.write(who, "fraud", table, mode, body)[0]
 
 
 def test_claims_decide_which_rows(open_with):

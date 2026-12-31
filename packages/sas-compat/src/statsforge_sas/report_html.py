@@ -5,6 +5,7 @@ from dataclasses import replace
 from html import escape
 from pathlib import Path
 
+from . import records
 from .report import Table
 from .report_chart import MOST_LISTED, Chart, picture
 
@@ -48,7 +49,7 @@ def page(report) -> str:
     return (
         '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
-        f"<title>{escape(report.title)}</title>\n</head>\n"
+        f"<title>{escape(report.title)}</title>\n{records.html()}</head>\n"
         f'<body style="margin:0;background:#fff">\n<main>\n{_body(report, None, 1)}</main>\n</body>\n</html>\n'
     )
 
