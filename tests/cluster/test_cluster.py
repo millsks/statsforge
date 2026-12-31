@@ -643,7 +643,8 @@ def test_a_session_can_start_again_when_its_node_goes_away(sessions, url):
     assert execute(fay.name, "sh", "-c", "echo kept > /work/home/note.txt")[0]
     try:
         cluster.kubectl("drain", node, "--ignore-daemonsets", "--delete-emptydir-data", "--force", "--timeout=120s")
-        assert sessions["ana"].works()
+        # The cluster's name service may have been on that node too, and then takes a moment to start elsewhere.
+        assert soon(sessions["ana"].works, 60)
         for _ in range(90):  # until the hub has noticed
             state = fay.browser.get(f"{url}/hub/api/users/fay", headers={"Referer": f"{url}/hub/home"}, timeout=30)
             if not any(server["ready"] or server["pending"] for server in state.json()["servers"].values()):
