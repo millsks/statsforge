@@ -16,7 +16,9 @@ from tornado.ioloop import PeriodicCallback
 
 from .claims import CLAIM_GROUP
 from .job_access import JobAccessRefused, account_name
-from .job_store import FAILED, SKIPPED, STARTING, STOPPED, WAITING, JobStore, now
+from .job_alerts import EMAIL, LATE, QUIET_FOR, WORKS
+from .job_alerts import FAILED as FAILURE
+from .job_store import FAILED, SKIPPED, STARTING, STOPPED, SUCCEEDED, WAITING, JobStore, now
 from .settings import Settings
 
 EVERY = 10  # seconds between looks
@@ -141,7 +143,7 @@ class Scheduler:
                 except Exception:
                     return
                 self._hub_is_up = True
-            for step in (self._add_due, self._follow, self._start_waiting, self._tidy):
+            for step in (self._add_due, self._follow, self._react, self._notice_late, self._start_waiting, self._tidy):
                 try:
                     await step()
                 except Exception:
@@ -170,11 +172,14 @@ class Scheduler:
             team = teams.get(key)
             if not team or not team.jobs:
                 for run in waiting:
-                    self._end(run, FAILED, "The team has no job account any more.")
+                    self._end(run, FAILED, "The team has no job account any more.", final=True)
                 continue
             places = team.jobs.max_running - sum(run["team"] == key and run["state"] != WAITING for run in active)
             going = {run["job_id"] for run in active if run["state"] != WAITING}
-            ready = [run for run in waiting if run["job_id"] not in going]  # a job never overlaps itself
+            # A job never overlaps itself, and a retry waits for its time.
+            ready = [
+                run for run in waiting if run["job_id"] not in going and (run["not_before"] or run["created"]) <= now()
+            ]
             for run in ready[: max(0, places)]:
                 await self._start(run, team)
 
@@ -188,13 +193,13 @@ class Scheduler:
             return
         claims = claims_in(groups)
         if not job or job["id"] != run["job_id"]:
-            self._end(run, STOPPED, "The job was deleted.")
+            self._end(run, STOPPED, "The job was deleted.", tell=False)
             return
         if job["changed"] > run["created"]:
-            self._end(run, STOPPED, "The job was changed before this run could start.")
+            self._end(run, STOPPED, "The job was changed before this run could start.", tell=False)
             return
         if extra := waits_for_approval(job, claims):
-            self._end(run, FAILED, NEEDS_APPROVAL + _list(extra))
+            self._end(run, FAILED, NEEDS_APPROVAL + _list(extra), final=True)
             return
         if not self.store.change_run(run["id"], (WAITING,), state=STARTING, started=now(), claims=claims):
             return
@@ -215,8 +220,9 @@ class Scheduler:
 
     def _could_not_start(self, run: dict, error: Exception):
         reason, final = _why(error)
-        if final or now() - run["created"] > GIVE_UP:
-            self._end(run, FAILED, reason)
+        since = max(run["created"], run["not_before"] or run["created"])
+        if final or now() - since > GIVE_UP:
+            self._end(run, FAILED, reason, final=final)
         elif self.store.change_run(run["id"], (WAITING, STARTING), state=WAITING, started=None, reason=reason):
             self.log.warning("The job %s of %s will try again to start: %s", run["job_name"], run["team"], reason)
 
@@ -263,8 +269,59 @@ class Scheduler:
         except Exception as error:  # it's still starting or stopping, and the next round tries again
             self.log.debug("Can't remove the session of a finished job yet: %s", error)
 
-    def _end(self, run: dict, state: str, reason: str) -> bool:
-        ended = self.store.change_run(run["id"], state=state, reason=reason)
+    async def _react(self):
+        """Try again what failed, or tell people. A run is only done with once that is in the database."""
+        teams = self.teams()
+        for run in self.store.unhandled():
+            job, team = self.store.job(run["team"], run["job_name"]), teams.get(run["team"])
+            if not job or job["id"] != run["job_id"] or not team or not team.jobs:
+                self.store.handle(run)
+                continue
+            # Whoever changed or paused the job doesn't expect the old code to come back.
+            same = job["changed"] <= run["created"] and (job["enabled"] or run["asked_by"])
+            if run["state"] == FAILED and not run["final"] and run["attempt"] <= job["retries"] and same:
+                self.store.retry(run, timedelta(minutes=job["retry_minutes"]))
+                self.log.info("The job %s of %s will be tried again", run["job_name"], run["team"])
+                continue
+            changes, kind = {}, None
+            if run["state"] == SUCCEEDED:
+                if job["told_failed"]:
+                    changes, kind = {"told_failed": None}, WORKS
+                if job["told_late"] and run["ended"] <= run["due"] + timedelta(minutes=job["late_after"]):
+                    changes["told_late"] = None
+            elif run["state"] in (FAILED, STOPPED) and run["tell"] and not run["asked_by"]:
+                if not job["told_failed"] or now() - job["told_failed"] >= QUIET_FOR:
+                    kind = FAILURE
+            alert = self._alert(kind, run, job, team)
+            if alert and kind == FAILURE:
+                changes = {"told_failed": now()}
+            self.store.handle(run, job, changes, alert)
+
+    async def _notice_late(self):
+        teams = self.teams()
+        for run in self.store.late(now()):
+            job, team = self.store.job(run["team"], run["job_name"]), teams.get(run["team"])
+            if not job or job["id"] != run["job_id"] or not team or not team.jobs:
+                self.store.told_late(run, None, {}, None)
+            elif job["told_late"] and now() - job["told_late"] < QUIET_FOR:
+                self.store.told_late(run, None, {}, None)
+            else:
+                alert = self._alert(LATE, run, job, team)
+                self.store.told_late(run, job, {"told_late": now()} if alert else {}, alert)
+
+    def _alert(self, kind: str | None, run: dict, job: dict, team) -> dict | None:
+        """What an email needs to know, or nothing if there is nobody to tell."""
+        recipients = sorted({*team.jobs.notify, *job["notify"]})
+        if not (kind and recipients and self.settings.email):
+            return None
+        state = "It hasn't started." if run["state"] == WAITING else "It is still running."
+        about = {"title": team.title, "time_zone": job["time_zone"], "attempt": run["attempt"], "state": state}
+        about |= {"reason": run["reason"]}
+        about |= {name: run[name].isoformat() for name in ("due", "ended", "late_at") if run[name]}
+        return {"kind": kind, "channel": EMAIL, "recipients": json.dumps(recipients), "about": json.dumps(about)}
+
+    def _end(self, run: dict, state: str, reason: str, final: bool = False, tell: bool = True) -> bool:
+        ended = self.store.change_run(run["id"], state=state, reason=reason, final=final, tell=tell)
         if ended:
             self.audit(run, state, reason)
         return ended

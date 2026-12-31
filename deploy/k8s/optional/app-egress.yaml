@@ -32,6 +32,10 @@ spec:
         - ipBlock: { cidr: 198.51.100.10/32 }
       ports:
         - { port: 5432 }
+    - to: # your mail server, if you use [email]
+        - ipBlock: { cidr: 198.51.100.25/32 }
+      ports:
+        - { port: 587 }
     - to: # the identity provider, package repositories and object storage
         - ipBlock: { cidr: 203.0.113.0/24 }
       ports:

@@ -10,7 +10,7 @@ Statsforge doesn't make backups. Your company's own tools do that, for the datab
 | People's files | The claims called `home-<person>` | Gone |
 | Team files, formats and report styles | The claims called `team-<organization>--<team>` | Gone |
 | Team packages | The claim `statsforge-team-packages` | Gone. Projects that use them can't be installed again. |
-| [Scheduled jobs](jobs.md) | `statsforge_jobs` and `statsforge_job_runs`, in the `statsforge` schema in PostgreSQL | Gone, with their code, schedules, approvals and logs |
+| [Scheduled jobs](jobs.md) | The tables that start with `statsforge_job`, in the `statsforge` schema in PostgreSQL | Gone, with their code, schedules, approvals and logs |
 | The hub's other records | The same schema | People sign in again, and running sessions have to be stopped. Nothing else. |
 | Settings, `pixi.toml`, `pixi.lock` and packs | Your platform folder, in Git | You'd have to write them again |
 | The image | Your registry | Build it again from the platform folder |
@@ -80,7 +80,7 @@ A test in a small cluster took under two minutes, with almost no data. In real u
 | --- | --- |
 | One person's or team's files | Restore them from a snapshot into the same claim. Nothing has to stop. |
 | A table | Restore it into the team's schema. Nothing has to stop. |
-| Only the hub's records | Stop the application and all sessions. Make the empty `statsforge` schema again, as in the [database guide](database.md), restore the two [job tables](jobs.md#what-postgresql-has-to-do) if you have jobs, and start. |
+| Only the hub's records | Stop the application and all sessions. Make the empty `statsforge` schema again, as in the [database guide](database.md), restore the [job tables](jobs.md#what-postgresql-has-to-do) if you have jobs, and start. |
 
 ## Outages
 

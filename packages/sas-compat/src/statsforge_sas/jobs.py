@@ -96,6 +96,14 @@ class Job:
         lines.append(_when(about))
         if about["parameters"]:
             lines.append(f"Parameters: {json.dumps(about['parameters'])}")
+        if about["retries"]:
+            lines.append(
+                f"If it fails: tried again up to {about['retries']} times, {about['retry_minutes']} minutes apart"
+            )
+        if about["late_after"]:
+            lines.append(f"Late: if it isn't done {about['late_after']} minutes after it was due")
+        if about["notify"]:
+            lines.append(f"Email goes to: {', '.join(about['notify'])}")
         if self.needs_approval_for:
             lines.append(f"Needs approval, because it can see: {', '.join(self.needs_approval_for)}")
         return "\n".join([*lines, "", self.code])
@@ -119,11 +127,18 @@ def create(
     parameters: dict | None = None,
     pack: str = "",
     replace: bool = False,
+    retries: int = 0,
+    retry_minutes: int = 5,
+    late_after: int = 0,
+    notify: str | list[str] = (),
 ) -> Job:
     """Save a job. It keeps a copy of the file, so later edits change nothing until you create it again.
 
     A schedule is written as for cron: minute, hour, day of the month, month, day of the week. Without one, the job
     runs only when someone asks.
+
+    ``retries`` is how often to try again after a failure, ``retry_minutes`` apart. ``notify`` lists the email
+    addresses to tell when it fails, or isn't done ``late_after`` minutes after it was due.
     """
     path = Path(file)
     if not path.is_file():
@@ -136,6 +151,10 @@ def create(
         "parameters": parameters or {},
         "pack": pack or os.environ.get("STATSFORGE_PACK", ""),
         "replace": replace,
+        "retries": retries,
+        "retry_minutes": retry_minutes,
+        "late_after": late_after,
+        "notify": [notify] if isinstance(notify, str) else list(notify),
     }
     _ask("PUT", _path(name), json=body)
     return look(name)
@@ -184,13 +203,19 @@ def _local(moment: str | None, zone: str) -> str:
 
 
 def run(name: str, wait: bool = False) -> str:
-    """Run a job now, and return the run's ID. With ``wait``, return once it has ended, and fail if it did."""
+    """Run a job now, and return the run's ID. With ``wait``, return once it has ended, and fail if it did.
+
+    If the job tries again after a failure, this waits for that too, and returns the ID of the last run.
+    """
     run_id = _ask("POST", f"{_path(name)}/run", json={}).json()["id"]
     while wait:
         found = _ask("GET", f"runs/{run_id}").json()
         if found["state"] == "succeeded":
             break
-        if found["state"] not in ACTIVE:
+        if found["tried_again"]:
+            run_id = found["tried_again"]
+            continue
+        if found["state"] not in ACTIVE and found["settled"]:
             raise JobError(f"The run {run_id} {found['state']}. {found['reason']}")
         time.sleep(3)
     return run_id
@@ -202,7 +227,7 @@ def runs(name: str | None = None):
 
     found = _ask("GET", "runs", params={"job": name} if name else {}).json()["runs"]
     names = {"id": "run", "job_name": "job", "asked_by": "asked by", "due": "due", "started": "started"}
-    names |= {"ended": "ended", "state": "state", "reason": "reason"}
+    names |= {"ended": "ended", "state": "state", "attempt": "attempt", "reason": "reason"}
     table = pd.DataFrame([{new: run[old] for old, new in names.items()} for run in found], columns=names.values())
     for column in ("due", "started", "ended"):
         table[column] = pd.to_datetime(table[column], utc=True)

@@ -42,6 +42,7 @@ def site(tmp_path_factory, postgres, maybe_s3_server):
     (folder / "packs" / NEXT / "pack.toml").write_text(pack.replace(f'"{PACK}"', f'"{NEXT}"'))
     settings = (ROOT / "statsforge.toml").read_text().replace('packs = ["', f'packs = ["{NEXT}", "')
     settings = settings.replace(":8000", ":18000").replace(":8090", ":18090")
+    settings = settings.replace("port = 8025", "port = 18025")
     settings = settings.replace(":8082", ":18082").replace("port = 8082", "port = 18082")
     fast = "recheck_access_seconds = 1\ninternal_port = 18081\nproxy_api_port = 18001"
     settings = settings.replace("recheck_access_seconds = 300", fast)
@@ -434,6 +435,40 @@ def test_a_job_stops_when_the_accounts_access_goes(site):
         file.write_text(before)
     # What it wrote before is still there.
     assert run_id in (folder / "log.txt").read_text()
+
+
+def test_a_failed_job_is_tried_again_and_then_people_hear(site, postgres_server):
+    url, folder = site
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    tries = "print('secret'); from pathlib import Path; import os\n"
+    tries += "Path(os.environ['STATSFORGE_TEAM_FOLDER'], 'tried').open('a').write('x')\nraise SystemExit(3)"
+    (folder / "fails.py").write_text(tries)
+    ask = "from statsforge_sas import jobs\n"
+    options = "schedule='0 0 1 1 *', time_zone='America/Chicago', retries=1, retry_minutes=0"
+    create = f"jobs.create('fails', {str(folder / 'fails.py')!r}, {options}, notify="
+    assert "can't get email from here" in in_session(folder, "ana", FRAUD, ask + create + "'x@elsewhere.org')")
+    made = in_session(folder, "ana", FRAUD, ask + f"print({create}'ops@example.com'))")
+    assert "Email goes to: ops@example.com" in made, made
+    # Someone who waits for it sees both tries, and gets no email.
+    waited = in_session(folder, "ana", FRAUD, ask + "jobs.run('fails', wait=True)")
+    assert "The program ended with code 3" in waited, waited
+    team = folder / ".dev" / "teams" / "retail-banking--fraud-analytics"
+    assert (team / "tried").read_text() == "xx"
+    mail = folder / ".dev" / "mail"
+    assert not mail.exists()
+    # Now as if its time had come.
+    with psycopg.connect(postgres_server) as connection:
+        due = "UPDATE statsforge.statsforge_jobs SET next_at = '2026-01-01 06:00' WHERE name = 'fails'"
+        assert connection.execute(due).rowcount == 1
+    for _ in range(90):
+        if mail.exists() and list(mail.iterdir()):
+            break
+        time.sleep(1)
+    (file,) = mail.iterdir()
+    text = file.read_text()
+    assert "Subject: [Statsforge] fails failed (Fraud Analytics)" in text and "Attempts: 2" in text
+    assert "secret" not in text
+    assert (team / "tried").read_text() == "xxxx"
 
 
 def test_a_job_that_can_see_more_needs_approval_from_someone_who_can_too(site):

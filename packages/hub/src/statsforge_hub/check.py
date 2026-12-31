@@ -90,7 +90,11 @@ def _hub(settings: Settings, secrets: SecretFiles, connect: bool):
     teams = [team for org in settings.organizations.values() for team in org.teams.values() if team.jobs]
     for team in teams:
         yield f"the secret for the jobs of {team.key}", lambda team=team: ours.get(job_secret(team))
+    if settings.email and settings.email.username:
+        yield "the secret email-password", lambda: secrets.get("email-password")
     if connect:
+        if settings.email:
+            yield "the mail server", lambda: _mail(settings.email, secrets)
         yield "the hub's database", lambda: _hub_database(settings, secrets)
         if address := settings.oidc.get("server_url"):
             yield "the sign-in service", lambda: _sign_in(address)
@@ -138,6 +142,19 @@ def _sign_in(address: str):
         raise Problem(f"Its description at {address} can't be read: {error}") from None
     if not isinstance(about, dict) or not about.get("token_endpoint"):
         raise Problem(f"{address} doesn't describe a sign-in service.")
+
+
+def _mail(email, secrets: SecretFiles):
+    """Connects and signs in, but sends nothing."""
+    import smtplib
+
+    from .job_alerts import connect
+
+    try:
+        with connect(email, lambda: secrets.get("email-password")) as server:
+            server.noop()
+    except (OSError, smtplib.SMTPException) as error:
+        raise Problem(f"{email.server}:{email.port} can't be used: {error}") from None
 
 
 def _job_account(settings: Settings, team, secrets: SecretFiles):

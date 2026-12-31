@@ -46,10 +46,10 @@ print(jobs.parameters({"region": "EAST", "top": 5}), jobs.scheduled_time())
 
 def test_a_program_that_fails_says_so(tmp_path):
     outcome = run(tmp_path, "print('so far', flush=True)\n1 / 0")[-1]
-    assert (outcome["state"], outcome["reason"]) == ("failed", "The program ended with code 1. The log says more.")
+    assert (outcome["state"], outcome["code"]) == ("failed", 1)
     assert "so far" in outcome["log"] and "ZeroDivisionError" in outcome["log"]
     killed = run(tmp_path, "import os; os.kill(os.getpid(), 9)")[-1]
-    assert killed["reason"] == "The program was ended by SIGKILL. The log says more."
+    assert (killed["state"], killed["code"]) == ("failed", -9)
 
 
 def test_the_log_arrives_while_it_runs(tmp_path):
@@ -61,7 +61,7 @@ def test_the_log_arrives_while_it_runs(tmp_path):
 def test_it_stops_at_its_limit_with_everything_it_started(tmp_path):
     code = "import subprocess, sys\nsubprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])"
     outcome = run(tmp_path, code, seconds=1)[-1]
-    assert outcome["state"] == "stopped" and "longest time allowed" in outcome["reason"]
+    assert outcome["state"] == "stopped"
 
 
 def test_it_stops_when_the_hub_no_longer_wants_it(tmp_path):
@@ -107,8 +107,10 @@ def test_a_job_says_what_it_is():
     about = {
         "file": "a.py", "author": "ana", "pack": "data-science", "schedule": "0 17 * * *",
         "time_zone": "America/Chicago", "enabled": False, "parameters": {"n": 1}, "needs_approval_for": ["pii"],
+        "retries": 2, "retry_minutes": 10, "late_after": 60, "notify": ["ops@example.com"],
     }  # fmt: skip
     text = repr(jobs.Job("daily", "print(1)", about))
+    assert "up to 2 times, 10 minutes apart" in text and "60 minutes after" in text and "ops@example.com" in text
     assert "0 17 * * *, America/Chicago (paused)" in text and "can see: pii" in text and text.endswith("print(1)")
     assert jobs._cells(notebook("a = 1", "b = 2")) == "# %%\na = 1\n\n# %%\nb = 2"
     assert jobs._local("2026-12-30T23:00:00Z", "America/Chicago") == "2026-12-30 17:00"

@@ -21,6 +21,14 @@ username_claim = "sub"
 entitlements_claim = "entitlements"
 entitlements_pattern = "statsforge:{organization}:{team}:{role}"
 
+# Emails about scheduled jobs. This mail server is part of `pixi run dev`. It keeps them in .dev/mail and sends nothing.
+[email]
+server = "127.0.0.1"
+port = 8025
+security = "none"
+sender = "statsforge@example.com"
+domains = ["example.com"]
+
 # The gateway is the only part that can sign in to the team database. It uses one role to read and
 # another to save. Claims decide what each request may reach.
 [data]

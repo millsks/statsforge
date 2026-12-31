@@ -17,6 +17,7 @@ What Statsforge runs, what each part listens on, and who connects to it. Use it 
 | 8083 | Package gateway | Sessions | Yes | Yes | `[package_gateway] port` and `url` |
 | 8888 | Session | The proxy and the hub | No, a random port | Yes, one pod per session | Fixed |
 | 8090 | Test IdP | Browsers and the hub | Yes | No | `[oidc] server_url` |
+| 8025 | Test mail | The hub | Yes | No | `[email] port` |
 | 5433 | Local PostgreSQL | The hub and the gateway | Yes | No | The three database addresses |
 
 All of them use TCP. They speak HTTPS on Kubernetes and HTTP on your own computer, except PostgreSQL, which uses its own protocol. Notebooks also use WebSockets on the web, hub and session ports, so anything in front of the web port must allow them.
@@ -37,6 +38,7 @@ On Kubernetes, the manifests in `deploy/k8s` also hold the port numbers, so chan
 | **Kernel** (`ipykernel_launcher`) | A session, one per open notebook | Running a notebook's code | That notebook loses its variables |
 | **PostgreSQL 17** | `pixi run dev`; managed by your database team otherwise | The hub's records and team tables | The hub and database libraries stop |
 | **Test IdP** | `pixi run dev`, inside the same process | Made-up users | Local sign-in stops |
+| **Test mail server** | `pixi run dev`, inside the same process | [Emails about jobs](jobs.md#hear-about-problems), kept in `.dev/mail` | Those emails wait |
 | **Real IdP**, such as PingFederate | Not part of Statsforge | Sign-in and access checks | Nobody can sign in or start a session |
 
 On Kubernetes the proxy, hub and two gateways are four containers in one pod. They talk to each other over 127.0.0.1. A fifth runs first, and makes a [certificate](encryption.md) for each.
@@ -46,7 +48,7 @@ On Kubernetes the proxy, hub and two gateways are four containers in one pod. Th
 | Process | Secrets |
 | --- | --- |
 | Proxy | The token the hub uses to control it |
-| Hub | Its database password, the OIDC client secret, the key that encrypts sign-in state, the cookie secret, the proxy and gateway tokens and, on Kubernetes, a service account token and the key that signs sessions' certificates |
+| Hub | Its database password, the OIDC client secret, the secrets of teams' job accounts, the mail server's password, the key that encrypts sign-in state, the cookie secret, the proxy and gateway tokens and, on Kubernetes, a service account token and the key that signs sessions' certificates |
 | Data gateway | The passwords for the read role and the read/write role, and its own token for asking the hub |
 | Package gateway | The password or token for each shared package source, in files, and the same hub token as the data gateway |
 | Session | Its user's own hub token, its certificate's key, any package tokens that person saved, plus any secrets in its team's `team-<organization>--<team>` Secret |
@@ -88,6 +90,7 @@ For a Kubernetes or OpenShift deployment. Your own ports may differ from the usu
 | Users | The Route or Ingress | 443 | Yes |
 | Users | IdP | 443 | Yes |
 | Hub | IdP | 443 | Yes |
+| Hub | Your mail server, for [emails about jobs](jobs.md#hear-about-problems) | 587 | Yes, unless you turn it off |
 | Hub and gateway | PostgreSQL | 5432 | Yes, with [`sslmode=verify-full`](encryption.md#postgresql) in the addresses |
 | Package gateway | Package repositories | 443 | Yes |
 | Kubernetes nodes | Shared drives over NFS | 2049 | Depends on your storage |

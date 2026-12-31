@@ -291,3 +291,27 @@ def test_a_teams_job_account_has_to_make_sense(tmp_path, line, message):
     (tmp_path / "packs").symlink_to(ROOT / "packs")
     with pytest.raises(SettingsError, match=message):
         load_settings(tmp_path / "statsforge.toml")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ('server = "127.0.0.1"', "", "email.server"),
+        ('server = "127.0.0.1"', 'server = "https://mail"', "email.server"),
+        ('security = "none"', 'security = "ssl"', "email.security"),
+        ('security = "none"', 'security = "none"\nusername = "me"', "without encryption"),
+        ("port = 8025", "port = true", "email.port"),
+        ('sender = "statsforge@example.com"', 'sender = "Statsforge"', "email.sender"),
+        ('domains = ["example.com"]', "", "email.domains"),
+        ('domains = ["example.com"]', 'domains = ["example.com"]\npassword = "x"', "unknown setting password"),
+        ('jobs.client_id = "statsforge-dev-fraud-jobs"', 'jobs = { client_id = "a", notify = ["x@y.org"] }', "x@y.org"),
+        ('jobs.client_id = "statsforge-dev-fraud-jobs"', 'jobs = { client_id = "a", notify = "x" }', "is a list"),
+    ],
+)
+def test_the_mail_server_has_to_make_sense(tmp_path, old, new, message):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    assert old in text
+    (tmp_path / "statsforge.toml").write_text(text.replace(old, new), encoding="utf-8")
+    (tmp_path / "packs").symlink_to(ROOT / "packs")
+    with pytest.raises(SettingsError, match=message):
+        load_settings(tmp_path / "statsforge.toml")

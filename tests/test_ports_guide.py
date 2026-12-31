@@ -79,4 +79,4 @@ def test_the_optional_limits_name_what_the_application_uses():
     rules = policy["spec"]["egress"]
     assert all(rule["to"] and rule["ports"] for rule in rules)
     ports = {port["port"] for rule in rules for port in rule["ports"]}
-    assert ports == {53, 5353, PORTS["Session"], 6443, 5432, 443}
+    assert ports == {53, 5353, PORTS["Session"], 6443, 5432, 587, 443}

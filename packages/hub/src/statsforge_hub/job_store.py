@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
+    Integer,
     LargeBinary,
     MetaData,
     String,
@@ -16,11 +17,16 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     delete,
+    false,
     func,
     insert,
+    inspect,
     select,
+    text,
+    true,
     update,
 )
+from sqlalchemy.schema import CreateColumn
 
 PREFIX = "statsforge_job"  # the names of these tables start with this, so the hub's copy leaves them alone
 WAITING, STARTING, RUNNING = "waiting", "starting", "running"
@@ -49,6 +55,13 @@ JOBS = Table(
     Column("approved_by", String(255), nullable=False),
     Column("approved_for", Text, nullable=False),  # the data claims that the approver saw
     Column("next_at", DateTime),
+    Column("retries", Integer, nullable=False, server_default="0"),
+    Column("retry_minutes", Integer, nullable=False, server_default="5"),
+    Column("late_after", Integer, nullable=False, server_default="0"),  # minutes after it was due; 0 is never
+    Column("notify", Text, nullable=False, server_default="[]"),
+    # When people last heard that it failed or was late. Empty again once it works, or ends in time.
+    Column("told_failed", DateTime),
+    Column("told_late", DateTime),
     UniqueConstraint("team", "name"),
 )
 RUNS = Table(
@@ -76,8 +89,31 @@ RUNS = Table(
     Column("claims", Text, nullable=False),  # the data claims that it had, which decide who may see its output
     Column("log", Text, nullable=False),
     Column("output", LargeBinary),
+    Column("attempt", Integer, nullable=False, server_default="1"),
+    Column("retry_of", String(16), nullable=False, server_default="", index=True),
+    Column("not_before", DateTime),  # for a retry, which waits a while
+    Column("late_at", DateTime),  # when to tell people that it isn't done, and empty once they know
+    Column("final", Boolean, nullable=False, server_default=true()),  # whether trying again is pointless
+    Column("tell", Boolean, nullable=False, server_default=false()),  # whether people should hear how it ended
+    Column("handled", Boolean, nullable=False, server_default=true()),  # whether its end has been acted on
 )
-_LISTS = ("covers", "approved_for", "claims", "parameters")
+ALERTS = Table(
+    "statsforge_job_alerts",
+    metadata,
+    Column("id", String(32), primary_key=True),
+    Column("team", String(100), nullable=False),
+    Column("job_name", String(40), nullable=False),
+    Column("run_id", String(16), nullable=False),
+    Column("kind", String(10), nullable=False),
+    Column("channel", String(40), nullable=False),  # each way of telling people gets a row, so one can't hold up others
+    Column("recipients", Text, nullable=False),
+    Column("about", Text, nullable=False),
+    Column("created", DateTime, nullable=False),
+    Column("done", DateTime),
+    Column("problem", Text, nullable=False),
+)
+_LISTS = ("covers", "approved_for", "claims", "notify", "parameters")
+ENDED = (SUCCEEDED, FAILED, STOPPED, SKIPPED)
 
 
 def now() -> datetime:
@@ -101,11 +137,36 @@ def _from_row(row) -> dict:
     return found
 
 
+HANDLED = {"handled": True, "code": None}
+
+
+def _unhandled(run_id: str) -> tuple:
+    return RUNS.c.id == run_id, RUNS.c.handled.is_(false())
+
+
+def _tell(connection, run: dict, job: dict | None, changes: dict | None, alert: dict | None):
+    if job and changes:
+        connection.execute(update(JOBS).where(JOBS.c.id == job["id"]).values(**changes))
+    if alert:
+        about = {"id": uuid.uuid4().hex, "team": run["team"], "job_name": run["job_name"], "run_id": run["id"]}
+        connection.execute(insert(ALERTS).values(**about, created=now(), problem="", **alert))
+
+
 class JobStore:
     def __init__(self, url: str):
         options = {} if url.startswith("sqlite") else {"pool_size": 2, "max_overflow": 2}
         self.engine = create_engine(url, pool_pre_ping=True, **options)
         metadata.create_all(self.engine)
+        self._add_columns()
+
+    def _add_columns(self):
+        """For tables that an earlier version made. New columns have defaults, so that version could still use them."""
+        with self.engine.begin() as connection:
+            for table in metadata.sorted_tables:
+                there = {column["name"] for column in inspect(connection).get_columns(table.name)}
+                for column in [column for column in table.columns if column.name not in there]:
+                    wanted = CreateColumn(column).compile(dialect=connection.dialect)
+                    connection.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {wanted}"))
 
     def _all(self, query) -> list[dict]:
         with self.engine.connect() as connection:
@@ -140,6 +201,7 @@ class JobStore:
     # --- Runs ---------------------------------------------------------------------
 
     def add_run(self, job: dict, due: datetime, asked_by: str = "", state: str = WAITING, reason: str = "") -> dict:
+        late = job["late_after"] and not asked_by  # someone who asked for a run is watching it
         kept = ("team", "file", "code_hash", "pack", "time_zone", "parameters", "author")
         run = {
             "id": uuid.uuid4().hex[:16],
@@ -154,6 +216,9 @@ class JobStore:
             "code": job["code"] if state in ACTIVE else None,
             "claims": [],
             "log": "",
+            "late_at": due + timedelta(minutes=job["late_after"]) if late and state in ACTIVE else None,
+            "final": False,
+            "handled": state not in ACTIVE,
         } | {name: job[name] for name in kept}
         self._change(insert(RUNS).values(**_to_row(run)))
         return self.run(run["id"])
@@ -175,17 +240,78 @@ class JobStore:
 
     def change_run(self, run_id: str, expected: tuple[str, ...] = ACTIVE, **values) -> bool:
         """Change a run, unless it has moved on meanwhile. A run that has ended never changes again."""
-        if values.get("state") in (SUCCEEDED, FAILED, STOPPED, SKIPPED):
-            values |= {"ended": now(), "code": None}
+        if values.get("state") in ENDED:
+            values |= {"ended": now()}
         wanted = RUNS.c.id == run_id, RUNS.c.state.in_(expected)
         return bool(self._change(update(RUNS).where(*wanted).values(**_to_row(values))))
+
+    def retry(self, run: dict, wait: timedelta):
+        """The same again: the same code, for the same time. The first run stays in the history."""
+        again = run | {
+            "id": uuid.uuid4().hex[:16],
+            "state": WAITING,
+            "created": now(),
+            "started": None,
+            "ended": None,
+            "claims": [],
+            "log": "",
+            "output": None,
+            "attempt": run["attempt"] + 1,
+            "retry_of": run["id"],
+            "not_before": now() + wait,
+            "final": False,
+            "tell": False,
+            "handled": False,
+            "reason": f"It failed, and will be tried again. {run['reason']}",
+        }
+        with self.engine.begin() as connection:  # both or neither, so a crash can't lose a retry or make two
+            if connection.execute(update(RUNS).where(*_unhandled(run["id"])).values(**HANDLED)).rowcount:
+                connection.execute(insert(RUNS).values(**_to_row(again)))
+
+    def later_attempt(self, run_id: str) -> str:
+        """The run that tried again after this one, if there is one."""
+        with self.engine.connect() as connection:
+            return connection.execute(select(RUNS.c.id).where(RUNS.c.retry_of == run_id)).scalar() or ""
+
+    def unhandled(self) -> list[dict]:
+        """Runs that have ended, and that nobody has acted on."""
+        shown = [column for column in RUNS.c if column.name not in ("log", "output")]
+        wanted = RUNS.c.state.in_(ENDED), RUNS.c.handled.is_(false())
+        return self._all(select(*shown).where(*wanted).order_by(RUNS.c.ended))
+
+    def handle(self, run: dict, job: dict | None = None, changes: dict | None = None, alert: dict | None = None):
+        """Done with a run that has ended. Remembers what people were told, together with the email itself."""
+        with self.engine.begin() as connection:
+            if connection.execute(update(RUNS).where(*_unhandled(run["id"])).values(**HANDLED)).rowcount:
+                _tell(connection, run, job, changes, alert)
+
+    def late(self, moment: datetime) -> list[dict]:
+        return [run for run in self.active() if run["late_at"] and run["late_at"] <= moment]
+
+    def told_late(self, run: dict, job: dict | None, changes: dict, alert: dict | None):
+        with self.engine.begin() as connection:
+            connection.execute(update(RUNS).where(RUNS.c.id == run["id"]).values(late_at=None))
+            _tell(connection, run, job, changes, alert)
+
+    # --- Alerts -------------------------------------------------------------------
+
+    def alerts(self, channel: str) -> list[dict]:
+        """The ones that nobody has been sent yet."""
+        with self.engine.connect() as connection:
+            wanted = ALERTS.c.done.is_(None), ALERTS.c.channel == channel
+            waiting = select(ALERTS).where(*wanted).order_by(ALERTS.c.created)
+            return [dict(row._mapping) for row in connection.execute(waiting)]
+
+    def alert_done(self, alert_id: str, problem: str = ""):
+        self._change(update(ALERTS).where(ALERTS.c.id == alert_id).values(done=now(), problem=problem))
 
     def tidy(self, keep: dict[str, int]):
         """Forget old runs: the oldest of each job beyond its team's limit, and those of jobs deleted long ago."""
         number = func.row_number().over(partition_by=RUNS.c.job_id, order_by=RUNS.c.created.desc()).label("number")
-        ranked = select(RUNS.c.id, RUNS.c.team, number).where(RUNS.c.state.not_in(ACTIVE)).subquery()
+        ranked = select(RUNS.c.id, RUNS.c.team, number).where(RUNS.c.handled).subquery()
         for team, most in keep.items():
             old = select(ranked.c.id).where(ranked.c.team == team, ranked.c.number > most)
             self._change(delete(RUNS).where(RUNS.c.id.in_(old)))
         gone = RUNS.c.job_id.not_in(select(JOBS.c.id)), RUNS.c.created < now() - FORGET_AFTER
-        self._change(delete(RUNS).where(*gone, RUNS.c.state.not_in(ACTIVE)))
+        self._change(delete(RUNS).where(*gone, RUNS.c.handled))
+        self._change(delete(ALERTS).where(ALERTS.c.done < now() - FORGET_AFTER))

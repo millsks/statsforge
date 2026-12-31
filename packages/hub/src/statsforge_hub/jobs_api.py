@@ -7,6 +7,7 @@ import base64
 import binascii
 import hashlib
 import json
+import signal
 
 from jupyterhub.apihandlers.base import APIHandler
 from tornado import web
@@ -83,7 +84,8 @@ class _Handler(APIHandler):
 
 def _shown(job: dict, account: frozenset[str] | None = None) -> dict:
     kept = ("name", "file", "code_hash", "pack", "schedule", "time_zone", "parameters", "enabled", "author", "changed")
-    found = {name: job[name] for name in (*kept, "approved_by", "next_at")}
+    more = ("approved_by", "next_at", "retries", "retry_minutes", "late_after")
+    found = {name: job[name] for name in (*kept, *more)} | {"notify": sorted(job["notify"])}
     if account is not None:
         found["needs_approval_for"] = sorted(waits_for_approval(job, account))
     return found
@@ -91,7 +93,7 @@ def _shown(job: dict, account: frozenset[str] | None = None) -> dict:
 
 def _shown_run(run: dict) -> dict:
     kept = ("id", "job_name", "state", "asked_by", "due", "created", "started", "ended", "reason", "code_hash")
-    return {name: run[name] for name in (*kept, "pack", "author", "has_output") if name in run}
+    return {name: run[name] for name in (*kept, "pack", "author", "has_output", "attempt") if name in run}
 
 
 class Jobs(_Handler):
@@ -131,6 +133,8 @@ class Job(_Handler):
             "changed": now(),
             "covers": claims_in(groups),
             "approved_by": "",
+            "told_failed": None,
+            "told_late": None,
             "approved_for": [],
         }
         values["next_at"] = next_time(values["schedule"], values["time_zone"], now())
@@ -172,7 +176,13 @@ class Job(_Handler):
             check_schedule(schedule, zone)
         except JobError as error:
             raise web.HTTPError(400, str(error)) from None
+        minutes = {
+            name: self._minutes(body, name, usual, most)
+            for name, usual, most in (("retries", 0, 5), ("retry_minutes", 5, 24 * 60), ("late_after", 0, 7 * 24 * 60))
+        }
         return {
+            **minutes,
+            "notify": self._recipients(body.get("notify", [])),
             "file": file,
             "code": code,
             "code_hash": hashlib.sha256(code).hexdigest(),
@@ -181,6 +191,23 @@ class Job(_Handler):
             "schedule": schedule,
             "time_zone": zone,
         }
+
+    def _minutes(self, body: dict, name: str, usual: int, most: int) -> int:
+        value = body.get(name, usual)
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= most:
+            raise web.HTTPError(400, f"{name} is a whole number, and {most} at most.")
+        return value
+
+    def _recipients(self, given) -> list[str]:
+        email = self.scheduler.settings.email
+        if given and not email:
+            raise web.HTTPError(400, "Statsforge can't send email yet. An administrator has to set that up first.")
+        if not isinstance(given, list) or len(given) > 10:
+            raise web.HTTPError(400, "notify is a list of up to 10 email addresses.")
+        for one in given:
+            if not isinstance(one, str) or not email.allows(one):
+                raise web.HTTPError(400, f"{one!r} can't get email from here. Use {email.where()}.")
+        return sorted({one.lower() for one in given})
 
     async def delete(self, name):
         user, team, _ = self.person()
@@ -258,7 +285,10 @@ class Run(_Handler):
             self.set_header("Content-Type", "application/x-ipynb+json")
             self.finish(run["output"])
             return
-        self.answer(_shown_run(run) | {"log": "" if hidden else run["log"], "hidden": hidden})
+        again = {"tried_again": self.store.later_attempt(run_id)}
+        # Until the scheduler has looked, nobody knows whether it will be tried again.
+        again["settled"] = run["handled"] and not again["tried_again"]
+        self.answer(_shown_run(run) | again | {"log": "" if hidden else run["log"], "hidden": hidden})
 
     async def delete(self, run_id, part=None):
         """Stop it. Anyone in the team may, readers too, because stopping something wrong shouldn't have to wait."""
@@ -267,6 +297,20 @@ class Run(_Handler):
         if not await self.scheduler.stop(run, user):
             raise web.HTTPError(409, "The run has already ended.")
         self.answer(_shown_run(self.store.run(run_id)))
+
+
+def _why(state: str, code, team) -> str:
+    """In the hub's own words. The reason goes into emails, so a job doesn't get to write it."""
+    if state == SUCCEEDED:
+        return ""
+    if state == STOPPED:
+        return f"It ran for the longest time allowed, {team.jobs.max_hours:g} hours."
+    if isinstance(code, bool) or not isinstance(code, int):
+        return "Statsforge couldn't run it. Its log may say more."
+    if code < 0:
+        name = signal.Signals(-code).name if -code in signal.valid_signals() and -code < 32 else "a signal"
+        return f"The program was ended by {name}. The log says more."
+    return f"The program ended with code {code}. The log says more."
 
 
 class OwnRun(_Handler):
@@ -298,10 +342,11 @@ class OwnRun(_Handler):
 
     def put(self):
         run, body = self._own(), self.get_json_body() or {}
+        team = self.scheduler.teams()[run["team"]]
         values = {"log": str(body.get("log", ""))[-MOST_LOG:].replace("\x00", "")}
         state = body.get("state")
         if state in (SUCCEEDED, FAILED, STOPPED):
-            values |= {"state": state, "reason": str(body.get("reason", ""))[:2000].replace("\x00", "")}
+            values |= {"state": state, "reason": _why(state, body.get("code"), team), "tell": True}
             if body.get("output"):
                 try:
                     output = base64.b64decode(body["output"], validate=True)
@@ -311,6 +356,7 @@ class OwnRun(_Handler):
         self.store.change_run(run["id"], ACTIVE, **values)
         if "state" in values:
             self.scheduler.audit(run, state, values["reason"])
+            self.scheduler.look_now()
         self.answer({})
 
 

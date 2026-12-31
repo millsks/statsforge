@@ -1,10 +1,17 @@
 """The scheduler, the accounts that jobs run as, and what the hub keeps about them."""
 
 import asyncio
+import base64
+import contextlib
+import email
+import email.policy
 import json
 import logging
 import re
+import ssl
+import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -13,13 +20,17 @@ import pytest
 pytest.importorskip("cronsim", reason="The hub doesn't run here")
 
 import jwt
+import sqlalchemy
 from cryptography.hazmat.primitives.asymmetric import rsa
-from statsforge_hub import jobs
+from statsforge import devmail
+from statsforge_hub import certificates, job_alerts, jobs
 from statsforge_hub.claims import EntitlementRules
 from statsforge_hub.job_access import JobAccessRefused, JobSignIn, account_name, account_team, groups_for
+from statsforge_hub.job_alerts import Mailer
 from statsforge_hub.job_store import FAILED, RUNNING, SKIPPED, STARTING, STOPPED, SUCCEEDED, WAITING, JobStore, now
 from statsforge_hub.jobs import JobError, Scheduler, check_schedule, latest_and_next, next_time
-from statsforge_hub.settings import JobAccount, Team
+from statsforge_hub.settings import Email, JobAccount, Team
+from tornado.testing import bind_unused_port
 
 FRAUD = Team("retail", "fraud", "Fraud", 5, 1, "1G", jobs=JobAccount("fraud-jobs"))
 CREDIT = Team("retail", "credit", "Credit", 5, 1, "1G", jobs=JobAccount("credit-jobs", max_running=1))
@@ -198,6 +209,7 @@ def add(store, name="daily", team=FRAUD, **values):
         "file": "a.py", "code": b"print(1)", "code_hash": "h", "pack": "science", "schedule": "0 17 * * *",
         "time_zone": "UTC", "parameters": {"n": 1}, "enabled": True, "author": "ana", "changed": now(),
         "covers": [], "approved_by": "", "approved_for": [], "next_at": None,
+        "retries": 0, "retry_minutes": 5, "late_after": 0, "notify": [],
     }  # fmt: skip
     return store.add_job(name=name, team=team.key, **usual | values)
 
@@ -391,7 +403,9 @@ def test_stopping_and_the_audit_log(store, hub, caplog):
 def test_old_runs_are_forgotten(store):
     job, other = add(store), add(store, "other")
     for _ in range(4):
-        store.change_run(store.add_run(job, now())["id"], state=SUCCEEDED)
+        done = store.add_run(job, now())
+        store.change_run(done["id"], state=SUCCEEDED)
+        store.handle(done)
     going, kept = store.add_run(job, now()), store.add_run(other, now(), state=SKIPPED)
     store.tidy({FRAUD.key: 2})
     left = {run["id"] for run in store.runs(FRAUD.key)}
@@ -406,3 +420,247 @@ def test_the_hub_is_asked_first_whether_it_is_up(store, hub):
     del hub.answers["GET"]
     hub.look()
     assert states(store)[0][0] == STARTING
+
+
+# --- Trying again, and telling people
+
+
+EMAIL = Email("127.0.0.1", 25, "statsforge@example.com", ("example.com",), "none")
+
+
+@pytest.fixture
+def mailing(monkeypatch):
+    monkeypatch.setattr(SETTINGS, "email", EMAIL, raising=False)
+
+
+def fail(store, hub, run, reason="The program ended with code 1.", **values):
+    store.change_run(run["id"], state=FAILED, reason=reason, **{"tell": True, **values})
+    hub.look()
+
+
+def newest(store):
+    return store.run(store.runs(FRAUD.key)[0]["id"])
+
+
+def kinds(store):
+    return [(alert["kind"], json.loads(alert["recipients"])) for alert in store.alerts("email")]
+
+
+def test_a_failure_is_tried_again_after_a_while(store, hub, mailing):
+    due = now().replace(microsecond=0) - timedelta(seconds=30)
+    job = add(store, retries=2, retry_minutes=10, notify=["ops@example.com"], next_at=due)
+    hub.look()
+    first = newest(store)
+    fail(store, hub, first)
+    second = newest(store)
+    assert (second["attempt"], second["retry_of"], second["state"], second["due"]) == (2, first["id"], WAITING, due)
+    assert second["code"] == b"print(1)" and "will be tried again" in second["reason"]
+    assert store.later_attempt(first["id"]) == second["id"] and store.run(first["id"])["code"] is None
+    hub.look()
+    assert store.run(second["id"])["state"] == WAITING  # not before ten minutes have passed
+    for number in (2, 3):
+        store.change_run(newest(store)["id"], not_before=now() - timedelta(seconds=1))
+        hub.look()
+        assert (newest(store)["state"], newest(store)["attempt"]) == (STARTING, number)
+        assert kinds(store) == []
+        fail(store, hub, newest(store))
+    # That was the last one, so people hear about it.
+    assert len(store.runs(FRAUD.key)) == 3 and kinds(store) == [("failed", ["ops@example.com"])]
+    assert json.loads(store.alerts("email")[0]["about"])["attempt"] == 3
+    assert store.job(FRAUD.key, "daily")["told_failed"] and job["told_failed"] is None
+
+
+@pytest.mark.parametrize("change", ["final", "changed", "paused", "deleted", "stopped"])
+def test_some_failures_are_not_tried_again(store, hub, mailing, change):
+    job = add(store, retries=5, notify=["ops@example.com"])
+    run = store.add_run(job, now())
+    hub.look()
+    if change == "changed":
+        store.change_job(job["id"], changed=now())
+    elif change == "paused":
+        store.change_job(job["id"], enabled=False)
+    elif change == "deleted":
+        store.delete_job(job["id"])
+    elif change == "stopped":
+        asyncio.run(hub.scheduler.stop(store.run(run["id"]), "ana"))
+    fail(store, hub, run, final=change == "final")
+    assert len(store.runs(FRAUD.key)) == 1
+    # Someone who stopped or deleted it knows already.
+    assert kinds(store) == ([] if change in ("deleted", "stopped") else [("failed", ["ops@example.com"])])
+
+
+def test_a_job_that_keeps_failing_sends_one_email_a_day(store, hub, mailing):
+    job = add(store, notify=["ops@example.com"])
+
+    def once(state, **values):
+        run = store.add_run(store.job(FRAUD.key, "daily"), now(), **values)
+        hub.look()
+        store.change_run(run["id"], state=state, reason="x", tell=True)
+        hub.look()
+
+    once(FAILED)
+    once(FAILED)
+    assert len(kinds(store)) == 1
+    store.change_job(job["id"], told_failed=now() - timedelta(days=1, minutes=1))
+    once(FAILED)
+    assert [kind for kind, _ in kinds(store)] == ["failed", "failed"]
+    once(SUCCEEDED)
+    once(SUCCEEDED)
+    assert [kind for kind, _ in kinds(store)] == ["failed", "failed", "works"]
+    once(FAILED, asked_by="ana")  # she is watching it
+    once(FAILED)
+    assert [kind for kind, _ in kinds(store)] == ["failed", "failed", "works", "failed"]
+
+
+def test_a_late_job_is_mentioned_once(store, hub, mailing):
+    add(store, late_after=60, notify=["ops@example.com"], next_at=now() - timedelta(minutes=61))
+    hub.look()
+    hub.look()
+    assert [kind for kind, _ in kinds(store)] == ["late"]
+    assert "hasn't started" in json.loads(store.alerts("email")[0]["about"])["state"]
+    run = newest(store)
+    assert run["state"] == STARTING  # it goes on all the same
+    assert store.run(run["id"])["late_at"] is None
+    asked = store.add_run(add(store, "other", late_after=1), now() - timedelta(hours=1), asked_by="ana")
+    assert asked["late_at"] is None
+
+
+def test_nobody_to_tell(store, hub, monkeypatch):
+    monkeypatch.setattr(SETTINGS, "email", None, raising=False)
+    fail(store, hub, store.add_run(add(store, notify=["ops@example.com"]), now()))
+    assert kinds(store) == [] and not store.job(FRAUD.key, "daily")["told_failed"]
+
+
+def test_tables_from_an_earlier_version_get_the_new_columns(tmp_path):
+    url = f"sqlite:///{tmp_path}/old.sqlite"
+    old = JobStore(url)
+    add(old)
+    with old.engine.begin() as connection:
+        for column in ("retries", "notify", "late_after"):
+            connection.execute(sqlalchemy.text(f"ALTER TABLE statsforge_jobs DROP COLUMN {column}"))
+        connection.execute(sqlalchemy.text("ALTER TABLE statsforge_job_runs DROP COLUMN handled"))
+        connection.execute(sqlalchemy.text("DROP TABLE statsforge_job_alerts"))
+    job = JobStore(url).job(FRAUD.key, "daily")
+    assert (job["retries"], job["notify"], job["late_after"], job["name"]) == (0, frozenset(), 0, "daily")
+    JobStore(url)  # nothing left to do
+
+
+# --- Email
+
+
+@contextlib.contextmanager
+def mail_server(folder, **options):
+    """Runs beside the test, because smtplib waits for answers."""
+    loop, port, ready = asyncio.new_event_loop(), [], threading.Event()
+
+    def serve():
+        asyncio.set_event_loop(loop)
+
+        async def begin():
+            socket, number = bind_unused_port()
+            devmail.MailServer(folder, **options).add_socket(socket)
+            port.append(number)
+            ready.set()
+
+        loop.run_until_complete(begin())
+        loop.run_forever()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    assert ready.wait(10)
+    try:
+        yield port[0]
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(10)
+
+
+def an_alert(store, hub, *recipients, **values):
+    job = {"notify": recipients or ["ops@example.com"], "time_zone": CHICAGO, **values}
+    run = store.add_run(add(store, **job), at("2026-12-30T23:00"))
+    fail(store, hub, run)
+
+
+def send(store, email, password="", log=None):
+    mailer = Mailer(email, store, lambda: password, "https://statsforge.example.com", log or logging.getLogger("mail"))
+    asyncio.run(mailer.send())
+    return mailer
+
+
+def test_what_the_email_says(store, hub, mailing, tmp_path):
+    an_alert(store, hub, "b@example.com", "a@example.com")
+    with mail_server(tmp_path / "mail") as port:
+        send(store, replace(EMAIL, port=port))
+        send(store, replace(EMAIL, port=port))
+    (file,) = (tmp_path / "mail").iterdir()
+    message = email.message_from_bytes(file.read_bytes(), policy=email.policy.default)
+    assert message["Subject"] == "[Statsforge] daily failed (Fraud)"
+    assert message["To"] == "a@example.com, b@example.com" and message["From"] == "statsforge@example.com"
+    text = message.get_content()
+    assert "Due: Wednesday, December 30, 2026 at 17:00 CST" in text and "Why: The program ended with code 1." in text
+    assert "https://statsforge.example.com" in text and f'jobs.log("{store.runs(FRAUD.key)[0]["id"]}")' in text
+    assert store.alerts("email") == []
+
+
+def test_an_encrypted_mail_server_with_a_password(store, hub, mailing, tmp_path):
+    folder = tmp_path / "tls"
+    certificates.make(folder)
+    pair = certificates.Authority(folder, certificates.APPLICATION).issue("mail", ["127.0.0.1", "localhost"])
+    for name, content in zip(("mail.crt", "mail.key"), pair, strict=True):
+        (folder / name).write_bytes(content)
+    tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    tls.load_cert_chain(folder / "mail.crt", folder / "mail.key")
+    an_alert(store, hub)
+    sign_in = base64.b64encode(b"\0statsforge\0right").decode()
+    with mail_server(tmp_path / "mail", tls=tls, sign_in=sign_in) as port:
+        ours = replace(EMAIL, port=port, security="starttls", username="statsforge", server="localhost")
+        # An authority that nobody knows, and then a wrong password. The email waits.
+        assert send(store, ours, "right")._down
+        ours = replace(ours, ca_file=str(folder / "application-ca.crt"))
+        assert send(store, ours, "wrong")._down
+        assert len(store.alerts("email")) == 1 and not (tmp_path / "mail").exists()
+        assert not send(store, ours, "right")._down
+    assert store.alerts("email") == [] and len(list((tmp_path / "mail").iterdir())) == 1
+    # A server that can't encrypt gets nothing.
+    an_alert(store, hub, name="other")
+    with mail_server(tmp_path / "plain") as port:
+        assert send(store, replace(EMAIL, port=port, security="starttls"))._down
+    assert not (tmp_path / "plain").exists()
+
+
+def test_a_refused_email_does_not_hold_up_the_others(store, hub, mailing, tmp_path, caplog):
+    for name, to in (("one", "gone@example.com"), ("two", "full@example.com"), ("three", "ops@example.com")):
+        an_alert(store, hub, to, name=name)
+    refuse = {"gone@example.com": "550 nobody here"}
+    with mail_server(tmp_path / "mail", refuse=refuse) as port:
+        send(store, replace(EMAIL, port=port))
+        assert len(list((tmp_path / "mail").iterdir())) == 2 and store.alerts("email") == []
+        assert "gone@example.com" in caplog.text
+        refuse["full@example.com"] = "451 try later"
+        an_alert(store, hub, "full@example.com", name="four")
+        send(store, replace(EMAIL, port=port))
+        assert len(store.alerts("email")) == 1
+
+
+def test_an_old_email_is_given_up(store, hub, mailing, monkeypatch):
+    an_alert(store, hub)
+    assert send(store, replace(EMAIL, port=1))._down and len(store.alerts("email")) == 1
+    monkeypatch.setattr(job_alerts, "GIVE_UP", timedelta(0))
+    send(store, replace(EMAIL, port=1))
+    assert store.alerts("email") == []
+
+
+@pytest.mark.parametrize(
+    ("address", "allowed"),
+    [
+        ("ops@example.com", True),
+        ("Ops.Team+x@EXAMPLE.com", True),
+        ("ops@evil.example.com", False),
+        ("ops@example.com.evil.org", False),
+        ("ops@example.com\nBcc: x@evil.org", False),
+        ("x@evil.org, ops@example.com", False),
+        ("ops", False),
+    ],
+)
+def test_email_goes_only_to_our_own_addresses(address, allowed):
+    assert EMAIL.allows(address) is allowed
