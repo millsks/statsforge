@@ -14,6 +14,7 @@ from tornado import web
 
 from .access import AccessDenied, HubClient, find_target, listen
 from .database import NEW_NAME, Database
+from .history import History, asked, moment
 from .objects import ObjectStorage
 from .rules import RequestError
 
@@ -22,8 +23,9 @@ CHUNK = 1 << 20
 
 
 class Handler(web.RequestHandler):
-    def initialize(self, settings, hub, stores, max_bytes):
+    def initialize(self, settings, hub, stores, max_bytes, history=None):
         self.statsforge, self.hub, self.stores, self.max_bytes = settings, hub, stores, max_bytes
+        self.history, self.program = history, self.request.headers.get("X-Statsforge-Program", "")
 
     def check_xsrf_cookie(self):
         pass  # requests are authenticated by a header, never by a cookie
@@ -93,15 +95,19 @@ class Table(Handler):
 
     async def post(self, library, table):
         caller, store, place = await self.allow(library)
+        began = moment()
         self.body.seek(0)
         try:
             request = json.loads(self.body.read() or b"{}")
         except ValueError:
             raise RequestError(400, "The request isn't valid JSON.") from None
         with tempfile.SpooledTemporaryFile(max_size=32 << 20) as sink:
-            rows, seen = await self.run(store.read, caller, place, table, request, sink, self.max_bytes)
+            rows, seen, fingerprint = await self.run(store.read, caller, place, table, request, sink, self.max_bytes)
             event = "totals" if "by" in request or "stats" in request else "read"
             self.audit(caller, event, library=library, table=table, rows=rows, rules=seen.rules)
+            if self.history:
+                about = asked(request) | {"rows": rows, "fingerprint": fingerprint, "limited": bool(seen.rules)}
+                self.history.add(caller, self.program, kind="read", at=began, library=library, table=table, **about)
             self.set_header("Content-Type", "application/vnd.apache.arrow.stream")
             self.set_header("X-Statsforge-Limits", ",".join(seen.limits))
             sink.seek(0)
@@ -116,12 +122,16 @@ class Table(Handler):
             raise RequestError(400, "mode must be create, append or replace.")
         self.body.seek(0)
         try:
-            rows = await self.run(store.write, caller, place, table, mode, self.body)
+            rows, fingerprint = await self.run(store.write, caller, place, table, mode, self.body)
         except RequestError as error:
             if error.status == 403:
                 self.audit(caller, "write-refused", library=library, table=table, mode=mode)
             raise
         self.audit(caller, "write", library=library, table=table, mode=mode, rows=rows)
+        if self.history:
+            about = {"library": library, "table": table, "rows": rows, "fingerprint": fingerprint}
+            about["asked"] = {"mode": mode}
+            await self.history.add_and_wait(caller, self.program, kind="save", at=moment(), **about)
         self.finish({"rows": rows})
 
 
@@ -130,8 +140,8 @@ class Health(web.RequestHandler):
         self.finish({"ok": True})
 
 
-def make_app(settings, hub, stores, max_bytes=2 << 30) -> web.Application:
-    context = {"settings": settings, "hub": hub, "stores": stores, "max_bytes": max_bytes}
+def make_app(settings, hub, stores, max_bytes=2 << 30, history=None) -> web.Application:
+    context = {"settings": settings, "hub": hub, "stores": stores, "max_bytes": max_bytes, "history": history}
     return web.Application(
         [
             ("/health", Health),
@@ -179,7 +189,9 @@ async def serve():
         for name in names:
             secrets.get(name)  # stop now if it's missing, not when someone needs data
     hub = HubClient.from_environment(settings, secrets.get("gateway-token"))
-    app = make_app(settings, hub, stores, options.get("max_transfer_mb", 2048) << 20)
+    history = History(hub)
+    history.start()
+    app = make_app(settings, hub, stores, options.get("max_transfer_mb", 2048) << 20, history)
     listen(app, settings, options, GATEWAY_PORT)
     try:
         try:
@@ -191,6 +203,7 @@ async def serve():
             await asyncio.get_running_loop().run_in_executor(None, stores["s3"].check, folders)
         await asyncio.Event().wait()
     finally:
+        await history.stop()
         database.close()
 
 

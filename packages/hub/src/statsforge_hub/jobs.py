@@ -113,6 +113,7 @@ class Scheduler:
         self.settings, self.store, self.users, self.authenticator = settings, store, users, authenticator
         self.api_url, self._token, self.tls = api_url.rstrip("/"), token, tls
         self.log = authenticator.log
+        self.tidy = []  # more to do once an hour
         self._looking, self._tidied, self._hub_is_up = asyncio.Lock(), 0.0, False
 
     def start(self):
@@ -371,6 +372,8 @@ class Scheduler:
         if self._tidied and moment - self._tidied < 3600:
             return
         self._tidied = moment
+        for tidy in self.tidy:
+            tidy()
         self.store.tidy({key: team.jobs.keep_runs for key, team in self.teams().items() if team.jobs})
 
     async def _ask(self, method: str, path: str, body: dict | None = None, ignore=(), timeout: float = 30):

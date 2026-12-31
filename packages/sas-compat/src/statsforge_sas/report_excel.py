@@ -7,6 +7,7 @@ from datetime import date, datetime, time, timedelta
 
 import xlsxwriter
 
+from . import records
 from .database import DataError
 from .formats import ValueFormat, _parse
 from .report import Column, Table, _text
@@ -83,7 +84,7 @@ class _Book:
         # Without these, text such as "=1+1" would become a formula, and an address would become a link.
         options = {"strings_to_formulas": False, "strings_to_urls": False, "strings_to_numbers": False}
         self.book = xlsxwriter.Workbook(file, options)
-        self.book.set_properties({"title": report.title, "subject": report.subtitle})
+        self.book.set_properties({"title": report.title, "subject": report.subtitle, "comments": records.words()})
         self._looks, self._names = {}, set()
         self.charts: list[tuple[Chart, int]] = []  # with the row on the last sheet where its numbers start
 

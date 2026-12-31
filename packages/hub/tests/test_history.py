@@ -1,0 +1,140 @@
+"""How results are linked with what they were made from."""
+
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+import sqlalchemy
+
+pytest.importorskip("cronsim", reason="The hub doesn't run here")
+
+from statsforge_hub import history
+from statsforge_hub.history import EVENTS, HistoryStore, by_hand_id, table_place
+from statsforge_hub.settings import SettingsError, load_settings
+
+ROOT = Path(__file__).parents[3]
+SETTINGS = load_settings(ROOT / "statsforge.toml")
+FRAUD = SETTINGS.team("retail-banking/fraud-analytics")
+
+
+@pytest.fixture
+def store(tmp_path):
+    return HistoryStore(f"sqlite:///{tmp_path}/hub.sqlite", SETTINGS)
+
+
+def maker(name, team=FRAUD.key, kind="by hand", **more):
+    empty = dict.fromkeys(
+        ("job", "release", "commit", "source", "code_hash", "lock_hash", "pack", "image", "platform", "file"), ""
+    )
+    return empty | {"id": name, "team": team, "person": "ana", "kind": kind, "due": None, "about": "{}"} | more
+
+
+def event(kind, table, fingerprint="1", **more):
+    about = {"kind": kind, "place": f"postgres:fraud/{table}", "name": f"warehouse.{table}", "asked": "{}"}
+    return about | {"asked_hash": "", "rows": 1, "fingerprint": fingerprint, "limited": False, "reported": False} | more
+
+
+def names(events):
+    return [one["name"].partition(".")[2] for one in events]
+
+
+def place(table):
+    return f"postgres:fraud/{table}"
+
+
+def test_a_table_leads_back_to_what_was_read_before_it(store):
+    first, second = maker("a"), maker("b")
+    store.add(first, [event("read", "raw"), event("read", "raw"), event("save", "clean"), event("read", "later")])
+    store.add(second, [event("read", "clean"), event("save", "report"), event("read", "raw")])
+    (clean,) = store.made(FRAUD.key, place=place("clean"))
+    assert names(clean["read"]) == ["raw"] and clean["by"]["id"] == "a" and clean["read"][0]["times"] == 2
+    (report,) = store.made(FRAUD.key, place=place("report"))
+    assert names(report["read"]) == ["clean"] and report["read"][0]["saved_since"] == 0
+    # Forward. Whoever read "raw" after saving didn't use it for that.
+    assert names(store.used(FRAUD.key, place("raw"))) == ["clean"]
+    assert names(store.used(FRAUD.key, place("clean"))) == ["report"] and store.used(FRAUD.key, place("later")) == []
+    # Someone saves the source again, so the report is behind.
+    store.add(first, [event("save", "clean", "2")])
+    (report,) = store.made(FRAUD.key, place=place("report"))
+    assert report["read"][0]["saved_since"] == 1
+    assert [one["fingerprint"] for one in store.made(FRAUD.key, place=place("clean"))] == ["2", "1"]
+
+
+def test_teams_see_only_their_own(store):
+    store.add(maker("a"), [event("read", "raw"), event("save", "clean")])
+    assert store.made("other/team", place=place("clean")) == [] and store.used("other/team", place("raw")) == []
+    assert store.made("other/team", maker="a") == []
+
+
+def test_what_a_session_says_later_changes_nothing(store):
+    store.add(maker("a"), [])
+    store.describe("a", FRAUD.key, "home/one.ipynb", {"commit": "abc"})
+    store.describe("a", FRAUD.key, "home/two.ipynb", {})
+    store.add(maker("job", kind="job", file="real.py"), [event("save", "clean")])
+    store.describe("job", FRAUD.key, "fake.py", {})
+    store.describe("a", "other/team", "x", {})
+    with store.engine.connect() as connection:
+        assert store._maker(connection, "a")["file"] == "home/one.ipynb"
+        assert store._maker(connection, "job")["file"] == "real.py"
+    # A second maker with a known name doesn't replace the first.
+    store.add(maker("job", kind="job", file="other.py"), [])
+    with store.engine.connect() as connection:
+        assert store._maker(connection, "job")["file"] == "real.py"
+
+
+def test_programs_in_one_session_are_apart():
+    same = "team", "ana", "", "2026-12-30T12:00:00Z"
+    assert by_hand_id(*same, "a") != by_hand_id(*same, "b") and by_hand_id(*same, "a") == by_hand_id(*same, "a")
+    assert by_hand_id("team", "ben", *same[2:], "a") != by_hand_id(*same, "a")
+
+
+def test_old_records_go_only_if_the_settings_say_so(store, monkeypatch):
+    store.add(maker("a"), [event("read", "raw"), event("save", "clean")])
+    with store.engine.begin() as connection:
+        long_ago = history.now() - timedelta(days=40)
+        connection.execute(sqlalchemy.update(EVENTS).values(last_at=long_ago))
+        connection.execute(sqlalchemy.update(history.MAKERS).values(created=long_ago))
+    store.forget_old()
+    assert store.made(FRAUD.key, place=place("clean"))
+
+    def keep(days):
+        organization = SETTINGS.organizations["retail-banking"]
+        teams = organization.teams | {"fraud-analytics": replace(FRAUD, history_days=days)}
+        store.settings = replace(SETTINGS, organizations={"retail-banking": replace(organization, teams=teams)})
+        store.forget_old()
+
+    keep(60)
+    assert store.made(FRAUD.key, place=place("clean"))
+    keep(30)
+    with store.engine.connect() as connection:
+        for table in (EVENTS, history.MAKERS):
+            assert connection.execute(sqlalchemy.select(sqlalchemy.func.count()).select_from(table)).scalar() == 0
+
+
+def test_the_closest_setting_decides_how_long(tmp_path):
+    text = (ROOT / "statsforge.toml").read_text(encoding="utf-8")
+    text = text.replace("[hub]", f'[hub]\nhistory_days = 400\npacks_dir = "{(ROOT / "packs").as_posix()}"', 1)
+    text = text.replace('title = "Fraud Analytics"', 'title = "Fraud Analytics"\nhistory_days = 2600')
+    file = tmp_path / "statsforge.toml"
+    file.write_text(text, encoding="utf-8")
+    settings = load_settings(file)
+    assert settings.team(FRAUD.key).history_days == 2600
+    assert settings.team("commercial-banking/credit-risk").history_days == 400
+    file.write_text(text.replace("history_days = 400", "history_days = -1"), encoding="utf-8")
+    with pytest.raises(SettingsError, match="history_days"):
+        load_settings(file)
+
+
+def test_two_names_for_one_place_are_one_table():
+    other = replace(FRAUD, name="other", libraries={"theirs": FRAUD.libraries["warehouse"]})
+    assert table_place(FRAUD, "warehouse", "Alerts") == table_place(other, "theirs", "alerts") == place("alerts")
+
+
+def test_messages_that_arrive_in_the_wrong_order(store):
+    """A report is told by the session at once, and a read before it by the gateway a moment later."""
+    began, saved = history.now(), history.now() + timedelta(seconds=1)
+    store.add(maker("a"), [event("report", "file", place="report:x", at=saved)])
+    store.add(maker("a"), [event("read", "raw", at=began)])
+    assert names(store.made(FRAUD.key, place="report:x")[0]["read"]) == ["raw"]
+    assert names(store.used(FRAUD.key, place("raw"))) == ["file"]

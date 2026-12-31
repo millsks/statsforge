@@ -32,7 +32,7 @@ from .secretfiles import SecretError, SecretFiles
 from .settings import load_settings
 
 COPY = "statsforge_copy"  # says what the copy is. The name of each copied table starts with this too.
-OUR_TABLES = (JOB_TABLES, "statsforge_git")  # scheduled jobs, and accounts at a Git server
+OUR_TABLES = (JOB_TABLES, "statsforge_git", "statsforge_history")  # jobs, Git accounts, and how results were made
 _LOCK = 7_402_118_365  # any number that nothing else in this database uses
 
 

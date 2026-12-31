@@ -120,6 +120,7 @@ class Team:
     # How long a session can go unused, and how long it can run at all. 0 means there is no such limit.
     idle_hours: float = 4
     max_hours: float = 0
+    history_days: float = 0  # how long to keep records of how results were made. 0 keeps them.
     storage_size: str = "50Gi"  # the team's shared folder, on Kubernetes
     jobs: JobAccount | None = None  # without one, the team can't schedule anything
     git: dict[str, tuple[str, ...]] = field(default_factory=dict)  # server: organizations or repositories there
@@ -340,7 +341,7 @@ def _hours(where: str, name: str, *levels: dict) -> float:
     """The closest setting wins: the team's, then the organization's, then the platform's."""
     value = next((level[name] for level in levels if name in level), 0)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        raise SettingsError(f"{where}: {name} must be a number of hours, or 0 for no limit")
+        raise SettingsError(f"{where}: {name} must be a number, or 0 for no limit")
     return value
 
 
@@ -738,7 +739,14 @@ def _projects(data: dict, sources: dict[str, Source]) -> dict:
 def load_settings(path: str | Path) -> Settings:
     path = Path(path).resolve()
     data = tomllib.loads(path.read_text())
-    hub = {"db_schema": "statsforge", "environment": "dev", "idle_hours": 4, "max_hours": 0, **data.get("hub", {})}
+    hub = {
+        "db_schema": "statsforge",
+        "environment": "dev",
+        "idle_hours": 4,
+        "max_hours": 0,
+        "history_days": 0,
+        **data.get("hub", {}),
+    }
     app_schema = hub["db_schema"]
     if not isinstance(app_schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", app_schema):
         raise SettingsError("hub.db_schema: use lowercase letters, numbers and underscores")
@@ -785,6 +793,7 @@ def load_settings(path: str | Path) -> Settings:
                 **_resources(here, team),
                 idle_hours=_hours(here, "idle_hours", team, org, hub),
                 max_hours=_hours(here, "max_hours", team, org, hub),
+                history_days=_hours(here, "history_days", team, org, hub),
                 storage_size=_size(here, "storage_size", team.get("storage_size", team_size)),
                 jobs=_jobs(f"{here}.jobs", f"{org_name}/{team_name}", team.get("jobs"), email, channels),
                 git=_team_git(f"{here}.git", team.get("git", {}), git_servers),

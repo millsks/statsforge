@@ -1313,3 +1313,91 @@ while (newest := jobs.runs('own-program').iloc[0])['state'] in ('waiting', 'star
     time.sleep(1)
 jobs.log(newest['run'])
 """
+
+
+MADE = """
+import pandas as pd
+from statsforge_sas import history, lib
+from statsforge_sas.report import Report
+warehouse = lib("warehouse")
+alerts = warehouse["alerts"].read(where=[("region", "=", "EAST")])
+sas = lib("fraud")["alerts"].read()
+warehouse["history_east"].save(alerts, mode="replace")
+report = Report("East")
+report.table(alerts)
+report.save({file!r})
+"""
+
+
+def test_a_result_leads_back_to_how_it_was_made(site, tmp_path):
+    url, folder = site
+    for user in ("ana", "fay", "ben"):
+        team = CREDIT if user == "ben" else FRAUD
+        assert isinstance(start(stop_all(url, user), url, user, team), str)
+    home = Path(session_environment(folder, "ana", FRAUD)["HOME"])
+    script = home / "make_east.py"
+    script.write_text(MADE.format(file=str(home / "east.xlsx")))
+    environment = session_environment(folder, "ana", FRAUD)
+    python = Path(environment["PATH"].split(":")[0]) / "python"
+    done = subprocess.run([python, str(script)], env=environment, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+
+    def look(user, what, show="", team=FRAUD):
+        return in_session(folder, user, team, f"from statsforge_sas import history\nprint(history({what!r}){show})")
+
+    said = look("ana", "warehouse.history_east")
+    assert "By hand: ana, in home/make_east.py" in said and "Packages: data-science " in said, said
+    assert "  warehouse.alerts, " in said and "(part of it)" in said and "EAST" not in said, said
+    assert "  fraud.alerts (reported by the session)" in said, said
+    # The report too, under another name, and by the number in its properties.
+    shutil.copy(home / "east.xlsx", home / "sent by email.xlsx")
+    said = look("ana", str(home / "sent by email.xlsx"))
+    assert "Report saved" in said and "warehouse.alerts" in said, said
+    from openpyxl import load_workbook
+
+    number = load_workbook(home / "east.xlsx").properties.description.rpartition(" ")[2]
+    said = look("ana", number, ".made.__len__()")
+    assert said.strip() == "2", said  # the table and the report
+
+    # A job goes on from there, and the hub itself knows everything about it.
+    (folder / "next.py").write_text(
+        "from statsforge_sas import lib\nw = lib('warehouse')\n"
+        "w['history_total'].save(w['history_east'].totals(by='region'), mode='replace')\n"
+    )
+    ask = "from statsforge_sas import jobs\n"
+    file = str(folder / "next.py")
+    make = f"jobs.create('history-next', {file!r}, replace=True)\nprint(jobs.run('history-next', wait=True))"
+    run = in_session(folder, "ana", FRAUD, ask + make).strip()
+    said = look("fay", "warehouse.history_total")
+    assert f"By the job history-next, run {run}" in said and "from a job made by hand" in said, said
+    assert "warehouse.history_east" in said and "saved again" not in said, said
+    assert "Used for: warehouse.history_total" in look("ana", "warehouse.history_east")
+    tree = look("ana", "warehouse.history_total", ".tree()")
+    assert [line.split(",")[0].strip() for line in tree.strip().splitlines()] == [
+        *("warehouse.history_total", "warehouse.history_east", "warehouse.alerts", "fraud.alerts"),
+    ]
+    # Then the source is saved again.
+    assert subprocess.run([python, str(script)], env=environment).returncode == 0
+    assert "(saved again since)" in look("ana", "warehouse.history_total")
+
+    # Another team has a library of the same name, and sees nothing of this.
+    assert "Nothing is recorded" in look("ben", "warehouse.history_total", team=CREDIT)
+    assert look("ben", number, ".made", team=CREDIT).strip() == "[]"
+    # A session can't add what only the gateway may say, or pass off a table as reported.
+    try_to = "from statsforge_sas.jobs import ask_hub\n"
+    event = {"person": "ana", "team": FRAUD, "server": "", "started": "", "program": "", "kind": "save"}
+    event |= {"library": "warehouse", "table": "alerts"}
+    body = {"events": [event]}
+    assert (
+        in_session(
+            folder, "ana", FRAUD, try_to + f"print(ask_hub('POST', 'history/records', json={body!r}).status_code)"
+        ).strip()
+        == "403"
+    )
+    body = {"program": "", "events": [{"kind": "read", "name": "warehouse.alerts"}]}
+    assert (
+        in_session(
+            folder, "ana", FRAUD, try_to + f"print(ask_hub('POST', 'history/reported', json={body!r}).status_code)"
+        ).strip()
+        == "400"
+    )

@@ -31,6 +31,8 @@ class Caller:
     team: str
     can_write: bool
     claims: frozenset[str] = frozenset()  # only those that a data rule mentions
+    server: str = ""  # which of their sessions, and since when
+    started: str = ""
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,14 @@ def decide(identity: dict, user: dict) -> Caller:
     if not isinstance(team, str) or team not in groups:
         raise AccessDenied(403, "You no longer have access to this team.")
     claims = frozenset(group.removeprefix(CLAIM_GROUP) for group in groups if group.startswith(CLAIM_GROUP))
-    return Caller(username, team, any(f"{team}:{role}" in groups for role in WRITER_ROLES), claims)
+    return Caller(
+        username,
+        team,
+        any(f"{team}:{role}" in groups for role in WRITER_ROLES),
+        claims,
+        server_name,
+        str(server.get("started") or ""),
+    )
 
 
 def find_target(settings: Settings, caller: Caller, library: str) -> Target:
@@ -103,16 +112,22 @@ class HubClient:
         await asyncio.sleep(0.2)
         return await self._get_once(path, token)
 
-    async def _get_once(self, path: str, token: str) -> dict:
+    async def _get_once(self, path: str, token: str, body: dict | None = None) -> dict:
         request = HTTPRequest(
             f"{self.api_url}{path}",
-            headers={"Authorization": f"token {token}"},
+            method="GET" if body is None else "POST",
+            body=None if body is None else json.dumps(body),
+            headers={"Authorization": f"token {token}", "Content-Type": "application/json"},
             request_timeout=20,
             connect_timeout=5,
             ssl_options=self.tls,
         )
         response = await AsyncHTTPClient().fetch(request)
-        return json.loads(response.body)
+        return json.loads(response.body or b"{}")
+
+    async def record(self, events: list[dict]):
+        """What was read and saved. Only a gateway can say."""
+        await self._get_once("/statsforge/history/records", self._token, {"events": events})
 
     async def git_token(self, person: str, server: str, renew: bool) -> dict:
         """Someone's token for a Git server. Only a gateway can ask."""

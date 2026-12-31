@@ -5,6 +5,7 @@ from dataclasses import replace
 from html import escape
 from pathlib import Path
 
+from . import records
 from .database import DataError
 from .report import Table, Text
 from .report_chart import Chart
@@ -90,6 +91,7 @@ def _page(report, tops: dict[str, set[int]]) -> str:
             made += _fitted(replace(table, title=title.partition(": ")[2]), title, style)
     return (
         f'<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>{escape(report.title)}</title>\n'
+        f"{records.html()}"
         f'<style>{looks}</style>\n</head>\n<body style="margin:0">\n<div class="sf-report">\n{"\n".join(made)}\n'
         "</div>\n</body>\n</html>\n"
     )

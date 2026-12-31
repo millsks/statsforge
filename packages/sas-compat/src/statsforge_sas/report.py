@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import records
 from .database import DataError
 from .datastep import _find as find_columns
 from .formats import ValueFormat, put
@@ -400,6 +401,7 @@ class Report:
             raise ValueError(f"The name has to end in one of {', '.join(writers)}.")
         with _finished(file) as new:
             writers[file.suffix.lower()](_storable(self), new)
+        records.report_saved(file)
         return file
 
     def _repr_html_(self) -> str:

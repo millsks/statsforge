@@ -56,7 +56,7 @@ def upload(storage, table, path):
 
 def read(storage, table, folder=FOLDER, max_bytes=1 << 30, **request):
     sink = io.BytesIO()
-    rows, _ = storage.read(ANA, folder, table, request, sink, max_bytes)
+    rows, _, _ = storage.read(ANA, folder, table, request, sink, max_bytes)
     sink.seek(0)
     frame = pa.ipc.open_stream(sink).read_all().to_pandas()
     assert len(frame) == rows
@@ -68,7 +68,7 @@ def save(storage, table, frame, mode="create", folder=FOLDER):
     with pa.ipc.new_stream(body, data.schema) as writer:
         writer.write_table(data)
     body.seek(0)
-    return storage.write(ANA, folder, table, mode, body)
+    return storage.write(ANA, folder, table, mode, body)[0]
 
 
 def test_lists_and_reads(storage):
@@ -209,7 +209,7 @@ def test_large_tables_go_up_in_parts(storage):
     with pa.ipc.new_stream(body, data.schema) as writer:
         writer.write_table(data, max_chunksize=20_000)
     body.seek(0)
-    assert storage.write(ANA, FOLDER, "large", "create", body) == count
+    assert storage.write(ANA, FOLDER, "large", "create", body)[0] == count
     assert len(read(storage, "large", columns=["n"], where=[["n", ">=", count - 5]])) == 5
     with pytest.raises(RequestError) as error:
         read(storage, "large", max_bytes=1000)

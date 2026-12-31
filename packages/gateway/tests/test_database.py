@@ -19,7 +19,7 @@ def database(postgres):
 
 def read(database, table, schema="fraud", max_bytes=1 << 30, **request):
     sink = io.BytesIO()
-    rows, _ = database.read(ANA, schema, table, request, sink, max_bytes)
+    rows, _, _ = database.read(ANA, schema, table, request, sink, max_bytes)
     sink.seek(0)
     frame = pa.ipc.open_stream(sink).read_all().to_pandas()
     assert len(frame) == rows
@@ -32,7 +32,7 @@ def save(database, table, frame, mode="create", schema="fraud"):
     with pa.ipc.new_stream(body, data.schema) as writer:
         writer.write_table(data)
     body.seek(0)
-    return database.write(ANA, schema, table, mode, body)
+    return database.write(ANA, schema, table, mode, body)[0]
 
 
 def test_reads_and_filters(database):
