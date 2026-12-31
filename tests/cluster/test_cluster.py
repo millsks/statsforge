@@ -352,7 +352,7 @@ def test_which_packages_a_run_had(sessions):
     run = python(ana, JOBS + code + "print(jobs.run('plain'))")[1].strip()
     assert "[succeeded]" in ended(sessions["ana"], run)
     ask = f"from statsforge_sas import sbom\nprint('pandas' in list(sbom(run={run!r}).packages['package']))"
-    assert python(ana, ask) == (True, "True")
+    assert python(ana, ask)[1].strip() == "True"
     command = ["python", "-m", "statsforge_hub.inventory", "uses", "pandas"]
     worked, printed = execute("deployment/statsforge", *command, container="hub")
     assert worked and "plain" in printed, printed

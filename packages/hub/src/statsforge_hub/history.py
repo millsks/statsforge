@@ -7,7 +7,6 @@ and those records say so. Nobody can change a record. PostgreSQL only stores the
 import hashlib
 import json
 import logging
-import posixpath
 import zlib
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
@@ -34,7 +33,7 @@ from sqlalchemy import (
 )
 from yaml import YAMLError
 
-from .job_releases import unpack
+from .job_releases import lock_of, unpack
 from .job_store import add_columns, now
 from .package_lists import packages_of
 from .settings import Settings, Team, storage_folder
@@ -238,7 +237,7 @@ class HistoryStore:
                 connection.execute(insert(CODE).values(ref=ref, content=code))
         self.add(self.maker_of(run, release, image, earlier) | {"code_ref": ref, "bundled": bundled}, [])
         if run["lock_hash"] and (bundle := self.bundle_of(run["id"])):
-            self.used_packages(run["id"], unpack(bundle)[posixpath.join(run["project"], "pixi.lock")])
+            self.used_packages(run["id"], unpack(bundle)[lock_of(run["project"])])
 
     def maker_of(self, run: dict, release: dict | None, image: str, earlier: dict | None = None) -> dict:
         """What the hub itself knows about a run."""

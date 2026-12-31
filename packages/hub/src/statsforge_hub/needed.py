@@ -5,14 +5,13 @@ registry, so administrators can list which ones to leave there: ``python -m stat
 """
 
 import logging
-import posixpath
 import sys
 from datetime import timedelta
 
 from sqlalchemy import select
 
 from .history import CODE, JOB, MAKERS, HistoryStore
-from .job_releases import unpack
+from .job_releases import lock_of, unpack
 from .job_store import now
 from .package_lists import packages_in, this_platform
 from .settings import Settings
@@ -65,7 +64,7 @@ class Needed:
             code = connection.execute(select(CODE.c.content).where(CODE.c.ref == run["code_ref"])).scalar()
         if not code:
             return {}  # from before code was kept, so this run can't be repeated anyway
-        lock = unpack(code)[posixpath.normpath(posixpath.join(run["project"], "pixi.lock"))]
+        lock = unpack(code)[lock_of(run["project"])]
         return packages_in(lock, this_platform())
 
     def images(self) -> list[dict]:

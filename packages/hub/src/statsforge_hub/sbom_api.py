@@ -2,19 +2,18 @@
 
 import base64
 import binascii
-import posixpath
 
 from tornado import web
 
 from .history_api import _History
-from .job_releases import jobs_in, label, unpack
+from .job_releases import jobs_in, label, lock_of, unpack
 from .jobs import JobError
 from .sbom import SbomError, Sboms
 
 
 def locks_in(bundle: bytes, projects) -> dict[str, bytes]:
     files = unpack(bundle)
-    return {project: files[posixpath.join(project, "pixi.lock")] for project in sorted({*projects} - {""})}
+    return {project: files[lock_of(project)] for project in sorted({*projects} - {""})}
 
 
 def warnings_about(found: list[dict]) -> list[str]:

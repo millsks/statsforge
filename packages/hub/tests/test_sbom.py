@@ -213,6 +213,10 @@ def test_what_happens_to_a_release(options, mode, warned, refused):
     assert len(found.about.get("warnings", [])) == warned and len(why) == refused
 
 
+def test_packages_for_the_whole_repository():
+    assert sbom_api.locks_in(bundle(**{"pixi.lock": LOCK}), [".", ""]) == {".": LOCK}
+
+
 def test_names_and_versions():
     assert [(one["name"], one["version"]) for one in packages_of(LOCK)] == [
         ("tzdata", "2026a"),
