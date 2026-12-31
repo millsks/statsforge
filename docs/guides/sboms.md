@@ -21,6 +21,12 @@ Known vulnerabilities today: 12, exploited: 1
 Not in the vulnerability database: 148 packages, such as C libraries
 ```
 
+In a notebook, the list of packages comes right below that. The SBOM itself is a file for security tools, and `.save(...)` writes it:
+
+```python
+sbom().save("sbom.cdx.json")
+```
+
 | You want | Use |
 | --- | --- |
 | What a job's run used on that day | `sbom(run="...")` |
@@ -39,6 +45,12 @@ You see only your own team's runs and releases.
 
 ```
 kubectl exec deployment/statsforge -c hub -- python -m statsforge_hub.inventory check
+```
+
+On your own computer, leave out the part before `python`, and keep `pixi run dev` running in another terminal:
+
+```
+pixi run python -m statsforge_hub.inventory sboms > sboms.tar.gz
 ```
 
 | Command | Gives |

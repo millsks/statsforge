@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from statsforge_hub import secretfiles
 from statsforge_hub.dburl import with_password
 from statsforge_hub.secretfiles import MOVED, SecretError, SecretFiles
 from statsforge_hub.settings import SettingsError, load_settings
@@ -91,3 +92,16 @@ def test_new_hub_connections_use_the_latest_password(monkeypatch):
         with pytest.raises(OperationalError):
             engine.connect()
     assert used == ["first", "second"]
+
+
+def test_a_command_on_someones_own_computer_uses_the_local_secrets(tmp_path, monkeypatch):
+    monkeypatch.delenv("STATSFORGE_SECRETS", raising=False)
+    monkeypatch.setattr(secretfiles, "DEFAULT_FOLDER", str(tmp_path / "etc"))
+    settings, local = tmp_path / "statsforge.toml", tmp_path / ".dev" / "secrets" / "hub"
+    assert SecretFiles.for_command(settings).folder == tmp_path / "etc"  # so the message names the usual place
+    local.mkdir(parents=True)
+    assert SecretFiles.for_command(settings).folder == local
+    (tmp_path / "etc").mkdir()
+    assert SecretFiles.for_command(settings).folder == tmp_path / "etc"
+    monkeypatch.setenv("STATSFORGE_SECRETS", str(tmp_path / "mine"))
+    assert SecretFiles.for_command(settings).folder == tmp_path / "mine"

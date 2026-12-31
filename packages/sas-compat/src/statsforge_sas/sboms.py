@@ -10,6 +10,7 @@ import base64
 import json
 import os
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 
 from .installed import installed
@@ -55,7 +56,7 @@ class Sbom:
         path.write_text(json.dumps(self.document, indent=2), encoding="utf-8")
         return path
 
-    def __repr__(self):
+    def _summary(self) -> list[str]:
         lines = [f"SBOM of {self.of}: {len(self.packages):,} packages"]
         if self.checked:
             exploited = [one for one in self.findings if one["exploited"]]
@@ -65,7 +66,28 @@ class Sbom:
             ]
             if self.not_covered:
                 lines.append(f"Not in the vulnerability database: {self.not_covered:,} packages, such as C libraries")
-        return "\n".join(lines)
+        return lines
+
+    def _more(self) -> list[tuple[str, str]]:
+        name = "sbom.cdx.json" if "components" in self.document else "sbom.spdx.json"
+        more = [(".packages", "the packages, as a table"), (f'.save("{name}")', "the SBOM itself, as a file")]
+        return [*more, (".vulnerabilities", "all of them, as a table")] if self.checked else more
+
+    def __repr__(self):
+        width = max(len(code) for code, _ in self._more())
+        return "\n".join([*self._summary(), "", *(f"{code:{width}}  {what}" for code, what in self._more())])
+
+    def _repr_html_(self):
+        """In a notebook, the packages come right below the summary."""
+        rows = self.packages.fillna("").itertuples(index=False)
+        cells = "".join("<tr>" + "".join(f"<td>{escape(str(one))}</td>" for one in row) + "</tr>" for row in rows)
+        more = "<br>".join(f"<code>{escape(code)}</code> {what}" for code, what in self._more()[1:])
+        return (
+            f"<pre>{escape(chr(10).join(self._summary()))}</pre>"
+            '<div style="max-height: 20em; overflow: auto" tabindex="0" role="region" aria-label="Packages"><table>'
+            "<thead><tr><th>Package</th><th>Version</th><th>From</th></tr></thead>"
+            f"<tbody>{cells}</tbody></table></div><p>{more}</p>"
+        )
 
 
 def sbom(

@@ -18,6 +18,8 @@ import sys
 import tarfile
 from datetime import timedelta
 
+from sqlalchemy.exc import OperationalError
+
 from .database import hub_address
 from .history import HistoryStore
 from .job_releases import LIVE, jobs_in, label
@@ -171,11 +173,16 @@ def main(argv=None) -> int:
         parser.error("send the archive to a file, such as: ... sboms > sboms.tar.gz")
     settings = load_settings(os.environ.get("STATSFORGE_SETTINGS", "statsforge.toml"))
     try:
-        address = hub_address(settings, SecretFiles.from_environment())
+        address = hub_address(settings, SecretFiles.for_command(settings.path))
     except SecretError as error:
         print(error, file=sys.stderr)
         return UNKNOWN
-    history, jobs = HistoryStore(address, settings), JobStore(address)
+    try:
+        history, jobs = HistoryStore(address, settings), JobStore(address)
+    except OperationalError as error:
+        print(f"The database isn't answering, or refused the sign-in: {error.orig}", file=sys.stderr)
+        print("On your own computer, start it with `pixi run dev` in another terminal.", file=sys.stderr)
+        return UNKNOWN
     try:
         if options.command == "uses":
             return uses(history, options.package, sys.stdout)

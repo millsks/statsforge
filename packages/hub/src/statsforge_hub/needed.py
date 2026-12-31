@@ -87,7 +87,7 @@ def main() -> int:
     from .settings import load_settings
 
     settings = load_settings(os.environ.get("STATSFORGE_SETTINGS", "statsforge.toml"))
-    history = HistoryStore(hub_address(settings, SecretFiles.from_environment()), settings)
+    history = HistoryStore(hub_address(settings, SecretFiles.for_command(settings.path)), settings)
     try:
         for one in Needed(settings, history).images():
             print(one["image"], f"{one['last']:%Y-%m-%d}", ",".join(sorted(one["teams"])), sep="\t")

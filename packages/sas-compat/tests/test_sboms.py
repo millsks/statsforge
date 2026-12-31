@@ -59,6 +59,12 @@ def test_what_people_see(hub, tmp_path):
     assert "3 packages, such as C libraries" in repr(made)
     assert list(made.packages["package"]) == ["pillow"] and len(made.vulnerabilities) == 2
     assert json.loads(made.save(tmp_path / "x.cdx.json").read_text()) == DOCUMENT
+    assert '.save("sbom.cdx.json")' in repr(made) and ".packages" in repr(made)
+    shown = made._repr_html_()
+    assert "<td>pillow</td><td>9.5.0</td><td>pkg:pypi/pillow@9.5.0</td>" in shown
+    made.document["components"].append({"name": "<b>x"})
+    assert "<b>x" not in made._repr_html_() and "&lt;b&gt;x" in made._repr_html_()
+    made.document["components"].pop()
     with pytest.raises(JobError, match="wasn't checked"):
         _ = sboms.sbom(run="0123").vulnerabilities
 
