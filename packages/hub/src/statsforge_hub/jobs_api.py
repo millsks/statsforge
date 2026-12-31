@@ -12,6 +12,7 @@ import signal
 from jupyterhub.apihandlers.base import APIHandler
 from tornado import web
 
+from . import job_chains
 from .claims import is_slug
 from .job_access import JobAccessRefused, is_account
 from .job_alerts import TEST
@@ -94,7 +95,8 @@ class _Handler(APIHandler):
 def _shown(job: dict, account: frozenset[str] | None = None) -> dict:
     kept = ("name", "file", "code_hash", "pack", "schedule", "time_zone", "parameters", "enabled", "author", "changed")
     more = ("approved_by", "next_at", "retries", "retry_minutes", "late_after")
-    found = {name: job[name] for name in (*kept, *more)} | {"notify": sorted(job["notify"])}
+    found = {name: job[name] for name in (*kept, *more)}
+    found |= {"notify": sorted(job["notify"]), "after": sorted(job["follows"])}
     if account is not None:
         found["needs_approval_for"] = sorted(waits_for_approval(job, account))
     return found
@@ -116,7 +118,13 @@ class Jobs(_Handler):
         latest = {}
         for run in self.store.runs(team.key, limit=1000):
             latest.setdefault(run["job_name"], run["state"])
-        jobs = [_shown(job, account) | {"last_run": latest.get(job["name"], "")} for job in self.store.jobs(team.key)]
+        found = {job["name"]: job for job in self.store.jobs(team.key)}
+        counted = self.store.latest(team.key)
+        jobs = [
+            _shown(job, account)
+            | {"last_run": latest.get(name, ""), "waits_for": job_chains.waits_for(job, found, counted)}
+            for name, job in found.items()
+        ]
         self.answer({"jobs": jobs, "problem": problem})
 
 
@@ -142,6 +150,7 @@ class Job(_Handler):
             "changed": now(),
             "covers": claims_in(groups),
             "approved_by": "",
+            "followed_at": now(),  # what succeeded before this was made doesn't start it
             "told_failed": None,
             "told_late": None,
             "approved_for": [],
@@ -181,9 +190,11 @@ class Job(_Handler):
         schedule, zone = " ".join(text("schedule").split()), text("time_zone")
         if schedule and not zone:
             raise web.HTTPError(400, "Give the time zone of the schedule, such as America/Chicago.")
+        jobs = {job["name"]: job for job in self.store.jobs(team.key)}
         try:
             check_schedule(schedule, zone)
-        except JobError as error:
+            follows = job_chains.check(name, body.get("after", []), jobs, schedule)
+        except (JobError, job_chains.ChainError) as error:
             raise web.HTTPError(400, str(error)) from None
         minutes = {
             name: self._minutes(body, name, usual, most)
@@ -191,6 +202,7 @@ class Job(_Handler):
         }
         return {
             **minutes,
+            "follows": follows,
             "notify": self.recipients(body.get("notify", []), team),
             "file": file,
             "code": code,
@@ -210,6 +222,8 @@ class Job(_Handler):
     async def delete(self, name):
         user, team, _ = self.person()
         job = self.job(team, name)
+        if waiting := [one["name"] for one in self.store.jobs(team.key) if name in one["follows"]]:
+            raise web.HTTPError(409, f"Change or delete what comes after it first: {', '.join(waiting)}.")
         self.store.delete_job(job["id"])
         for run in [run for run in self.store.active() if run["job_id"] == job["id"]]:
             await self.scheduler.stop(run, user)
@@ -217,26 +231,32 @@ class Job(_Handler):
         self.answer({})
 
 
-class JobAction(_Handler):
+class _Starts(_Handler):
+    async def start(self, user, team, job, **about):
+        """Run a job because someone asked."""
+        account = await self.account_claims(team)
+        if extra := waits_for_approval(job, account):
+            raise web.HTTPError(409, f"The job needs approval first, for {', '.join(sorted(extra))}.")
+        if any(run["job_id"] == job["id"] for run in self.store.active()):
+            raise web.HTTPError(409, "The job is already waiting or running.")
+        run = self.store.add_run(job, about.pop("due", None) or now(), asked_by=user, **about)
+        self.audit("job-ask", user=user, team=team.key, job=job["name"], run=run["id"])
+        self.scheduler.look_now()
+        self.answer(_shown_run(run), 201)
+
+
+class JobAction(_Starts):
     async def post(self, name, action):
         user, team, groups = self.person()
         job = self.job(team, name)
         if action == "run":
-            account = await self.account_claims(team)
-            if extra := waits_for_approval(job, account):
-                raise web.HTTPError(409, f"The job needs approval first, for {', '.join(sorted(extra))}.")
-            if any(run["job_id"] == job["id"] for run in self.store.active()):
-                raise web.HTTPError(409, "The job is already waiting or running.")
-            run = self.store.add_run(job, now(), asked_by=user)
-            self.audit("job-ask", user=user, team=team.key, job=name, run=run["id"])
-            self.scheduler.look_now()
-            self.answer(_shown_run(run), 201)
+            await self.start(user, team, job, counts=(self.get_json_body() or {}).get("followers") is True)
             return
         if action == "approve":
             await self._approve(user, team, groups, job)
         else:
             following = next_time(job["schedule"], job["time_zone"], now()) if action == "resume" else None
-            self.store.change_job(job["id"], enabled=action == "resume", next_at=following)
+            self.store.change_job(job["id"], enabled=action == "resume", next_at=following, followed_at=now())
         self.audit(f"job-{action}", user=user, team=team.key, job=name)
         self.answer(_shown(self.job(team, name)))
 
@@ -322,6 +342,23 @@ def _why(state: str, code, team) -> str:
     return f"The program ended with code {code}. The log says more."
 
 
+class Rerun(_Starts):
+    async def post(self, run_id):
+        """Do a run again that failed, in its place in the chain and for the same time, with the job as it is now."""
+        user, team, _ = self.person()
+        run = self.store.run(run_id)
+        if not run or run["team"] != team.key:
+            raise web.HTTPError(404, "No such run.")
+        job = self.job(team, run["job_name"])
+        if run["state"] not in (FAILED, STOPPED):
+            raise web.HTTPError(409, "Only a run that failed or was stopped can be done again.")
+        latest = self.store.latest(team.key).get(job["name"])
+        if job["id"] != run["job_id"] or (run["counts"] and latest and latest["id"] != run["id"]):
+            raise web.HTTPError(409, "The job has run again since then. Use the latest run.")
+        zone = {"time_zone": job["time_zone"] or run["time_zone"]}
+        await self.start(user, team, job | zone, due=run["due"], counts=run["counts"])
+
+
 class OwnRun(_Handler):
     """For the session that runs a job: what to run, and how it went."""
 
@@ -379,6 +416,7 @@ def handlers(scheduler) -> list:
         ("/api/statsforge/runs", Runs, about),
         (f"/api/statsforge/runs/{run}", Run, about),
         (f"/api/statsforge/runs/{run}/(output)", Run, about),
+        (f"/api/statsforge/runs/{run}/rerun", Rerun, about),
         ("/api/statsforge/try-alert", TryAlert, about),
         ("/api/statsforge/own-run", OwnRun, about),
     ]

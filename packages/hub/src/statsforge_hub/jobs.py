@@ -14,6 +14,7 @@ from cronsim import CronSim, CronSimError
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 from tornado.ioloop import PeriodicCallback
 
+from . import job_chains
 from .claims import CLAIM_GROUP
 from .job_access import JobAccessRefused, account_name
 from .job_alerts import EMAIL, LATE, QUIET_FOR, WORKS
@@ -143,7 +144,8 @@ class Scheduler:
                 except Exception:
                     return
                 self._hub_is_up = True
-            for step in (self._add_due, self._follow, self._react, self._notice_late, self._start_waiting, self._tidy):
+            steps = (self._add_due, self._follow, self._react, self._start_followers, self._notice_late)
+            for step in (*steps, self._start_waiting, self._tidy):
                 try:
                     await step()
                 except Exception:
@@ -297,6 +299,17 @@ class Scheduler:
                 changes = {"told_failed": now()}
             self.store.handle(run, job, changes, alerts)
 
+    async def _start_followers(self):
+        """Start jobs whose turn has come, now that the ones before them have succeeded."""
+        waiting = {run["job_id"] for run in self.store.active() if run["state"] == WAITING}
+        for key in dict.fromkeys(job["team"] for job in self.store.followers()):
+            jobs, latest = {one["name"]: one for one in self.store.jobs(key)}, self.store.latest(key)
+            for job in job_chains.ready(jobs, latest):
+                if job["id"] not in waiting:
+                    runs = [latest[name] for name in job["follows"]]
+                    last = max(runs, key=lambda run: run["ended"])
+                    self.store.follow(job, max(run["due"] for run in runs), last["time_zone"], last["ended"])
+
     async def _notice_late(self):
         teams = self.teams()
         for run in self.store.late(now()):
@@ -314,8 +327,9 @@ class Scheduler:
         if not kind:
             return []
         state = "It hasn't started." if run["state"] == WAITING else "It is still running."
-        about = {"title": team.title, "time_zone": job["time_zone"], "attempt": run["attempt"], "state": state}
-        about |= {"reason": run["reason"]}
+        about = {"title": team.title, "time_zone": run["time_zone"], "attempt": run["attempt"], "state": state}
+        jobs = {one["name"]: one for one in self.store.jobs(team.key)}
+        about |= {"reason": run["reason"], "followers": sorted(job_chains.after(job["name"], jobs))}
         about |= {name: run[name].isoformat() for name in ("due", "ended", "late_at") if run[name]}
         return self.addressed(kind, about, {*team.jobs.notify, *job["notify"]}, team)
 

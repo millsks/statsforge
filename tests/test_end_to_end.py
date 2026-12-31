@@ -479,6 +479,61 @@ def test_a_failed_job_is_tried_again_and_then_people_hear(site, postgres_server)
     assert (team / "tried").read_text() == "xxxx"
 
 
+def test_jobs_follow_each_other_and_go_on_from_the_one_that_failed(site):
+    url, folder = site
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    team = folder / ".dev" / "teams" / "retail-banking--fraud-analytics"
+    here = "import os; from pathlib import Path; team = Path(os.environ['STATSFORGE_TEAM_FOLDER'])\n"
+    (folder / "arrive.py").write_text(
+        f"{here}from statsforge_sas import jobs\njobs.wait_for_file(team / 'in.csv', settled=1, every=1)"
+    )
+    (folder / "count.py").write_text(f"{here}(team / 'n').write_text(str(len((team / 'wrong').read_text())))")
+    (folder / "tell.py").write_text(f"{here}print('counted', (team / 'n').read_text())")
+    ask = f"from statsforge_sas import jobs\nfolder = {str(folder)!r}\n"
+    code = """
+jobs.create("arrive", folder + "/arrive.py")
+jobs.create("count", folder + "/count.py", after="arrive")
+jobs.create("tell", folder + "/tell.py", after=["count"])
+try:
+    jobs.create("arrive", folder + "/arrive.py", after="tell", replace=True)
+except jobs.JobError as error:
+    print(error)
+try:
+    jobs.delete("count")
+except jobs.JobError as error:
+    print(error)
+jobs.run("arrive", followers=True)
+"""
+    made = in_session(folder, "ana", FRAUD, ask + code)
+    assert "start each other forever" in made and "Change or delete what comes after it first: tell" in made, made
+
+    def ended(name, state):
+        show = f"found = jobs.runs({name!r}); print(found[['run', 'state']].values.tolist()[:1])"
+        for _ in range(60):
+            if repr(state) in (seen := in_session(folder, "ana", FRAUD, ask + show)):
+                return seen.split("'")[1]
+            time.sleep(1.5)
+        raise AssertionError((name, state, seen))
+
+    ended("arrive", "running")
+    (team / "in.csv").write_text("a,b")
+    failed = ended("count", "failed")
+    shown = in_session(
+        folder, "ana", FRAUD, ask + "print(jobs.all_jobs()[['job', 'schedule', 'waits for']].to_string())"
+    )
+    assert "After count" in shown and "[]" in in_session(
+        folder, "ana", FRAUD, ask + "print(jobs.runs('tell')['run'].tolist())"
+    )
+    # Correct the job, and go on from there.
+    fix = "jobs.create('count', folder + '/count.py', after='arrive', replace=True)"
+    (folder / "count.py").write_text(f"{here}(team / 'n').write_text(str(len((team / 'in.csv').read_text())))")
+    again = in_session(folder, "ana", FRAUD, ask + f"{fix}\njobs.rerun({failed!r}, wait=True)")
+    assert again == "", again
+    last = ended("tell", "succeeded")
+    assert "counted 3" in in_session(folder, "ana", FRAUD, ask + f"jobs.log({last!r})")
+    assert "has run again since then" in in_session(folder, "ana", FRAUD, ask + f"jobs.rerun({failed!r})")
+
+
 def test_a_job_that_can_see_more_needs_approval_from_someone_who_can_too(site):
     url, folder = site
     file, member = folder / ".dev" / "users.json", "statsforge:retail-banking:fraud-analytics:member"

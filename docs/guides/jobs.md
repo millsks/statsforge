@@ -21,12 +21,59 @@ The schedule has five parts, as in cron: minute, hour, day of the month, month a
 | `jobs.all_jobs()` | Lists the team's jobs, with the next run of each |
 | `jobs.look("daily-report")` | Shows one job and its code |
 | `jobs.run("daily-report", wait=True)` | Runs it now, and waits for it to end |
+| `jobs.rerun(run)` | Does a failed run again, and goes on with the [jobs after it](#run-jobs-in-order) |
 | `jobs.runs("daily-report")` | Lists its runs, with how each ended |
 | `jobs.log(run)` | Shows what a run printed, and why it failed |
 | `jobs.output(run)` | Saves the notebook that a run produced, with its results |
 | `jobs.stop(run)` | Stops a run |
 | `jobs.pause("daily-report")`, `jobs.resume(...)` | Turns the schedule off and on |
 | `jobs.delete("daily-report")` | Removes the job |
+
+## Run jobs in order
+
+Give a job `after` in place of a schedule. It starts each time the jobs before it have succeeded.
+
+```python
+jobs.create("load-sales", "team/load_sales.py", "0 5 * * *", "America/Chicago")
+jobs.create("load-customers", "team/load_customers.py", "30 5 * * *", "America/Chicago")
+jobs.create("report", "team/report.ipynb", after=["load-sales", "load-customers"])
+jobs.create("send-report", "team/send.py", after="report")
+```
+
+- **After several jobs,** it starts once all of them have succeeded since the last time it started. It also waits while anything earlier in the chain is still going or has failed. So a report never mixes today's sales with yesterday's customers.
+- **The scheduled time is passed along.** `jobs.scheduled_time()` is the time of the jobs at the start, even if a later one runs after midnight. With several, it's the latest of theirs.
+- **`jobs.all_jobs()` shows what each job waits for.**
+- **A job can follow only jobs of its own team.** To delete a job, first change or delete what comes after it.
+- **Leave room between runs.** If a chain is due again before it's done, a job that follows several may keep waiting.
+
+### When one of them fails
+
+Nothing after it starts, and the alert names the jobs that didn't. Correct the cause, then go on from there:
+
+```python
+jobs.runs()  # find the run that failed
+jobs.rerun("3f2a9c...")
+```
+
+This runs the job again, as it is now, for the same scheduled time. If it succeeds, the rest of the chain follows. What had succeeded isn't done again.
+
+`jobs.run("load-sales")` runs one job by itself, so you can try something without starting the rest. Add `followers=True` to start the whole chain.
+
+### Wait for a file or a table
+
+Put this in the first job of a chain:
+
+```python
+due = jobs.scheduled_time()
+jobs.wait_for_file(f"{team}/incoming/sales_{due:%Y%m%d}.csv", hours=3)
+jobs.wait_for_table("warehouse", "customers", where=[("load_date", "=", due.date())], hours=3)
+```
+
+If it doesn't arrive in time, the job fails and people hear about it.
+
+- **A file counts once it has stopped changing** for 30 seconds, so a copy that is still under way isn't read. Its name can hold `*`, and then the newest one counts.
+- **Use a name or a filter with the date.** Yesterday's file would count too.
+- **A waiting job takes one of the team's places,** so raise `max_running` if several wait at the same time.
 
 ## What the code gets
 
@@ -267,4 +314,4 @@ Every change and every run is written as a line that starts with `audit`: `job-s
 
 ## Not built yet
 
-Jobs that follow each other or wait for a file, and starting a job from a company scheduler such as Autosys are in [issue 52](https://github.com/millsks/statsforge/issues/52). There is no page for jobs in the browser yet, only these functions.
+Starting a job from a company scheduler such as Autosys is in [issue 52](https://github.com/millsks/statsforge/issues/52). There is no page for jobs in the browser yet, only these functions.
