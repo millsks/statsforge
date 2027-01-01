@@ -190,7 +190,7 @@ cluster-check = { cmd = "pytest -v tests/cluster", env = { STATSFORGE_CLUSTER = 
 cluster-open = { cmd = "python tests/cluster/cluster.py open", description = "Use the test cluster in a browser" }
 cluster-down = { cmd = "python tests/cluster/cluster.py down", description = "Remove it from the test cluster" }
 
-# Builds and checks the package that goes to PyPI, on the oldest Python it supports.
+# Builds and checks the packages that go to PyPI, on the oldest Python that the command supports.
 [feature.release.dependencies]
 python = "3.11.*"
 git-cliff = "2.*"
@@ -200,11 +200,15 @@ rattler-build = "*"
 twine = "*"
 
 [feature.release.tasks]
-prepare-release = { cmd = "python release/prepare.py", description = "Set the version, write the changelog and try the package" }
+prepare-release = { cmd = "python release/prepare.py", description = "Set the version, write the changelog and try the packages" }
 conda-packages = { cmd = "python release/conda.py", description = "Build every package for conda" }
 conda-recipe = { cmd = "python release/conda.py", description = "Print the conda-forge recipe for a release, such as v0.2.0" }
 changelog = { cmd = "bash release/changelog.sh", description = "Add a release to CHANGELOG.md, such as v0.2.0" }
-package = { cmd = "python release/check_package.py", description = "Build the package and try it outside the repository" }
+package = { cmd = "python release/check_package.py", description = "Build the PyPI packages and try them outside the repository" }
+
+# What people need before pip can install the platform's packages. The release tries them with this.
+[feature.release-python.dependencies]
+libpq = "*"
 
 [environments]
 default = { features = ["py314", "hub", "gateway", "session", "dev"] }
@@ -222,6 +226,7 @@ storage = { features = ["storage"], no-default-feature = true }
 demos = { features = ["demos"], no-default-feature = true }
 browser = { features = ["py314", "session", "dev", "browser"] }
 release = { features = ["release"], no-default-feature = true }
+release-python = { features = ["py314", "release-python"], no-default-feature = true }
 cluster = { features = ["py314", "hub", "gateway", "session", "dev", "cluster"] }
 # Runs the tests of statsforge-sas with the older pandas in the data engineering pack.
 check-data-engineering = { features = ["py314", "session", "dev", "data-engineering"] }

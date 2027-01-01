@@ -1,4 +1,4 @@
-"""Get a release ready: choose the version, write its changelog section and try the package.
+"""Get a release ready: choose the version, write its changelog section and try the packages.
 
 The Release workflow runs ``pixi run prepare-release [version]``, then commits and tags the result.
 With no version it raises the last number, or uses the package's own version if nothing has been released.
