@@ -27,7 +27,8 @@ def make(org="retail-banking", team="fraud-analytics", user="ana"):
 
 
 def claims(launch):
-    return {volume["persistentVolumeClaim"]["claimName"] for volume in pod_settings(launch, {})["volumes"]}
+    volumes = pod_settings(launch, {})["volumes"]
+    return {volume["persistentVolumeClaim"]["claimName"] for volume in volumes if "persistentVolumeClaim" in volume}
 
 
 def test_only_this_teams_volumes_are_mounted():
@@ -77,7 +78,7 @@ def test_database_libraries_go_through_the_gateway():
     settings = pod_settings(launch, {}, "http://statsforge:8082")
     assert "STATSFORGE_GIT" not in settings["environment"]
     assert settings["environment"]["STATSFORGE_DATA_URL"] == "http://statsforge:8082"
-    assert len(settings["volumes"]) == 2
+    assert [volume["name"] for volume in settings["volumes"]] == ["home", "team", "scratch"]
 
 
 def test_readers_get_a_read_only_team_folder():
@@ -340,3 +341,12 @@ def test_people_get_git_and_jobs_do_not():
     assert environment["GIT_CONFIG_SYSTEM"] == "/tmp/statsforge/gitconfig"  # noqa: S108
     job = pod_settings(dataclasses.replace(make(), job="ab12"), {}, git=git)["environment"]
     assert "STATSFORGE_GIT" not in job and "GIT_CONFIG_SYSTEM" not in job
+
+
+def test_sessions_have_a_disk_for_large_tables():
+    settings = pod_settings(make(), {"scratch_size": "5Gi"})
+    assert {"name": "scratch", "emptyDir": {"sizeLimit": "5Gi"}} in settings["volumes"]
+    assert {"name": "scratch", "mountPath": "/scratch"} in settings["volume_mounts"]
+    found = settings["environment"]
+    assert (found["STATSFORGE_SCRATCH"], found["STATSFORGE_SCRATCH_SIZE"]) == ("/scratch", "5Gi")
+    assert pod_settings(make(), {})["environment"]["STATSFORGE_SCRATCH_SIZE"] == "20Gi"

@@ -58,6 +58,7 @@ def test_good_settings_and_secrets_pass(place, capsys):
         (r"^client_id = .*", 'client_id = ""', "client_id"),
         (r"^\[hub\]", "[hub", "Problem with the settings"),
         (r"^home_size = .*", "home_size = 10", "home_size"),
+        (r"^home_size = .*", 'scratch_size = "a lot"', "scratch_size"),
     ],
 )
 def test_mistakes_in_the_settings(place, capsys, old, new, message):

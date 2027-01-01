@@ -33,16 +33,20 @@ def pod_settings(
         folder = f"{options.get('environments_dir', ENVIRONMENTS).rstrip('/')}/{pack.environment}/bin"
         command, python, search_path = f"{folder}/{command}", f"{folder}/python", {"PATH": f"{folder}:/usr/bin:/bin"}
 
+    scratch_size = options.get("scratch_size", "20Gi")
     home = {"persistentVolumeClaim": {"claimName": f"home-{launch.user_slug}"}}
     if launch.job:  # always an empty one, so nothing is left over from another run
         home = {"emptyDir": {"sizeLimit": options.get("home_size", "10Gi")}}
     volumes = [
         {"name": "home", **home},
         {"name": "team", "persistentVolumeClaim": {"claimName": f"team-{launch.team_slug}"}},
+        # The node's own disk, for tables that are larger than the memory. It goes away with the session.
+        {"name": "scratch", "emptyDir": {"sizeLimit": scratch_size}},
     ]
     mounts = [
         {"name": "home", "mountPath": "/work/home"},
         {"name": "team", "mountPath": "/work/team", "readOnly": not launch.can_write},
+        {"name": "scratch", "mountPath": "/scratch"},
     ]
     releases, git_settings = {}, {}
     if git and not launch.job:
@@ -98,6 +102,9 @@ def pod_settings(
             "STATSFORGE_TEAM": team.key,
             "STATSFORGE_TEAM_FOLDER": "/work/team",
             "STATSFORGE_PACK": launch.pack.name,
+            "STATSFORGE_SCRATCH": "/scratch",
+            "STATSFORGE_SCRATCH_SIZE": scratch_size,
+            "POLARS_TEMP_DIR": "/scratch",
             **time_limits(launch),
             **releases,
             **git_settings,

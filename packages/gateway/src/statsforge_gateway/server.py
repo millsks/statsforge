@@ -164,6 +164,7 @@ class Table(Handler):
                 self.history.add(caller, self.program, kind="read", at=began, library=library, table=table, **about)
             self.set_header("Content-Type", "application/vnd.apache.arrow.stream")
             self.set_header("X-Statsforge-Limits", ",".join(seen.limits))
+            self.set_header("X-Statsforge-Rows", str(rows))  # so that a session can tell whether they fit
             sink.seek(0)
             while chunk := sink.read(CHUNK):
                 self.write(chunk)

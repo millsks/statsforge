@@ -14,8 +14,10 @@ import warnings
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from .compare import _plain_values
+from .large import DiskTable
 
 BIG = 2**53  # floating point can't hold every whole number beyond this, and neither can SAS
 EPOCH = np.datetime64("1960-01-01", "us")
@@ -34,11 +36,15 @@ def sort(table: pd.DataFrame, by, descending=(), nodupkey: bool = False) -> pd.D
 
     descending: the ``by`` columns to sort from high to low.
     nodupkey: keep only the first row for each set of ``by`` values.
+
+    A table that is on disk comes back as a new one on disk, and never has to fit in memory.
     """
     names = _find(table, by)
     down = set(_find(table, descending)) if len(descending) else set()
     if extra := down - set(names):
         raise ValueError(f"descending names columns that aren't in by: {', '.join(map(str, extra))}")
+    if isinstance(table, DiskTable):
+        return _sort_on_disk(table, names, down, nodupkey)
     ranks = [_ranks([table[name]])[0] for name in names]
     ranks = [-rank if name in down else rank for name, rank in zip(names, ranks, strict=True)]
     order = np.lexsort(ranks[::-1])
@@ -47,6 +53,33 @@ def sort(table: pd.DataFrame, by, descending=(), nodupkey: bool = False) -> pd.D
         ranks = [rank[order] for rank in ranks]
         result = result[_starts(ranks)].reset_index(drop=True)
     return result
+
+
+def _sort_on_disk(table: DiskTable, names, down, nodupkey: bool) -> DiskTable:
+    """The same order, worked out by DuckDB. It compares text byte by byte, which for UTF-8 is by character."""
+    keys = []
+    for name in names:
+        kind, column = table.schema.field(name).type, '"' + name.replace('"', '""') + '"'
+        if pa.types.is_timestamp(kind) and kind.tz:
+            raise TypeError(f"{name!r} in the given table has a time zone. Remove it first, because SAS has none.")
+        if pa.types.is_floating(kind):  # DuckDB has NaN after every number
+            column = f"CASE WHEN NOT isnan({column}) THEN {column} END"
+        elif pa.types.is_string(kind) or pa.types.is_large_string(kind):
+            column = f"nullif(rtrim({column}, ' '), '')"
+        keys.append((column, "DESC NULLS LAST" if name in down else "ASC NULLS FIRST"))
+    place = "file_row_number"  # rows that tie keep their order
+    while place in map(str.lower, table.columns):
+        raise ValueError(f"Rename the column {place} first.")
+    order = ", ".join([*(f"{key} {way}" for key, way in keys), place])
+    given = f"read_parquet('{str(table.path).replace(chr(39), chr(39) * 2)}', file_row_number = true)"
+    only = ""
+    if nodupkey:
+        only = f"QUALIFY row_number() OVER (PARTITION BY {', '.join(key for key, _ in keys)} ORDER BY {place}) = 1"
+    from . import large
+
+    found = large.sql(f"SELECT * EXCLUDE ({place}) FROM {given} {only} ORDER BY {order}")  # noqa: S608
+    found.name, found.labels, found.formats = table.name, table.labels, table.formats
+    return found
 
 
 def first_last(table: pd.DataFrame, by, notsorted: bool = False) -> pd.DataFrame:
@@ -79,6 +112,11 @@ def merge(*tables: pd.DataFrame, by, flags=None) -> pd.DataFrame:
     """
     if len(tables) < 2:
         raise ValueError("Give at least two tables.")
+    if any(isinstance(table, DiskTable) for table in tables):
+        raise TypeError(
+            "merge works in memory. Use large.sql with a JOIN for tables on disk. It gives the same rows unless more "
+            "than one table repeats a value of by."
+        )
     flags = list(flags) if flags is not None else [None] * len(tables)
     if len(flags) != len(tables):
         raise ValueError("Give one flag for each table, or None.")

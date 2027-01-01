@@ -155,6 +155,7 @@ These settings decide what the hub asks for:
 | --- | --- |
 | `kubernetes.home_storage_class` | The cluster's default class |
 | `kubernetes.home_size` | `10Gi` for each person |
+| `kubernetes.scratch_size` | `20Gi` on the node's own disk for each session, for [large tables](large-tables.md). It is deleted with the session. |
 | `kubernetes.team_storage_class` | The same class as home folders |
 | `kubernetes.team_size` | `50Gi` for each team |
 | `storage_size`, for one team | `kubernetes.team_size` |

@@ -1804,6 +1804,31 @@ def test_settings_change_without_a_restart(site):
         change(until=lambda: "7 hours at the latest" not in pat.get(f"{page}/teams").text)
 
 
+ON_DISK = """
+import polars
+from statsforge_sas import datastep, large, lib, procedures
+warehouse = lib("warehouse")
+alerts = warehouse["alerts"].on_disk()
+print(alerts.columns == [one["name"] for one in warehouse["alerts"].columns])
+print(len(alerts) == len(warehouse["alerts"].read()))
+print(warehouse["alerts"].on_disk(columns=["id"], where=[["id", "<=", 2]])["id"].tolist())
+ordered = datastep.sort(alerts, "id", descending="id")
+print(ordered["id"].tolist() == sorted(alerts["id"], reverse=True))
+made = large.save(alerts.polars().filter(polars.col("id") > 1))
+print(warehouse["made_on_disk"].save(made, mode="replace") == len(made) == len(warehouse["made_on_disk"].read()))
+print(len(lib("fraud")["alerts"].on_disk()) == len(lib("fraud")["alerts"].read()))
+print(procedures.means(made, "id").tables["Summary"]["n"].tolist() == [len(made)])
+"""
+
+
+def test_a_table_goes_to_disk_and_back(site):
+    url, folder = site
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    said = in_session(folder, "ana", FRAUD, ON_DISK)
+    assert said.split() == ["True", "True", "[1,", "2]", "True", "True", "True", "True"], said
+    stop_all(url, "ana")
+
+
 def test_how_much_each_team_uses(site):
     """The hub counts sessions, a session measures itself and the team's folder, and the gateway measures tables."""
     url, folder = site

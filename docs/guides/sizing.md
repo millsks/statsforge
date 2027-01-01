@@ -47,7 +47,7 @@ On 2 processors, with tables that have 7 columns:
 
 DuckDB's times include reading the file. The others begin with a table in memory.
 
-**Memory runs out before time does.** The regression on 10 million rows doesn't fit in a session with the usual 4 GB. Raise the team's `mem_limit`, read only the columns you need, or let the database [calculate totals](database.md).
+**Memory runs out before time does.** The regression on 10 million rows doesn't fit in a session with the usual 4 GB. Raise the team's `mem_limit`, or [work from disk](large-tables.md), which needs a few hundred MB.
 
 ## What everyone shares
 

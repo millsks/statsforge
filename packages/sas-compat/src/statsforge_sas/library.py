@@ -7,10 +7,10 @@ from pathlib import Path
 import pandas as pd
 import pyarrow.parquet as pq
 
-from . import records
+from . import records, room
 from .copies import CantSave, Copies
 from .database import DataError
-from .files import DATASET, OTHER_FILES, TRANSPORT, SasFile, finish, read_sas_file, read_stored
+from .files import DATASET, OTHER_FILES, TRANSPORT, SasFile, find_names, finish, read_sas_file, read_stored
 
 
 @dataclass(frozen=True)
@@ -88,11 +88,31 @@ class Dataset:
         special_missing: keep which special missing value each one was. For a column ``score``, that adds a column
             ``score_missing`` that holds ``A`` for .A, or ``_`` for ._, and is empty otherwise.
         """
+        self._warn_if_large(columns)
         if self._is_parquet:
             self._remember()
             return pd.read_parquet(self.path, columns=columns)
         source = replace(self, copies=Copies(None)) if original else self
         return source._read(labels, encoding, special_missing, columns=columns)
+
+    def _warn_if_large(self, columns):
+        """Before a read that could end the notebook. A file that is small for this session isn't looked at."""
+        free = room.free_memory()
+        if free is None or self.path.stat().st_size < free / 50:
+            return
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            first = next(iter(self._first_rows(columns)), None)
+        if first is not None and len(first):
+            each = first.memory_usage(index=False, deep=True).sum() / len(first)
+            # A transport file doesn't say how many rows it has. Nothing in it is compressed.
+            need = each * self.rows if self.rows is not None else self.path.stat().st_size
+            room.warn_if_large(f"Reading {self.name}", 1.5 * need, 3)  # some of it is there twice for a moment
+
+    def _first_rows(self, columns):
+        for piece in self.pieces(5_000) if self._is_parquet else [self._find(False, None, rows=5_000).frame]:
+            names = None if columns is None else find_names(piece.columns, columns, self.path.name)
+            yield piece if names is None else piece[names]
 
     def convert(self, encoding: str | None = None) -> int:
         """Keep a copy in the team folder that is much faster to read. Returns the number of rows.
@@ -110,6 +130,30 @@ class Dataset:
     def remove_copy(self) -> bool:
         """Delete the copy that ``convert`` made. Returns False if there was none. The SAS file stays."""
         return self.copies.remove(self.path)
+
+    def on_disk(self, columns: list[str] | None = None, encoding: str | None = None, original: bool = False):
+        """The data in files on the session's disk, for a table that is too large for memory.
+
+        It has the stored values, because labels could differ from one part to the next. Show them with ``formats=``.
+        Special missing values become ordinary ones. The other options are those of ``read``.
+        """
+        from . import large
+        from .datastep import _find
+
+        self._remember()
+        if self._is_parquet:
+            table = large.DiskTable(self.path, self.name, ours=False)
+            if columns is None:
+                return table
+            return large.write(table.batches(columns=_find(table, columns)), self.name)
+        copy = None if original else self.copies.find(self.path, encoding)
+        if not (copy and copy.current):  # the same kind of copy, only for this session
+            copy = Copies(large._place()).make(self.path, encoding)
+        try:
+            return copy.on_disk(self.name, columns)
+        finally:
+            if copy.path.parent == large._place():
+                copy.path.unlink(missing_ok=True)
 
     @property
     def rows(self) -> int | None:

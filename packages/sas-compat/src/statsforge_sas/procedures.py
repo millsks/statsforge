@@ -6,6 +6,8 @@
 
 Each one returns a ``Result``. It shows its tables in a notebook, keeps the numbers in ``tables`` as pandas tables under
 the names that ODS uses, and goes into a report with ``report.add(result)``.
+
+They also take a table on disk, from ``on_disk()``, and then have only a few of its columns in memory at a time.
 """
 
 import math
@@ -16,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .datastep import _find as find_columns
+from .large import DiskTable
 from .report import MISSING, Column, Report, Table, Text, _Group, _is_number, _lower, _plain
 from .report_plots import box, histogram, numbers_in, percentile, quantile_plot
 
@@ -67,6 +70,10 @@ def _scipy():
 
 def _names(data, names) -> list:
     return find_columns(data, names) if names is not None and len(names) else []
+
+
+def _holds_numbers(data, name) -> bool:
+    return data.holds_numbers(name) if isinstance(data, DiskTable) else _is_number(data[name])
 
 
 def _label(labels: dict, name) -> str:
@@ -135,19 +142,22 @@ def means(
     missing: treat a missing ``class_`` value as a group. Otherwise those rows are left out, as in SAS.
     """
     groups = _names(data, class_)
-    chosen = _names(data, var) or [name for name in data.columns if name not in groups and _is_number(data[name])]
+    chosen = _names(data, var) or [name for name in data.columns if name not in groups and _holds_numbers(data, name)]
     if not chosen:
         raise ValueError("There are no columns with numbers to summarize.")
     wanted = _wanted(statistics)
     _alpha(alpha)
     formats, labels = _lower(formats), _lower(labels)
     keys, codes, kept = _keys(data, groups, formats, missing)
-    columns = {name: numbers_in(data, name) for name in chosen}
+    split = _split(codes, kept)
+    measured = []
+    for name in chosen:  # one column at a time, because a table on disk may not fit in memory
+        values = numbers_in(data, name)
+        measured.append([_measures(values[places], wanted, alpha) for _, places in split])
     rows = []
-    for key, places in _split(codes, kept):
-        for name in chosen:
-            values = columns[name][places]
-            found = _measures(values, wanted, alpha)
+    for group, (key, places) in enumerate(split):
+        for name, each in zip(chosen, measured, strict=True):
+            found = each[group]
             row = {f"key{number}": keys[number][code] for number, code in enumerate(key)}
             rows.append([*row.values(), *([len(places)] if groups else []), str(name), *(found[one] for one in wanted)])
     heads = [*map(str, groups), *(["n_obs"] if groups else []), "variable", *wanted]

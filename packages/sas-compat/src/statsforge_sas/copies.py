@@ -7,15 +7,17 @@ the original, so both give the same result. Each copy records which version of t
 import json
 import os
 import uuid
+import warnings
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from .database import DataError
-from .files import SasFile, find_names, finish, read_stored
+from .files import SasFile, find_names, finish, is_moment, moment_type, moments, read_stored
 
 KEY = b"statsforge"
 VERSION = 2  # raise this if the way copies are written changes, and old ones are made again
@@ -143,11 +145,57 @@ class Copy:
             for batch in file.iter_batches(batch_size=rows):
                 yield self._finish(batch.to_pandas(), self.about["coded"], None, catalog, words)
 
+    def on_disk(self, name: str, columns=None):
+        """All rows with dates instead of numbers, like ``read``, and without having them in memory."""
+        from . import large
+
+        names = find_names(self.about["labels"], columns, self.source.name) if columns is not None else None
+        names = names or list(self.about["labels"])
+        formats = {key: kind for key, kind in self.about["formats"].items() if kind and key in names}
+        with pq.ParquetFile(self.path) as file:
+            kinds, left = {}, []
+            for key in names:
+                stored = file.schema_arrow.field(key).type
+                ends = _ends(file, key) if key in formats and pa.types.is_floating(stored) else None
+                kinds[key] = moment_type(formats.get(key), *ends) if ends else None
+                if kinds[key] is None and is_moment(formats.get(key)) and ends:
+                    left.append(key)
+            if left:
+                listed = ", ".join(f"{key} ({formats[key]})" for key in left)
+                warnings.warn(
+                    f"These columns in {self.source.name} hold values that don't fit their date or time format, so "
+                    f"they were kept as numbers: {listed}",
+                    stacklevel=4,
+                )
+            fields = [pa.field(key, kinds[key] or file.schema_arrow.field(key).type) for key in names]
+            schema = pa.schema(fields)
+
+            def parts():
+                for batch in file.iter_batches(batch_size=ROWS_IN_GROUP, columns=names):
+                    made = [
+                        moments(batch[key], formats[key], kinds[key]) if kinds[key] else batch[key] for key in names
+                    ]
+                    yield pa.record_batch(made, schema=schema)
+
+            labels = {key: self.about["labels"][key] for key in names}
+            return large.write(parts(), name, schema, labels, formats)
+
     def _schema(self, file, names):
         schema = file.schema_arrow
         if names is None:
             return schema
         return pa.schema([schema.field(name) for name in names], schema.metadata)
+
+
+def _ends(file, name) -> tuple:
+    """The smallest and largest value of a column. None for both if it has only missing ones."""
+    least = most = None
+    for batch in file.iter_batches(batch_size=1_000_000, columns=[name]):
+        found = pc.min_max(batch[name]).as_py()
+        if found["min"] is not None:
+            least = found["min"] if least is None else min(least, found["min"])
+            most = found["max"] if most is None else max(most, found["max"])
+    return least, most
 
 
 def _state(source: Path) -> list:

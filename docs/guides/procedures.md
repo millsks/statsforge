@@ -153,6 +153,10 @@ These are pictures in every format, because Excel and PowerPoint can't draw them
 - Weights, except in `freq`.
 - PROC GLM, CORR, TTEST and others. statsmodels and SciPy have them. If you need one, [say so](https://github.com/millsks/statsforge/issues).
 
+## Tables that are larger than memory
+
+The procedures also take a table on disk, from `on_disk()`. [Work with tables that are larger than memory](large-tables.md) says what each one keeps in memory.
+
 ## How they were checked
 
 | Procedure | Compared with |

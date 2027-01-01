@@ -41,7 +41,7 @@ This keeps a Parquet copy in the team folder, and everyone on the team uses it f
 | Convert, once | | 33 seconds |
 
 - **When the SAS file changes,** the next read makes a new copy, so that one read is slow. You can leave `convert()` in a notebook, because it does nothing if the copy is up to date.
-- **Files that are too large for memory** can still be converted. Then read only the columns you need.
+- **Files that are too large for memory** can still be converted. Then read only the columns you need, or [work from disk](large-tables.md).
 - **Readers** use copies but can't make them. If the SAS file has changed since, their reads use the SAS file until a member reads it or converts it again.
 - **A file marked with the wrong encoding** can be converted with the right one: `convert(encoding="windows-1252")`. Later reads don't have to repeat it.
 

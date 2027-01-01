@@ -4,6 +4,7 @@ pyreadstat does the reading. This adds what it leaves out: dates in every SAS da
 more encodings, labels only when they're complete, and errors that say what to do.
 """
 
+import math
 import re
 import warnings
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyreadstat
 
 from .database import DataError
@@ -45,6 +47,8 @@ _TIMES = set("TIME TIMEAMPM HHMM HOUR MMSS TOD NLTIME IS8601TM B8601TM E8601TM".
 # Python dates run from year 1 to 9999. These are seconds from the start of 1960, where SAS begins.
 _FIRST = (date.min - date(1960, 1, 1)).days * 86400
 _LAST = ((date.max - date(1960, 1, 1)).days + 1) * 86400
+
+DAYS_TO_1970 = (date(1960, 1, 1) - date(1970, 1, 1)).days
 
 # Encodings that pyreadstat gets wrong or can't open everywhere: the code in the file, the name SAS
 # uses, and Python's name. With no Python name, only plain English letters can be read.
@@ -253,6 +257,42 @@ def _convert_dates(result: SasFile, name: str) -> bool:
         moments = moments.dt.date.astype(object).where(~blank, None)
     result.frame[name] = moments
     return True
+
+
+def is_moment(sas_format) -> bool:
+    return format_name(sas_format) in _DAYS | _DATETIMES | _TIMES
+
+
+def moment_type(sas_format, least: float | None, most: float | None) -> pa.DataType | None:
+    """What a whole column becomes, by its smallest and largest value. The same rules as for a table in memory."""
+    kind = format_name(sas_format)
+    if not is_moment(sas_format):
+        return None
+    if kind in _TIMES:
+        if least is None or (least >= 0 and most < 86400):
+            return pa.time64("us")
+        return None if kind == "TOD" else pa.duration("us")
+    scale = 1 if kind in _DATETIMES else 86400
+    if least is not None:
+        ends = [least, most] if kind in _DATETIMES else [math.floor(least), math.floor(most)]
+        if ends[0] * scale < _FIRST or ends[1] * scale >= _LAST:
+            return None
+    return pa.timestamp("us") if kind in _DATETIMES else pa.date32()
+
+
+def moments(numbers: pa.Array, sas_format, kind: pa.DataType) -> pa.Array:
+    """A part of such a column."""
+    values = numbers.to_numpy(zero_copy_only=False)
+    blank = np.isnan(values)
+    if pa.types.is_date32(kind):
+        days = np.where(blank, 0, np.floor(values)).astype("int32") + DAYS_TO_1970
+        return pa.array(days.astype("int32"), pa.int32(), mask=blank).view(pa.date32())
+    micro = np.round(np.where(blank, 0, values) * 1e6).astype("int64")
+    if pa.types.is_time64(kind):
+        micro = np.minimum(micro, 86_400_000_000 - 1)
+    elif pa.types.is_timestamp(kind):
+        micro = micro + DAYS_TO_1970 * 86_400_000_000
+    return pa.array(micro, pa.int64(), mask=blank).view(kind)
 
 
 def _count(seconds, blank) -> np.ndarray:
