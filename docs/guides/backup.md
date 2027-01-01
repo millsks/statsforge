@@ -8,7 +8,7 @@ Statsforge doesn't make backups. Your company's own tools do that, for the datab
 | --- | --- | --- |
 | Team tables | The team schemas in PostgreSQL | Gone |
 | People's files | The claims called `home-<person>` | Gone |
-| Team files, formats and report styles | The claims called `team-<organization>--<team>` | Gone |
+| Team files, formats, report styles and [saved tasks](analyze.md#save-a-task-and-run-it-again) | The claims called `team-<organization>--<team>` | Gone |
 | Team packages | The claim `statsforge-team-packages` | Gone. Projects that use them can't be installed again. |
 | [Scheduled jobs](jobs.md) | The tables that start with `statsforge_job`, in the `statsforge` schema in PostgreSQL | Gone, with their code, schedules, approvals and logs. So are [releases](staging.md), but your pipeline can send them again. |
 | [Descriptions of tables](catalog.md) | The table `statsforge_catalog`, in the same schema | Gone, unless you have saved them as a file |
