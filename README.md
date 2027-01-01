@@ -42,7 +42,13 @@ pip install statsforge
 statsforge scan path/to/programs --report scan.md
 ```
 
-The [guide](docs/guides/scan-sas-programs.md) explains the report. It's the only part published so far. You can already [build the other packages](docs/guides/install.md) and install the whole platform from them.
+The [guide](docs/guides/scan-sas-programs.md) explains the report. The same command can also [write a first Python version](docs/guides/draft-python.md) of each program, and marks what a person has to convert:
+
+```
+statsforge draft path/to/programs --to drafts
+```
+
+This package is the only part published so far. You can already [build the other packages](docs/guides/install.md) and install the whole platform from them.
 
 ## Python versions
 

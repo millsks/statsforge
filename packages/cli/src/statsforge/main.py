@@ -81,6 +81,27 @@ def _scan(args) -> int:
     return 0
 
 
+def _draft(args) -> int:
+    from .draft import program
+
+    if not args.programs.exists():
+        raise project.ProjectError(f"{args.programs} doesn't exist.")
+    drafts, kept = program.write(args.programs, args.to, args.replace)
+    if not drafts:
+        raise project.ProjectError(f"No .sas files in {args.programs}.")
+    for made in drafts:
+        if made.error:
+            print(f"{made.name}: can't be read. {made.error}")
+            continue
+        left = f", {len(made.marked)} to do by hand" if made.marked else ""
+        print(f"{made.name}: {made.done} of {made.steps} steps converted{left}")
+    for file in kept:
+        print(f"Left alone, because it has changes: {file}. Use --replace to write it again.")
+    print(f"\nEverything to do and to check is in {args.to / 'README.md'}")
+    print("These are drafts. Review them, and compare the results with SAS before you use them.")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="statsforge")
     parser.add_argument("--version", action="version", version=f"statsforge {metadata.version('statsforge')}")
@@ -109,6 +130,11 @@ def main(argv=None):
     look.add_argument("folder", type=Path)
     look.add_argument("--report", type=Path, help="save the details to a .md or .csv file")
 
+    drafted = commands.add_parser("draft", help="write a first Python version of SAS programs, with a test for each")
+    drafted.add_argument("programs", type=Path, help="one .sas file, or a folder of them")
+    drafted.add_argument("--to", type=Path, default=Path("drafts"), help="folder for the drafts")
+    drafted.add_argument("--replace", action="store_true", help="also write over drafts that somebody has changed")
+
     jobs = commands.add_parser("job", help="run a scheduled job from another scheduler, such as Autosys")
     job.add_options(jobs.add_subparsers(dest="action", required=True).add_parser("run", help="run one and wait"))
 
@@ -130,6 +156,8 @@ def main(argv=None):
     try:
         if args.command == "scan":
             return _scan(args)
+        if args.command == "draft":
+            return _draft(args)
         if args.command == "job":
             return job.run(args)
         if args.command == "release":

@@ -35,7 +35,7 @@ The hardest thing a program uses sets its effort. The report lists every reason.
 
 A PROC that the scanner doesn't know counts as moderate. The effort helps you plan and choose a first program. It isn't a time estimate: a long program made of easy steps can still take a while.
 
-To start on one, see [Convert SAS programs](convert-sas-programs.md). To keep track of all of them, [add the report to your team's list](retire-sas-programs.md).
+To start on one, [write a draft in Python](draft-python.md), and see [Convert SAS programs](convert-sas-programs.md). To keep track of all of them, [add the report to your team's list](retire-sas-programs.md).
 
 ## Before you share a report
 
