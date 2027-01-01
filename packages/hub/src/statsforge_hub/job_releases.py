@@ -14,8 +14,9 @@ from dataclasses import dataclass, field
 
 from .apps import check_app
 from .claims import is_slug
+from .forms import check_form
 from .job_options import check, check_code
-from .job_store import APP, JOB, JobStore, now
+from .job_store import APP, FORM, JOB, JobStore, now
 from .jobs import JobError, next_time
 from .settings import Settings, Team
 
@@ -26,6 +27,8 @@ OPTIONS = {
     *("file", "schedule", "time_zone", "parameters", "pack", "retries", "retry_minutes", "late_after", "notify"),
     *("after", "only_in", "project"),
 }
+FORM_OPTIONS = {"file", "title", "parameters", "pack", "project", "only_in", "share", "time_zone", "ask"}
+KINDS = {"jobs": (JOB, "a job", OPTIONS), "apps": (APP, "an app", APP_OPTIONS), "forms": (FORM, "a form", FORM_OPTIONS)}
 WAITING, LIVE, REPLACED, REJECTED = "waiting", "live", "replaced", "rejected"
 
 
@@ -52,37 +55,40 @@ def unpack(bundle: bytes) -> dict[str, bytes]:
 
 
 def read_manifest(files: dict[str, bytes], environment: str) -> tuple[str, dict[str, dict]]:
-    """The release's name, and the jobs and apps that it has in this environment. Apps have a ``kind`` that says so."""
+    """The release's name, and the jobs, apps and forms that it has in this environment, each with its ``kind``."""
     if MANIFEST not in files:
         raise JobError(f"There is no {MANIFEST} in the release.")
     try:
         content = tomllib.loads(files[MANIFEST].decode())
     except ValueError as error:
         raise JobError(f"{MANIFEST}: {error}") from None
-    if unknown := set(content) - {"name", "jobs", "apps", "environments"}:
+    if unknown := set(content) - {"name", *KINDS, "environments"}:
         raise JobError(f"{MANIFEST}: unknown setting {', '.join(sorted(unknown))}")
     name, places = content.get("name"), content.get("environments", {})
-    jobs, apps = content.get("jobs", {}), content.get("apps", {})
+    tables = {what: content.get(what, {}) for what in KINDS}
     if not is_slug(name):
         raise JobError(f"{MANIFEST}: set name, with lowercase letters, numbers and single hyphens")
-    if not all(isinstance(one, dict) for one in (jobs, apps, places, *jobs.values(), *apps.values(), *places.values())):
-        raise JobError(f"{MANIFEST}: write jobs as [jobs.<name>] and [environments.<name>.jobs.<name>], and apps alike")
-    if both := jobs.keys() & apps.keys():
-        raise JobError(f"{MANIFEST}: {', '.join(sorted(both))} can't be a job and an app")
+    written = all(isinstance(one, dict) for one in (*tables.values(), places))
+    if not written or not all(isinstance(one, dict) for table in (*tables.values(), places) for one in table.values()):
+        raise JobError(
+            f"{MANIFEST}: write jobs as [jobs.<name>] and [environments.<name>.jobs.<name>], and apps and forms alike"
+        )
+    names = [one for table in tables.values() for one in table]
+    if twice := {one for one in names if names.count(one) > 1}:
+        raise JobError(f"{MANIFEST}: {', '.join(sorted(twice))} can only be one of a job, an app and a form")
     for where, place in places.items():
-        for kind, known in (("jobs", jobs), ("apps", apps)):
+        for kind, known in tables.items():
             for job, changes in place.get(kind, {}).items():
                 if job not in known:
-                    a_what = "a job" if kind == "jobs" else "an app"
-                    raise JobError(f"{MANIFEST}: environments.{where} changes {job!r}, which isn't {a_what}")
+                    raise JobError(f"{MANIFEST}: environments.{where} changes {job!r}, which isn't {KINDS[kind][1]}")
                 if {"file", "project", "only_in"} & set(changes):  # or production could run what nobody tested
                     one = f"environments.{where}.{kind}.{job}"
                     raise JobError(f"{MANIFEST}: {one} can't change file, project or only_in")
     found, here = {}, places.get(environment, {})
-    every = [(JOB, job, options, here.get("jobs", {}).get(job, {})) for job, options in jobs.items()]
-    every += [(APP, app, options, here.get("apps", {}).get(app, {})) for app, options in apps.items()]
-    for kind, job, options, changes in every:
-        if unknown := {*options, *changes} - (OPTIONS if kind == JOB else APP_OPTIONS):
+    every = [(what, job, options) for what, table in tables.items() for job, options in table.items()]
+    for what, job, options in every:
+        changes, (kind, _, allowed) = here.get(what, {}).get(job, {}), KINDS[what]
+        if unknown := {*options, *changes} - allowed:
             raise JobError(f"{MANIFEST}: {job} has an unknown setting {', '.join(sorted(unknown))}")
         if environment not in options.get("only_in", [environment]):
             continue
@@ -133,6 +139,7 @@ COMPARED = (
     "title",
     "shared",
     "always_on",
+    "ask",
 )
 
 
@@ -180,17 +187,19 @@ def _values(name, options, combined, files, team, settings) -> dict:
     own |= _own_packages(options["project"], files, team, settings) if "project" in options else {}
     if options["kind"] == APP:
         return check_app(name, options, team, settings) | code | own
+    if options["kind"] == FORM:
+        return check_form(name, options, team, settings) | code | own
     after = options.get("after", [])
     asked = options | {"after": [after] if isinstance(after, str) else after}
     if isinstance(asked.get("notify"), str):
         asked["notify"] = [asked["notify"]]
-    usual = {"kind": JOB, "title": "", "shared": False, "always_on": False}
+    usual = {"kind": JOB, "title": "", "shared": False, "always_on": False, "ask": []}
     return check(name, asked, team, settings, combined) | usual | code | own
 
 
 def everything(store: JobStore, team: Team) -> dict[str, dict]:
-    """The team's jobs and apps, by name. No two can have the same one."""
-    return {one["name"]: one for kind in (JOB, APP) for one in store.jobs(team.key, kind)}
+    """The team's jobs, apps and forms, by name. No two can have the same one."""
+    return {one["name"]: one for kind in (JOB, APP, FORM) for one in store.jobs(team.key, kind)}
 
 
 def _own_packages(project, files: dict[str, bytes], team: Team, settings: Settings) -> dict:

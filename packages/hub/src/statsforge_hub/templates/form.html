@@ -1,0 +1,85 @@
+{% extends "page.html" %}
+{% block title %}{{ form.title }} - Statsforge{% endblock title %}
+{% block main %}
+  <div class="container" style="max-width: 46rem">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-0">{{ form.title }}</h1>
+        <div class="small text-secondary">A report from {{ team.title }}. <a href="{{ pages }}">All pages</a></div>
+      </div>
+      {% if may_take_down %}
+        <form method="post" action="{{ place }}/take-down">
+          <input type="hidden" name="_xsrf" value="{{ xsrf }}">
+          <button class="btn btn-sm btn-outline-danger" type="submit">Take down</button>
+        </form>
+      {% endif %}
+    </div>
+    {% if message %}<div class="alert alert-warning" role="alert">{{ message }}</div>{% endif %}
+    {% if problems %}<div class="alert alert-danger" role="alert">
+      <strong>The report didn't run.</strong> Look again at:
+      <ul class="mb-0">{% for one in questions if one.name in problems %}
+        <li><a href="#{{ ask }}{{ one.name }}">{{ one.label }}</a>: {{ problems[one.name] }}</li>{% endfor %}</ul></div>{% endif %}
+    {% for run in going %}<div class="alert alert-info" role="status">
+      You have one running. <a href="{{ place }}/results/{{ run.id }}">Go to it</a></div>{% endfor %}
+    <form method="post" action="{{ place }}" novalidate>
+      <input type="hidden" name="_xsrf" value="{{ xsrf }}">
+      {% for one in questions %}
+        {% set id = ask ~ one.name %}
+        {% set about %}id="{{ id }}" name="{{ id }}"{% if not one.optional %} required{% endif
+          %}{% if one.help or one.name in problems %} aria-describedby="{% if one.help %}{{ id }}-help{% endif %}{% if one.name in problems %} {{ id }}-problem{% endif %}"{% endif
+          %}{% if one.name in problems %} aria-invalid="true"{% endif %}{% endset %}
+        {% set wrong = " is-invalid" if one.name in problems else "" %}
+        <div class="mb-3">
+          {% if one.type == "yes_no" %}
+            <div class="form-check">
+              <input type="checkbox" class="form-check-input{{ wrong }}" value="yes" id="{{ id }}" name="{{ id }}"
+                {% if one.help %}aria-describedby="{{ id }}-help"{% endif %}{% if one.value %} checked{% endif %}>
+              <label class="form-check-label" for="{{ id }}">{{ one.label }}</label>
+            </div>
+          {% elif one.many %}
+            <fieldset id="{{ id }}" tabindex="-1"{% if one.help or one.name in problems %} aria-describedby="{% if one.help %}{{ id }}-help{% endif %}{% if one.name in problems %} {{ id }}-problem{% endif %}"{% endif %}>
+              <legend class="form-label fs-6 mb-1">{{ one.label }}{% if one.optional %} <span class="text-secondary">(optional)</span>{% endif %}</legend>
+              <div class="border rounded px-3 py-2{% if wrong %} border-danger{% endif %}" style="max-height: 14rem; overflow-y: auto">
+                {% for value, label in one.options %}
+                  <div class="form-check">
+                    <input type="checkbox" class="form-check-input" id="{{ id }}-{{ loop.index }}" name="{{ id }}" value="{{ value }}"{% if value | string in one.value %} checked{% endif %}>
+                    <label class="form-check-label" for="{{ id }}-{{ loop.index }}">{{ label }}</label>
+                  </div>
+                {% endfor %}
+              </div>
+            </fieldset>
+          {% else %}
+            <label class="form-label mb-1" for="{{ id }}">{{ one.label }}{% if one.optional %}
+              <span class="text-secondary">(optional)</span>{% endif %}</label>
+            {% if one.type == "choice" %}
+              <select class="form-select{{ wrong }}" {{ about }}>
+                {% if one.optional or not one.value %}<option value="">{% if one.optional %}No choice{% else %}Choose one{% endif %}</option>{% endif %}
+                {% for value, label in one.options %}<option value="{{ value }}"{% if value | string in one.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select>
+            {% elif one.type == "date" %}
+              <input type="date" class="form-control{{ wrong }}" {{ about }} value="{{ one.value | first | default("") }}"
+                {% if one.min %}min="{{ one.min }}"{% endif %} {% if one.max %}max="{{ one.max }}"{% endif %}>
+            {% elif one.type == "number" %}
+              <input type="text" inputmode="{{ "numeric" if one.whole else "decimal" }}" class="form-control{{ wrong }}" {{ about }} value="{{ one.value | first | default("") }}">
+            {% else %}
+              <input type="text" class="form-control{{ wrong }}" {{ about }} value="{{ one.value | first | default("") }}" maxlength="{{ one.max_length }}">
+            {% endif %}
+          {% endif %}
+          {% if one.name in problems %}<div class="invalid-feedback d-block" id="{{ id }}-problem">{{ problems[one.name] }}</div>{% endif %}
+          {% if one.help %}<div class="form-text" id="{{ id }}-help">{{ one.help }}</div>{% endif %}
+        </div>
+      {% endfor %}
+      <button class="btn btn-primary" type="submit">Run report</button>
+    </form>
+    {% if kept %}
+      <h2 class="h5 mt-5">Your earlier results</h2>
+      <p class="small text-secondary">Only you can see these.</p>
+      <ul class="list-group mb-4">
+        {% for one in kept %}
+          <li class="list-group-item"><a href="{{ place }}/results/{{ one.run }}">{{ one.title }}, {{ one.created.strftime("%Y-%m-%d %H:%M") }} UTC</a>
+            <div class="small text-secondary">{% for label, value in one.said %}{{ label }}: {{ value }}{% if not loop.last %} &middot; {% endif %}{% endfor %}</div></li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </div>
+{% endblock main %}

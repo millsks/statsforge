@@ -16,6 +16,8 @@ from statsforge_hub.catalog import CatalogStore
 from statsforge_hub.catalog_api import handlers as catalog_handlers
 from statsforge_hub.database import before_start, hub_address
 from statsforge_hub.dburl import HubDatabaseError, check_schema
+from statsforge_hub.forms import Forms, Results
+from statsforge_hub.forms_api import handlers as form_handlers
 from statsforge_hub.git_accounts import GitAccounts
 from statsforge_hub.git_api import handlers as git_handlers
 from statsforge_hub.history import HistoryStore
@@ -180,6 +182,8 @@ def start_scheduler(app):
     schedulers[0].history = history
     pages = schedulers[0].pages = PageStore(c.JupyterHub.db_url)
     schedulers[0].apps = Apps(schedulers[0], app.cookie_secret)
+    schedulers[0].forms = Forms(schedulers[0], Results(c.JupyterHub.db_url))
+    schedulers[0].tidy.append(schedulers[0].forms.forget_old)
     usage = schedulers[0].usage = Usage(c.JupyterHub.db_url, settings)
     usage.apps = schedulers[0].apps.teams_running
     usage.start(app.users)
@@ -195,6 +199,7 @@ def start_scheduler(app):
         *sbom_handlers(schedulers[0], history, sboms),
         *page_handlers(schedulers[0], pages),
         *app_handlers(schedulers[0], pages),
+        *form_handlers(schedulers[0], pages),
         *catalog_handlers(schedulers[0], CatalogStore(c.JupyterHub.db_url)),
         *program_handlers(schedulers[0], ProgramStore(c.JupyterHub.db_url)),
         *usage_handlers(schedulers[0], usage),

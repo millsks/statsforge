@@ -48,6 +48,17 @@ class AppLimits:
 
 
 @dataclass(frozen=True)
+class FormLimits:
+    """What the reports that a team's readers run may use. These have places of their own too."""
+
+    max_running: int = 2  # at once, and 0 turns them off. Others wait.
+    max_minutes: float = 15
+    keep_days: float = 7  # how long a reader can open a result again
+    mem_limit: str = "2G"
+    cpu_limit: float = 1
+
+
+@dataclass(frozen=True)
 class JobAccount:
     """What a team's scheduled jobs run as: a client of its own at the identity provider."""
 
@@ -61,6 +72,7 @@ class JobAccount:
     releases_only: bool = False  # nobody can make or change a job by hand
     release_approval: bool = False  # someone has to approve each release here too
     apps: AppLimits = AppLimits()
+    forms: FormLimits = FormLimits()
 
 
 @dataclass(frozen=True)
@@ -411,11 +423,11 @@ def _jobs(where: str, team: str, options, email: Email | None, channels: dict) -
         return None
     if not isinstance(options, dict) or set(options) - {
         *("client_id", "max_running", "max_hours", "keep_runs", "notify", "schedulers"),
-        *("releasers", "releases_only", "release_approval", "apps"),
+        *("releasers", "releases_only", "release_approval", "apps", "forms"),
     }:
         raise SettingsError(
             f"{where}: use only client_id, max_running, max_hours, keep_runs, notify, "
-            "schedulers, releasers, releases_only, release_approval and apps"
+            "schedulers, releasers, releases_only, release_approval, apps and forms"
         )
     client = options.get("client_id")
     if not isinstance(client, str) or not client.strip():
@@ -436,24 +448,28 @@ def _jobs(where: str, team: str, options, email: Email | None, channels: dict) -
         whole[name] = options.get(name, False)
         if not isinstance(whole[name], bool):
             raise SettingsError(f"{where}: {name} is true or false")
-    whole["apps"] = _apps(f"{where}.apps", options.get("apps", {}))
+    whole["apps"] = _served(f"{where}.apps", options.get("apps", {}), AppLimits)
+    whole["forms"] = _served(f"{where}.forms", options.get("forms", {}), FormLimits)
     return JobAccount(client, max_hours=_positive(where, options, "max_hours", 12), **whole)
 
 
-def _apps(where: str, options) -> AppLimits:
-    usual = AppLimits()
-    if not isinstance(options, dict) or set(options) - {one.name for one in fields(AppLimits)}:
-        raise SettingsError(f"{where}: use only max_running, idle_minutes, mem_limit, cpu_limit and always_on")
-    most = options.get("max_running", usual.max_running)
+def _served(where: str, options, kind):
+    """The limits of a team's apps or forms."""
+    usual, names = kind(), [one.name for one in fields(kind)]
+    if not isinstance(options, dict) or set(options) - set(names):
+        raise SettingsError(f"{where}: use only {', '.join(names[:-1])} and {names[-1]}")
+    found = {"max_running": options.get("max_running", usual.max_running)}
+    most = found["max_running"]
     if isinstance(most, bool) or not isinstance(most, int) or most < 0:
-        raise SettingsError(f"{where}: max_running is a whole number, and 0 turns apps off")
-    always = options.get("always_on", False)
-    if not isinstance(always, bool):
-        raise SettingsError(f"{where}: always_on is true or false")
-    memory = options.get("mem_limit", usual.mem_limit)
-    _memory(where, "mem_limit", memory)
-    numbers = {name: _positive(where, options, name, getattr(usual, name)) for name in ("idle_minutes", "cpu_limit")}
-    return AppLimits(most, mem_limit=memory, always_on=always, **numbers)
+        raise SettingsError(f"{where}: max_running is a whole number, and 0 turns them off")
+    if "always_on" in names:
+        found["always_on"] = options.get("always_on", False)
+        if not isinstance(found["always_on"], bool):
+            raise SettingsError(f"{where}: always_on is true or false")
+    found["mem_limit"] = options.get("mem_limit", usual.mem_limit)
+    _memory(where, "mem_limit", found["mem_limit"])
+    rest = [name for name in names if name not in found]
+    return kind(**found, **{name: _positive(where, options, name, getattr(usual, name)) for name in rest})
 
 
 def _resources(where: str, team: dict) -> dict:

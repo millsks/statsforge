@@ -13,6 +13,7 @@ from tornado import web
 
 from . import audit
 from .claims import PLATFORM_GROUP, VIEWER, is_slug
+from .job_store import APP, FORM
 from .jobs import claims_in
 from .jobs_api import _Handler
 from .launch import has_write_role
@@ -111,7 +112,7 @@ class Page(_Pages):
 
 class _Shown(BaseHandler):
     def initialize(self, scheduler, pages: PageStore):
-        self.statsforge, self.pages, self.live = scheduler.settings.current, pages, scheduler.apps
+        self.statsforge, self.pages, self.live = scheduler.settings.current, pages, (scheduler.apps, scheduler.forms)
 
     async def prepare(self):
         self.traced = True
@@ -143,14 +144,14 @@ class _Shown(BaseHandler):
 
 
 class Overview(_Shown):
-    async def apps_of(self, team: str) -> list[dict]:
-        """Live apps. If nobody can say what the team's account may see, they aren't shown."""
+    async def served_by(self, team: str, kind: str, served) -> list[dict]:
+        """Live apps or forms. If nobody can say what the team's account may see, they aren't shown."""
         found = []
-        for app in self.live.store.apps([team]) if self.live else ():
+        for app in served.store.apps([team], kind) if served else ():
             try:
-                found += [app] if await self.live.may_open(app, self.reader) else []
+                found += [app] if await served.may_open(app, self.reader) else []
             except Exception as error:
-                self.log.warning("Can't tell who may open the app %s of %s: %s", app["name"], team, error)
+                self.log.warning("Can't tell who may open the %s %s of %s: %s", kind, app["name"], team, error)
         return found
 
     @web.authenticated
@@ -159,9 +160,9 @@ class Overview(_Shown):
         keys = sorted(key for key in reader.teams if self.statsforge.team(key))
         for key in keys:
             found = [page for page in self.pages.of([key]) if reader.may_open(page)]
-            apps = await self.apps_of(key)
-            if found or apps:
-                teams.append({"about": self.statsforge.team(key), "pages": found, "apps": apps})
+            apps, forms = [await self.served_by(key, *one) for one in zip((APP, FORM), self.live, strict=True)]
+            if found or apps or forms:
+                teams.append({"about": self.statsforge.team(key), "pages": found, "apps": apps, "forms": forms})
         self.set_header("Cache-Control", "no-store")
         self.finish(await self.render_template("pages.html", teams=teams, place=self.place))
 

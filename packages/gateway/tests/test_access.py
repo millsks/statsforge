@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from statsforge_gateway.access import AccessDenied, Caller, HubClient, decide, find_target, is_app
+from statsforge_gateway.access import AccessDenied, Caller, HubClient, answers_readers, decide, find_target
 from statsforge_hub.settings import load_settings
 from tornado.httpclient import HTTPClientError
 
@@ -39,7 +39,7 @@ def test_an_app_can_only_read():
         identity = IDENTITY | {"name": account, "scopes": [f"access:servers!server={account}/{server}"]}
         running = {"ready": True, "user_options": {"team": FRAUD}}
         found = decide(identity, changed(USER, name=account, servers={server: running}))
-        assert found.can_write is writes and is_app(found) is not writes
+        assert found.can_write is writes and answers_readers(found) is not writes
     # Nobody else gets that by naming a session so.
     identity = IDENTITY | {"scopes": ["access:servers!server=ana/app-x"]}
     assert decide(identity, changed(USER, servers={"app-x": running})).can_write

@@ -136,6 +136,7 @@ Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a vis
 - [Retire SAS programs](docs/guides/retire-sas-programs.md): a list of each team's programs, with evidence and approvals
 - [Published pages](docs/guides/published-pages.md): share finished results with people who don't write code
 - [Live apps](docs/guides/live-apps.md): let them ask questions of their own, and get answers from your Python
+- [Forms](docs/guides/forms.md): let them run a report with their own choices, without seeing any code
 - [The page for administrators](docs/guides/platform-page.md): who is running what, and how teams are set up
 - [Packages and vulnerabilities](docs/guides/sboms.md): SBOMs for a run, a release or the whole platform
 

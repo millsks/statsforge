@@ -31,10 +31,10 @@ from sqlalchemy import (
 from tornado.ioloop import PeriodicCallback
 
 from .job_access import is_account
-from .job_store import FAILED, add_columns, now
+from .job_store import APP, FAILED, FORM, JOB, add_columns, now
 from .settings import Settings, Team, amount
 
-SESSION, JOB, APP = "session", "job", "app"
+SESSION = "session"  # the other kinds are those of runs
 EVERY = 60  # seconds between looks
 MEASURE_AGAIN = timedelta(hours=20)  # a folder's size, once a day
 GIVE_UP = 3600  # seconds until another session is asked for it
@@ -67,6 +67,7 @@ TEAMS = Table(
 HEAD = (
     *("day", "organization", "team", "people", "session_hours", "reserved_gb_hours", "most_sessions"),
     *("most_memory_bytes", "job_runs", "failed_runs", "job_hours", "folder_bytes", "database_bytes", "app_hours"),
+    "form_hours",
 )
 
 
@@ -116,7 +117,9 @@ class Usage:
         if team is None or not run["started"]:
             return
         with self.engine.begin() as connection:
-            self._spend(connection, team, JOB, "", max(0.0, (now() - run["started"]).total_seconds()))
+            self._spend(connection, team, run["kind"], "", max(0.0, (now() - run["started"]).total_seconds()))
+            if run["kind"] != JOB:
+                return
             self._add(connection, TEAMS, {"team": team.key}, {"runs": 1, "failed": int(state == FAILED)})
 
     def reported(self, team: Team, memory: int, folder: int | None) -> bool:
@@ -150,8 +153,8 @@ class Usage:
     def _spend(self, connection, team: Team, kind: str, person: str, seconds: float):
         about = {"team": team.key, "kind": kind, "person": person}
         memory = amount(team.mem_request)
-        if kind == APP:
-            memory = min(memory, amount(team.jobs.apps.mem_limit))
+        if kind in (APP, FORM) and team.jobs:
+            memory = min(memory, amount({APP: team.jobs.apps, FORM: team.jobs.forms}[kind].mem_limit))
         reserved = seconds * memory / GB
         self._add(connection, PEOPLE, about, {"seconds": seconds, "reserved": reserved})
 
@@ -188,7 +191,8 @@ class Usage:
         """What these teams used together. Someone who works in two of them counts once."""
         teams, since = list(teams), today() - timedelta(days=days - 1)
         mine, ours = (PEOPLE.c.team.in_(teams), PEOPLE.c.day >= since), (TEAMS.c.team.in_(teams), TEAMS.c.day >= since)
-        found = {"people": 0, "session_hours": 0.0, "job_hours": 0.0, "app_hours": 0.0, "reserved": 0.0}
+        hours = dict.fromkeys(("session_hours", "job_hours", "app_hours", "form_hours"), 0.0)
+        found = {"people": 0, "reserved": 0.0} | hours
         with self.engine.connect() as connection:
             columns = PEOPLE.c.kind, func.count(distinct(PEOPLE.c.person)), func.sum(PEOPLE.c.seconds)
             wanted = select(*columns, func.sum(PEOPLE.c.reserved)).where(*mine).group_by(PEOPLE.c.kind)

@@ -16,7 +16,7 @@ Count the sessions that run at the same time, not everyone who has access. The [
 
 **The session rows are a calculation, not a measurement.** Each session reserves 0.25 processors and 1 GB, and one in ten is calculating with its full 2 processors and 4 GB. Do the same with your own teams' limits. For teams that calculate all day, count more than one in ten.
 
-Add what scheduled [jobs](jobs.md) need in their busiest hour. Each can use the team's full limits. Also add 2 GB for each [live app](live-apps.md) that runs at the same time.
+Add what scheduled [jobs](jobs.md) need in their busiest hour. Each can use the team's full limits. Also add 2 GB for each [live app](live-apps.md) and each report of a [form](forms.md) that runs at the same time.
 
 **Over 1,000 sessions** work in our test, but everyone starts to notice it. We haven't tried more. [Issue 155](https://github.com/millsks/statsforge/issues/155) is about that.
 

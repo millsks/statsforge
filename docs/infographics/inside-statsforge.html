@@ -510,6 +510,7 @@ const CAN=[
 ['Make reports','Totals, subtotals and charts, saved as Excel, PowerPoint, Word, PDF or HTML.','report.py and its writers'],
 ['Look at data','Open any table in JupyterLab without code, filter it, and copy the Python.','viewer.py'],
 ['Publish a live app','A Panel program answers people in the browser. It runs as the team, and only reads.','apps.py, app_front.py'],
+['Publish a form','People pick a region or a date and run a report, without seeing code. Only they see the result.','forms.py, questions.py, <a href="'+GH+'docs/guides/forms.md">Guide</a>'],
 ['Share code','Publish a team package, the way SAS teams share a macro library. Versions never change.','shared_code.py, team_packages.py'],
 ['Compare with SAS','Match results value by value and save a report as evidence.','compare.py'],
 ['Scan SAS programs','List what programs use and how hard each is to move. This works without the platform.','scan.py'],
@@ -526,7 +527,7 @@ const CAN=[
 ['Upgrade and go back','Commands update a platform folder, check settings and secrets, and put the hub’s database back. Your pipeline does the installing.','platform.py, check.py, database.py'],
 ['Recover from a loss','A guide lists what your backups have to include. CI restores everything into an empty namespace.','<a href="'+GH+'docs/guides/backup.md">Guide</a>, test_restore.py'],
 ['Run on Kubernetes','One namespace, one image, four containers, and a pod for each session.','deploy/k8s, kubernetes.py']];
-const PLAN=[[47,'Menus and forms that write the Python'],[48,'A first draft of Python from SAS code'],[50,'Other databases and warehouses'],[150,'Live apps for people who don’t write code'],[56,'Model registration and monitoring'],[20,'Running on a server without Kubernetes']];
+const PLAN=[[47,'Menus and forms that write the Python'],[50,'Other databases and warehouses'],[56,'Model registration and monitoring'],[20,'Running on a server without Kubernetes']];
 const STOPS=['proxy','hub','data','pack','session','pg','idp'];
 const LANE={b:'Browser',p:'Proxy',h:'Hub',i:'IdP',s:'Session',g:'Data gateway',k:'Package gateway',d:'PostgreSQL',f:'SAS drive',r:'Package source',c:'Kubernetes'};
 // title, lanes, steps [from,to,title,text,code file,function]
@@ -630,6 +631,10 @@ const FILES=[
 ['hub',HU+'sealed.py','The browser rules that keep a published page away from its reader’s sign-in and from the network.','','tests/test_pages_shown.py',1],
 ['sas-compat',SA+'pages.py','Publishes a report, a table or a chart as a page, and takes it down.','publish, share, take_down, published','packages/sas-compat/tests/test_pages.py'],
 ['hub',HU+'programs.py','Follows each SAS program until it is retired, and decides when it may switch to Python.','ProgramStore, cycles, in_a_row, who_worked_on_it','packages/hub/tests/test_programs.py'],
+['hub',HU+'forms.py','Looks after forms: who may run one, and the results, which only their reader can open.','Forms, Results, check_form','packages/hub/tests/test_forms.py',1],
+['hub',HU+'forms_api.py','Where sessions publish forms, people run them, and a run gives back what it found.','ShowForm, ShowResult, ResultFile, OwnForm','tests/test_end_to_end.py',1],
+['hub',HU+'questions.py','What a form may ask, and which answers may reach the program.','check_questions, answers, in_words','packages/hub/tests/test_questions.py',1],
+['sas-compat',SA+'forms.py','Publishes a report that asks its readers something, and gives its program their answers.','publish, chosen, reader, show, choice, date','packages/sas-compat/tests/test_forms.py'],
 ['sas-compat',SA+'apps.py','Publishes a Panel program as a live app, shares it, and takes it down.','publish, share, look, approve, log, take_down','packages/sas-compat/tests/test_apps.py'],
 ['sas-compat',SA+'app_front.py','The door of a live app, in the session that runs it. It asks the hub about each ticket, and seals what the browser gets.','Door, Page, Live, seal','tests/test_apps_shown.py',1],
 ['hub',HU+'programs_api.py','Where sessions and jobs report on SAS programs, and the pages that show them.','Programs, Step, One, Evidence','tests/test_end_to_end.py'],

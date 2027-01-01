@@ -9,8 +9,12 @@ import time
 import warnings
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
+from datetime import time as time_of_day
+from decimal import Decimal
 from urllib.parse import quote
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import requests
@@ -26,6 +30,21 @@ class DataError(Exception):
 
 class LimitedData(UserWarning):
     """The table holds more than you are allowed to see."""
+
+
+def _filters(where) -> list[list]:
+    """As the gateway reads them. Dates and NumPy's numbers come from a form or a table, and JSON has neither."""
+
+    def plain(value):
+        if isinstance(value, list | tuple | set | np.ndarray | pd.Series):
+            return [plain(one) for one in value]
+        if isinstance(value, date | time_of_day | np.datetime64):
+            return (pd.Timestamp(value) if isinstance(value, np.datetime64) else value).isoformat()
+        if isinstance(value, Decimal):
+            return str(value)
+        return value.item() if isinstance(value, np.generic) else value
+
+    return [[plain(one) for one in item] for item in where or []]
 
 
 LIMITS = {
@@ -113,7 +132,7 @@ class DatabaseTable:
 
     def read(self, columns: list[str] | None = None, where: list[tuple] | None = None, limit: int | None = None):
         """Read rows. The database applies the filters, such as ``where=[("region", "=", "EAST")]``."""
-        return self._ask({"columns": columns, "where": [list(item) for item in where or []], "limit": limit})
+        return self._ask({"columns": columns, "where": _filters(where), "limit": limit})
 
     def totals(
         self,
@@ -136,13 +155,13 @@ class DatabaseTable:
             for total in ([totals] if isinstance(totals, str) else totals)
         ]
         groups = [by] if isinstance(by, str) else list(by or [])
-        return self._ask({"by": groups, "stats": pairs, "where": [list(item) for item in where or []], "limit": limit})
+        return self._ask({"by": groups, "stats": pairs, "where": _filters(where), "limit": limit})
 
     def on_disk(self, columns: list[str] | None = None, where: list[tuple] | None = None, limit: int | None = None):
         """The rows in files on the session's disk, for a table that is too large for memory."""
         from . import large
 
-        request = {"columns": columns, "where": [list(item) for item in where or []], "limit": limit}
+        request = {"columns": columns, "where": _filters(where), "limit": limit}
         with self._rows(request) as (reader, _):
             return large.write(reader, self.name, reader.schema)
 

@@ -84,7 +84,7 @@ def pod_settings(
         "mem_guarantee": launch.limits["mem_request"],
         "extra_labels": {
             f"{LABEL}/component": "session",
-            **({f"{LABEL}/{'app' if launch.app else 'job'}-run": launch.job} if launch.job else {}),
+            **({f"{LABEL}/{launch.kind}-run": launch.job} if launch.job else {}),
             f"{LABEL}/organization": team.organization,
             f"{LABEL}/team": team.name,
         },

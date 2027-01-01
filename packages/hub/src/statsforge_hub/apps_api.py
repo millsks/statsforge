@@ -30,27 +30,36 @@ SAID = {
 
 
 class _Apps(_Handler):
+    """Forms are published in the same way, and their handlers only name what differs."""
+
     kind = APP
     readers = "Readers can open apps, but not publish or change them."
+    differs = ("always_on",)
 
     @property
-    def apps(self) -> Apps:
+    def served(self) -> Apps:
         return self.scheduler.apps
+
+    def check(self, name: str, body: dict, team) -> dict:
+        return check_app(name, body, team, self.scheduler.settings)
+
+    def state(self, app: dict) -> str:
+        return state_of(self.served.running(app))
 
     def job(self, team, name) -> dict:
         found = self.store.job(team.key, name)
-        if found and found["kind"] == APP:
+        if found and found["kind"] == self.kind:
             return found
-        raise web.HTTPError(404, f"The team has no app called {name!r}.")
+        raise web.HTTPError(404, f"The team has no {self.kind} called {name!r}.")
 
     async def shown(self, app: dict, team) -> dict:
-        kept = ("name", "title", "file", "pack", "parameters", "shared", "always_on", "enabled", "author", "changed")
-        more = ("release", "approved_by", "code_hash", "project")
-        address = f"{self.scheduler.settings.hub['public_url'].rstrip('/')}/hub/apps/{team.key}/{app['name']}"
+        kept = ("name", "title", "file", "pack", "parameters", "shared", "enabled", "author", "changed")
+        more = ("release", "approved_by", "code_hash", "project", *self.differs)
+        address = f"{self.scheduler.settings.hub['public_url'].rstrip('/')}/hub/{self.kind}s/{team.key}/{app['name']}"
         about = {name: app[name] for name in (*kept, *more)} | {"address": address}
-        about |= {"state": state_of(self.apps.running(app)), "needs": [], "needs_approval_for": []}
+        about |= {"state": self.state(app), "needs": [], "needs_approval_for": []}
         try:
-            about["needs"] = sorted(await self.apps.needs(app, team))
+            about["needs"] = sorted(await self.served.needs(app, team))
             about["needs_approval_for"] = sorted(waits_for_approval(app, await self.account_claims(team)))
         except JobAccessRefused, web.HTTPError:  # the list is still useful
             about["state"] = "the team's job account can't sign in"
@@ -60,7 +69,8 @@ class _Apps(_Handler):
 class AllApps(_Apps):
     async def get(self):
         _, team, _ = self.person(write=False)
-        self.answer({"apps": [await self.shown(app, team) for app in self.store.apps([team.key])], "viewer": VIEWER})
+        found = [await self.shown(app, team) for app in self.store.apps([team.key], self.kind)]
+        self.answer({f"{self.kind}s": found, "viewer": VIEWER})
 
 
 class App(_Apps):
@@ -80,7 +90,7 @@ class App(_Apps):
         body = kept | {option: value for option, value in body.items() if value is not None}
         try:
             check_code(file, code)
-            values = check_app(name, body, team, self.scheduler.settings)
+            values = self.check(name, body, team)
         except JobError as error:
             raise web.HTTPError(400, str(error)) from None
         await self.account_claims(team)  # says now if the account doesn't work
@@ -90,9 +100,9 @@ class App(_Apps):
             self.store.change_job(existing["id"], **values)
         else:
             self.store.add_job(team=team.key, name=name, **values)
-        self.audit("app.publish", author, team, name, code=code_hash)
+        self.audit(f"{self.kind}.publish", author, team, name, code=code_hash)
         if values["shared"] != bool(existing and existing["shared"]):
-            self.audit("app.share", author, team, name, shared=values["shared"])
+            self.audit(f"{self.kind}.share", author, team, name, shared=values["shared"])
         self.scheduler.look_now()  # an earlier version stops
         self.answer(await self.shown(self.job(team, name), team), 200 if existing else 201)
 
@@ -104,14 +114,14 @@ class App(_Apps):
             raise web.HTTPError(400, "share is true or false.")
         if app["shared"] != shared:
             self.store.change_job(app["id"], shared=shared)
-            self.audit("app.share", user, team, name, shared=shared)
+            self.audit(f"{self.kind}.share", user, team, name, shared=shared)
         self.answer(await self.shown(self.job(team, name), team))
 
     async def delete(self, name):
         user, team, _ = self.person()
         app = self.job(team, name)
         await take_down(self.scheduler, app, user)
-        self.audit("app.take-down", user, team, name)
+        self.audit(f"{self.kind}.take-down", user, team, name)
         self.answer({"release": app["release"]})
 
 
@@ -121,7 +131,7 @@ async def take_down(scheduler, app: dict, user: str):
         scheduler.store.change_job(app["id"], enabled=False)
     else:
         scheduler.store.delete_job(app["id"])
-    if run := scheduler.apps.running(app):
+    for run in [run for run in scheduler.store.active() if run["job_id"] == app["id"]]:
         await scheduler.stop(run, user)
 
 
@@ -133,7 +143,7 @@ class AppAction(_Apps, JobAction):
             await self._approve(user, team, groups, app)
         else:
             self.store.change_job(app["id"], enabled=True)
-        self.audit(f"app.{action}", user, team, name)
+        self.audit(f"{self.kind}.{action}", user, team, name)
         self.answer(await self.shown(self.job(team, name), team))
 
 
@@ -141,7 +151,9 @@ class AppLog(_Apps):
     def get(self, name):
         _, team, groups = self.person(write=False)
         app = self.job(team, name)
-        runs = [run for run in self.store.runs(team.key, name, limit=10, kind=APP) if run["job_id"] == app["id"]]
+        runs = [run for run in self.store.runs(team.key, name, limit=50, kind=self.kind) if run["job_id"] == app["id"]]
+        if asked := self.get_query_argument("run", ""):
+            runs = [run for run in runs if run["id"] == asked]
         if not runs:
             self.answer({"log": "", "state": "", "reason": "", "started": None})
             return
@@ -173,25 +185,28 @@ class Admit(_Handler):
 
 
 class _Opened(_Shown):
-    """``scheduler`` has the apps. The rest is as for finished pages."""
+    """``scheduler`` has the apps and forms. The rest is as for finished pages."""
+
+    kind = APP
 
     def initialize(self, scheduler, pages):
         super().initialize(scheduler, pages)
-        self.scheduler, self.store, self.apps = scheduler, scheduler.store, scheduler.apps
+        self.scheduler, self.store, self.apps, self.forms = scheduler, scheduler.store, scheduler.apps, scheduler.forms
 
     @property
     def place(self) -> str:
-        return f"{self.hub.base_url}apps"
+        return f"{self.hub.base_url}{self.kind}s"
 
     async def find_app(self, team: str, name: str) -> dict:
-        app = self.store.job(team, name)
+        app, served = self.store.job(team, name), self.apps if self.kind == APP else self.forms
         try:
-            if app and app["kind"] == APP and await self.apps.may_open(app, self.reader):
+            if app and app["kind"] == self.kind and await served.may_open(app, self.reader):
                 return app
         except (JobAccessRefused, web.HTTPError) as error:
-            self.log.warning("Nobody can open the app %s of %s: %s", name, team, error)
-            raise web.HTTPError(503, "The team's job account can't sign in, so its apps can't open now.") from None
-        raise web.HTTPError(404, NOT_FOUND.replace("page", "app"))
+            self.log.warning("Nobody can open the %s %s of %s: %s", self.kind, name, team, error)
+            why = f"The team's job account can't sign in, so its {self.kind}s can't open now."
+            raise web.HTTPError(503, why) from None
+        raise web.HTTPError(404, NOT_FOUND.replace("page", self.kind))
 
 
 class ShowApp(_Opened):
@@ -228,10 +243,10 @@ class TakeDownApp(_Opened):
     @web.authenticated
     async def post(self, team, name):
         app = self.store.job(team, name)
-        if app is None or app["kind"] != APP or not self.may_take_down(team):
-            raise web.HTTPError(404, NOT_FOUND.replace("page", "app"))
+        if app is None or app["kind"] != self.kind or not self.may_take_down(team):
+            raise web.HTTPError(404, NOT_FOUND.replace("page", self.kind))
         await take_down(self.scheduler, app, self.current_user.name)
-        self.audit("app.take-down", app)
+        self.audit(f"{self.kind}.take-down", app)
         platform = self.get_body_argument("back", "") == "platform"
         self.redirect(f"{self.hub.base_url}{'platform/pages' if platform else 'pages'}")
 

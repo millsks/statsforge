@@ -24,7 +24,7 @@
     <td class="d-none d-md-table-cell">{{ "%.1f" | format(about.reserved) }} GB hours</td>
     <td class="d-none d-md-table-cell">{{ about.runs }}{% if about.failed %}, {{ about.failed }} failed{% endif %}</td>
     <td class="d-none d-md-table-cell">{{ "%.1f" | format(about.job_hours) }}</td>
-    <td class="d-none d-md-table-cell">{{ "%.1f" | format(about.app_hours) }}</td>
+    <td class="d-none d-md-table-cell">{{ "%.1f" | format(about.app_hours + about.form_hours) }}</td>
     <td>{{ size(about.folder) }}</td><td class="d-none d-md-table-cell">{{ size(about.tables) }}</td></tr>
 {% endmacro %}
 {% block main %}
@@ -60,14 +60,14 @@
         {% endcall %}
       {% else %}<p>Nobody has a session open.</p>{% endif %}
       {% if runs %}
-        {% call table("Runs of jobs", ["Job", "Team", "State", "Due", "Running for", "Started by", ""], ["Due", "Running for", "Started by"]) %}
+        {% call table("Runs of jobs and forms", ["Name", "Team", "State", "Due", "Running for", "Started by", ""], ["Due", "Running for", "Started by"]) %}
           {% for run in runs %}
-            <tr><td>{{ run.job_name }}</td><td>{{ run.title }}</td><td>{{ run.state }}</td><td class="d-none d-md-table-cell">{{ run.since }} ago</td>
+            <tr><td>{{ run.job_name }}{% if run.kind == "form" %} <span class="text-secondary">(form)</span>{% endif %}</td><td>{{ run.title }}</td><td>{{ run.state }}</td><td class="d-none d-md-table-cell">{{ run.since }} ago</td>
               <td class="d-none d-md-table-cell">{{ run.running }}</td><td class="d-none d-md-table-cell">{{ run.asked_by or "its schedule" }}</td>
               <td>{{ stop("stop-run/" ~ run.id, "the run of " ~ run.job_name) }}</td></tr>
           {% endfor %}
         {% endcall %}
-      {% else %}<p>No job is running or waiting.</p>{% endif %}
+      {% else %}<p>No job or form is running or waiting.</p>{% endif %}
       {% if apps %}
         {% call table("Live apps", ["App", "Team", "State", "Running for", "Last used", ""], ["Running for"]) %}
           {% for run in apps %}
@@ -92,8 +92,8 @@
         &middot; <a href="{{ place }}/usage.csv?days={{ days }}">Download by day (CSV)</a></p>
       {% for one in usage %}
         {% call table(one.about.title, ["Team", "People", "Session hours", "Most sessions", "Most memory", "Reserved",
-          "Runs", "Job hours", "App hours", "Team folder", "Database"],
-          ["Session hours", "Reserved", "Runs", "Job hours", "App hours", "Database"]) %}
+          "Runs", "Job hours", "App and form hours", "Team folder", "Database"],
+          ["Session hours", "Reserved", "Runs", "Job hours", "App and form hours", "Database"]) %}
           {% for team in one.teams %}{{ used(team.about.title, team.used, team.about) }}{% endfor %}
           {% if one.whole %}{{ used("Together", one.whole, None) }}{% endif %}
         {% endcall %}
@@ -104,7 +104,7 @@
         <dd class="col-sm-9">The most that one session or run used, next to the limit for each. If it's far below the
           limit, the limit can come down. If it's close, people may be running out.</dd>
         <dt class="col-sm-3">Reserved</dt>
-        <dd class="col-sm-9">Memory that was set aside for sessions, runs and apps, times the hours that they ran</dd>
+        <dd class="col-sm-9">Memory that was set aside for sessions, runs, apps and forms, times the hours that they ran</dd>
         <dt class="col-sm-3">Team folder, Database</dt>
         <dd class="col-sm-9">Their size when last measured, about once a day. Object storage and SAS drives aren't
           included.</dd>
@@ -125,13 +125,13 @@
         {% endcall %}
       {% else %}<p>No team has published a page.</p>{% endif %}
       {% if apps %}
-        {% call table("Live apps", ["App", "Team", "Opens for", "Updated", "By", ""], ["Updated", "By"]) %}
+        {% call table("Live apps and forms", ["Title", "Team", "Opens for", "Updated", "By", ""], ["Updated", "By"]) %}
           {% for app in apps %}
-            <tr><td>{{ app.title }}<br><code>{{ app.name }}</code></td><td>{{ seen.teams[app.team].title }}</td>
+            <tr><td>{{ app.title }}{% if app.kind == "form" %} <span class="text-secondary">(form)</span>{% endif %}<br><code>{{ app.name }}</code></td><td>{{ seen.teams[app.team].title }}</td>
               <td>{% if app.enabled %}The team{% if app.shared %}, and its viewers{% endif %}{% else %}Nobody. It was taken down.{% endif %}</td>
               <td class="d-none d-md-table-cell">{{ app.changed.strftime("%Y-%m-%d %H:%M") }} UTC</td>
               <td class="d-none d-md-table-cell">{{ app.author }}{% if app.release %}, in {{ app.release }}{% endif %}</td>
-              <td>{% if app.enabled %}<form method="post" action="{{ base_url }}apps/{{ app.team }}/{{ app.name }}/take-down">
+              <td>{% if app.enabled %}<form method="post" action="{{ base_url }}{{ app.kind }}s/{{ app.team }}/{{ app.name }}/take-down">
                 <input type="hidden" name="_xsrf" value="{{ xsrf }}"><input type="hidden" name="back" value="platform">
                 <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Take down {{ app.title }}">Take down</button>
               </form>{% endif %}</td></tr>

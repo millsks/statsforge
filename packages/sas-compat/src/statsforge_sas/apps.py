@@ -95,16 +95,23 @@ def publish(
 
 def look(name: str) -> App:
     """An app with its code. Look at one before you approve it."""
-    about = _ask("GET", _path(name)).json()
+    return App(*with_code(_ask("GET", _path(name)).json()))
+
+
+def with_code(about: dict) -> tuple[dict, str]:
+    """What the hub says about an app or a form, and its code in a way that people can read."""
     code = base64.b64decode(about.pop("code")).decode("utf-8", "replace")
-    return App(about, _cells(code) if about["file"].endswith(".ipynb") else code)
+    return about, _cells(code) if about["file"].endswith(".ipynb") else code
 
 
 def published():
     """Your team's apps, as a table."""
+    return as_table(_ask("GET", "apps").json()["apps"])
+
+
+def as_table(rows: list[dict]):
     import pandas as pd
 
-    rows = _ask("GET", "apps").json()["apps"]
     columns = [
         "name",
         "title",
