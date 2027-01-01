@@ -13,7 +13,7 @@ To run Statsforge on your own machine, see the [main README](../README.md).
 
 ## Adding to the docs
 
-- Write in Markdown, so pages can be read on GitHub. Only infographics and slides are HTML. Draw diagrams with Mermaid.
+- Write in Markdown, so pages can be read on GitHub. Only infographics are HTML, and only slides are PowerPoint. Draw diagrams with Mermaid.
 - Put a page in the folder that matches its purpose, and add it to the table above.
 - Update the docs in the same pull request as the change they describe.
 - When a decision is made or reversed, update the decision log and the architecture together.

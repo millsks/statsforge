@@ -5,7 +5,7 @@
 Eight slides that ask leadership for a small pilot with one SAS program.
 
 - **[Look at the slides](pilot-proposal.pdf)** (PDF, opens on GitHub)
-- [`pilot-proposal.html`](pilot-proposal.html) is what the PDF is made from. Download it to open it in a browser.
+- **[Download the PowerPoint file](https://github.com/millsks/statsforge/raw/main/docs/slides/pilot-proposal.pptx)** to fill in and present
 
 **Fill in the parts in brackets in a copy of your own, and don't commit it.** What your company pays for SAS, and when its contract ends, don't belong in a public repository.
 
@@ -19,10 +19,9 @@ Eight slides that ask leadership for a small pilot with one SAS program.
 
 ### Change the slides
 
-1. Edit the text in `pilot-proposal.html`. Each slide is a `<section>`.
-2. Open it in Chrome or Edge, choose **Print**, then **Save as PDF**, with background graphics on.
+1. Edit `pilot-proposal.pptx` in PowerPoint.
+2. Save a copy as `pilot-proposal.pdf`.
 3. Commit both files.
 
 - Say that something works only if it does, and keep slide 7 honest about what nobody has tried yet.
 - The colors are [Tempered Steel](../infographics/README.md#colors). The screens on slide 5 are real, with made-up data.
-- The font is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), under the SIL Open Font License.
