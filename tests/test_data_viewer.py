@@ -37,10 +37,13 @@ def lab(tmp_path):
     labels = {"ALERT": "Alert number", "AMOUNT": "Amount in dollars", "REGION": "Region", "OPENED": "Day it was opened"}
     pyreadstat.write_xport(alerts, folder / "alerts.xpt", column_labels=labels, file_format_version=5)
     alerts.head(3).to_parquet(folder / "small.parquet")
+    alerts.head(40).rename(columns=str.lower).drop(columns="opened").to_parquet(folder / "february.parquet")
     (folder / "broken.sas7bdat").write_bytes(b"not a dataset")
     settings = {"fraud": {"kind": "sas", "path": str(folder)}, "warehouse": {"kind": "postgres"}}
     environment = {**os.environ, "HOME": str(tmp_path), "STATSFORGE_LIBRARIES": json.dumps(settings)}
     environment.pop("STATSFORGE_DATA_URL", None)
+    (tmp_path / "team").mkdir()
+    environment["STATSFORGE_TEAM_FOLDER"] = str(tmp_path / "team")
     root = ["--allow-root"] if os.geteuid() == 0 else []
     options = [f"--port={port}", "--no-browser", "--IdentityProvider.token=t", f"--ServerApp.root_dir={tmp_path}/work"]
     with open(tmp_path / "log.txt", "w") as log:
@@ -195,4 +198,84 @@ def test_analyzing_without_code(lab):
         page.locator(".jp-Notebook .jp-OutputArea img").first.wait_for(timeout=90_000)
         picture(page, "analyze-notebook")
         assert not alarms
+        browser.close()
+
+
+def test_saving_a_task_and_running_it_again(lab):
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        page = browser.new_context(viewport={"width": 1280, "height": 1000}).new_page()
+        page.goto(f"{lab}/lab?token=t")
+        page.get_by_role("tab", name="Data libraries").click(timeout=60_000)
+        side = page.locator("#statsforge-data")
+        side.get_by_role("button", name="fraud").click()
+        side.get_by_role("button", name="alerts").click()
+        table = page.locator(".sf-table:visible")
+        page.get_by_text("The first 500 rows").wait_for()
+        table.get_by_label("Column", exact=True).select_option("AMOUNT")
+        table.get_by_label("Condition").select_option(">")
+        table.get_by_label("Value", exact=True).fill("25")
+        table.get_by_role("button", name="Add filter").click()
+        table.get_by_text("AMOUNT is greater than 25").wait_for()
+        table.get_by_role("button", name="Analyze").click()
+        form = table.get_by_role("form", name="Task")
+        form.get_by_label("Task").select_option("totals")
+        form.get_by_role("group", name="Group by").get_by_label("REGION").check()
+        form.get_by_label("Column to add up").select_option("AMOUNT")
+        form.get_by_label("Title").fill("Money by region")
+
+        def save(name, shared=True):
+            table.get_by_role("button", name="Save this task").click()
+            saving = table.get_by_role("form", name="Save this task")
+            saving.get_by_label("Name").fill(name)
+            saving.get_by_label("Share it with the team").set_checked(shared)
+            saving.get_by_role("button", name="Save", exact=True).click()
+
+        save("Monthly money")
+        line = side.get_by_role("button", name="Monthly money fraud.alerts, shared with the team")
+        line.wait_for()
+
+        # After everything is closed, one click runs it again, with its filter.
+        page.goto(f"{lab}/lab?token=t&reset")
+        page.get_by_role("tab", name="Data libraries").click(timeout=60_000)
+        line.click()
+        result = page.frame_locator("iframe[title=Result]")
+        result.get_by_text("Money by region").first.wait_for(timeout=60_000)
+        table.get_by_text("AMOUNT is greater than 25").wait_for()
+        picture(page, "saved-task")
+
+        # Another name that is taken asks first.
+        save("Second")
+        side.get_by_role("button", name="Second").wait_for()
+        save("Monthly money")
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_text("Your team already has a task called Monthly money.").wait_for()
+        dialog.get_by_role("button", name="Replace").click()
+        page.get_by_text("Saved. Your team finds it").last.wait_for()
+
+        # On next month's table, whose columns are written in small letters.
+        side.get_by_role("button", name="fraud", exact=False).first.click()
+        side.get_by_role("button", name="february").click()
+        page.get_by_text("40 rows").wait_for()
+        table.get_by_role("button", name="Analyze").click()
+        table.get_by_label("Saved tasks").select_option(label="Monthly money (team), from fraud.alerts")
+        table.get_by_text("Done.").wait_for()
+        assert "read(columns=['region', 'amount'])" in table.get_by_role("region", name="Python").inner_text()
+
+        # A column that isn't there is said, and nothing runs without a look.
+        form.get_by_label("Task").select_option("freq")
+        save("Just here", shared=False)
+        side.get_by_role("button", name="alerts").first.click()
+        table.get_by_role("button", name="Analyze").click()
+        form.get_by_label("Task").select_option("freq")
+        form.get_by_label("Column to count").select_option("OPENED")
+        save("By day", shared=False)
+        side.get_by_role("button", name="By day").wait_for()
+        side.get_by_role("button", name="february").first.click()
+        table.get_by_label("Saved tasks").select_option(label="By day, from fraud.alerts")
+        table.get_by_text("This table has no column OPENED of the right kind").wait_for()
+
+        table.get_by_role("button", name="Delete").click()
+        dialog.get_by_role("button", name="Delete").click()
+        side.get_by_role("button", name="By day").wait_for(state="detached")
         browser.close()

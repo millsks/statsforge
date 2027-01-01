@@ -17,8 +17,9 @@ def _link_jupyter_server_extension(server):
 
 
 def _load_jupyter_server_extension(server):
-    from . import usage  # it needs Jupyter Server, which people's own projects may not have
+    from . import ending, usage  # it needs Jupyter Server, which people's own projects may not have
 
+    ending.make_sure()
     usage.watch()
     if os.environ.get("STATSFORGE_JOB"):
         try:

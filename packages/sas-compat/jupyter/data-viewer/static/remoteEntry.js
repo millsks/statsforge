@@ -70,11 +70,13 @@
 .sf-data .sf-views button{border-radius:0;margin-left:-1px}
 .sf-data .sf-views button[aria-pressed=true]{background:var(--jp-brand-color1);border-color:var(--jp-brand-color1);color:var(--jp-ui-inverse-font-color1)}
 .sf-task{flex:1;min-height:0;display:flex;flex-wrap:wrap;overflow:auto;border-top:1px solid var(--jp-border-color2)}
-.sf-task form{flex:1 1 260px;max-width:360px;max-height:100%;overflow:auto;box-sizing:border-box;padding:10px 12px;display:flex;flex-direction:column;gap:12px}
+.sf-left{flex:1 1 260px;max-width:360px;max-height:100%;overflow:auto;box-sizing:border-box;padding:10px 12px}
+.sf-left,.sf-task form{display:flex;flex-direction:column;gap:12px}
+.sf-save{display:flex;flex-wrap:wrap;gap:6px}
 .sf-fields{display:contents}
-.sf-task form>label,.sf-fields>label,.sf-task fieldset{display:grid;gap:3px;border:0;margin:0;padding:0;min-width:0}
+.sf-left>label,.sf-task form>label,.sf-fields>label,.sf-task fieldset{display:grid;gap:3px;border:0;margin:0;padding:0;min-width:0}
 .sf-task legend{padding:0 0 3px}
-.sf-fields>label.sf-check{display:flex;align-items:center;gap:6px}
+.sf-fields>label.sf-check,.sf-task form>label.sf-check{display:flex;align-items:center;gap:6px}
 .sf-data .sf-check input,.sf-data .sf-list input{min-height:0;margin:0}
 .sf-task select{width:100%;min-width:0}
 .sf-list{max-height:170px;overflow:auto;border:1px solid var(--jp-border-color1);border-radius:3px;padding:4px 8px;display:grid;gap:4px}
@@ -97,7 +99,7 @@
   };
 
   const activate = async (app) => {
-    const [{ Widget }, { LabIcon }, { MainAreaWidget, Notification }] = await Promise.all(
+    const [{ Widget }, { LabIcon }, { Dialog, MainAreaWidget, Notification, showDialog }] = await Promise.all(
       ['@lumino/widgets', '@jupyterlab/ui-components', '@jupyterlab/apputils'].map(library),
     );
     const server = app.serviceManager.serverSettings;
@@ -114,7 +116,7 @@
         throw error.name === 'AbortError' ? error : new Error('Your session isn’t answering. Try again in a moment.');
       }
       const said = await answer.json().catch(() => ({}));
-      if (!answer.ok) throw new Error(said.message || `Your session answered ${answer.status}.`);
+      if (!answer.ok) throw Object.assign(new Error(said.message || `Your session answered ${answer.status}.`), { status: answer.status });
       return said;
     };
 
@@ -130,12 +132,30 @@
     document.head.append(make('style', { textContent: STYLE }));
     const icon = new LabIcon({ name: 'statsforge:data', svgstr: ICON });
 
+    // --- Tasks that were saved -----------------------------------------------------------------
+
+    const kept = { saved: [], share: false, notes: [] };
+    const told = new Set(); // what to draw again when they change
+    const readKept = async () => {
+      try {
+        Object.assign(kept, await ask('saved-tasks'));
+      } catch (error) {
+        kept.notes = [error.message];
+      }
+      for (const tell of told) tell();
+    };
+    const sure = async (title, body, label) => (await showDialog({ title, body, buttons: [Dialog.cancelButton(), Dialog.warnButton({ label })] })).button.accept;
+
     // --- One table -----------------------------------------------------------------------------
 
     const open = new Map();
-    const show = (from, table) => {
+    const show = (from, table, saved) => {
       const key = JSON.stringify([from, table]);
-      if (open.has(key) && !open.get(key).isDisposed) return app.shell.activateById(open.get(key).id);
+      if (open.has(key) && !open.get(key).tab.isDisposed) {
+        app.shell.activateById(open.get(key).tab.id);
+        if (saved) open.get(key).use(saved);
+        return;
+      }
       const node = make('div', { className: 'sf-data sf-table' });
       const content = new Widget({ node });
       const tab = new MainAreaWidget({ content });
@@ -144,8 +164,8 @@
       tab.title.caption = `${table} in ${from}`;
       tab.title.icon = icon;
       tab.title.closable = true;
-      open.set(key, tab);
-      fill(node, tab, from, table);
+      open.set(key, { tab, ...fill(node, tab, from, table) });
+      if (saved) open.get(key).use(saved);
       app.shell.add(tab, 'main');
       app.shell.activateById(tab.id);
     };
@@ -176,7 +196,13 @@
       const status = make('p', { className: 'sf-status', attributes: { role: 'status' } });
       const notes = make('div');
       const problem = make('div', { attributes: { role: 'alert' } });
-      const tasks = analyze(from, table, where, () => columns);
+      const tasks = analyze(from, table, where, () => columns, async (wanted) => {
+        const before = [...where];
+        if (JSON.stringify(before) === JSON.stringify(wanted)) return true;
+        where.splice(0, Infinity, ...wanted);
+        await load(() => where.splice(0, Infinity, ...before));
+        return JSON.stringify(where) === JSON.stringify(wanted);
+      });
       const turn = (working) => {
         for (const [button, on] of [[toRows, !working], [toTasks, working]]) button.setAttribute('aria-pressed', String(on));
         for (const one of [status, grid, again, copy]) one.hidden = working;
@@ -326,15 +352,22 @@
         }
         list();
       };
-      tab.disposed.connect(() => { asking?.abort(); tasks.stop(); });
-      load();
+      tab.disposed.connect(() => { asking?.abort(); tasks.close(); });
+      const first = load();
       tell();
+      const use = async (saved) => {
+        await first;
+        if (!columns.length) return; // the table can't be read, and it says why
+        turn(true);
+        await tasks.use(saved);
+      };
+      return { use };
     };
 
     // --- Forms that write Python ---------------------------------------------------------------
 
     let forms; // tasks.py says what each one asks
-    const analyze = (from, table, where, columns) => {
+    const analyze = (from, table, where, columns, refilter) => {
       const node = make('div', { className: 'sf-task' });
       const given = {}; // what was chosen, for each task
       let known = ''; // the columns that the form was drawn with
@@ -356,7 +389,105 @@
       const notebook = make('button', { textContent: 'Open in a notebook', on: { click: () => toNotebook() } });
       const copy = make('button', { textContent: 'Copy Python', on: { click: () => copyCode(code) } });
       const made = make('div', { hidden: true }, make('div', { className: 'sf-bar' }, make('h2', { textContent: 'The Python that made this' }), notebook, copy), text);
-      node.append(form, make('div', { className: 'sf-result' }, problem, notes, status, frame, made));
+
+      let loaded; // the saved task that the form was filled with
+      const same = (one, other) => one && other && one.name === other.name && one.shared === other.shared;
+      const fromHere = (one) => one.library === from && one.table === table;
+      const choose = make('select', { on: { change: () => { if (choose.value) use(kept.saved[choose.value]); } } });
+      const later = make('label', { hidden: true }, 'Saved tasks', choose);
+      const title = make('input', { required: true, maxLength: 80 });
+      const team = make('input', { type: 'checkbox' });
+      const share = make('label', { className: 'sf-check' }, team, 'Share it with the team');
+      const fault = make('p', { className: 'sf-problem', hidden: true, attributes: { role: 'alert' } });
+      const saving = make('form', { hidden: true, attributes: { 'aria-label': 'Save this task' }, on: { submit: (event) => { event.preventDefault(); save(); } } },
+        make('label', {}, 'Name', title), share, fault,
+        make('div', { className: 'sf-save' }, make('button', { type: 'submit', textContent: 'Save' }), make('button', { type: 'button', textContent: 'Cancel', on: { click: () => naming(false) } })));
+      const naming = (wanted) => {
+        saving.hidden = !wanted;
+        buttons.hidden = wanted;
+        fault.hidden = true;
+        if (wanted) { title.value = loaded?.name ?? ''; team.checked = kept.share && Boolean(loaded?.shared); title.focus(); } else toSave.focus();
+      };
+      const toSave = make('button', { textContent: 'Save this task', on: { click: () => naming(true) } });
+      const drop = make('button', { textContent: 'Delete', hidden: true, on: { click: async () => {
+        const gone = loaded;
+        if (!await sure('Delete the saved task?', `“${gone.name}” goes away${gone.shared ? ' for everyone on your team' : ''}. Your data stays.`, 'Delete')) return;
+        try {
+          await ask('saved-tasks', { name: gone.name, shared: gone.shared, remove: true });
+          loaded = undefined;
+        } catch (error) {
+          Notification.error(error.message, { autoClose: 5000 });
+        }
+        readKept();
+      } } });
+      const buttons = make('div', { className: 'sf-save' }, toSave, drop);
+      const left = make('div', { className: 'sf-left', hidden: true }, later, form, buttons, saving);
+
+      const save = async (replace) => {
+        const about = { name: title.value.trim(), shared: team.checked, library: from, table, task: task.name, choices: choices(), where };
+        try {
+          await ask('saved-tasks', { ...about, replace: replace ?? Boolean(same(about, loaded)) });
+        } catch (error) {
+          if (error.status === 409 && await sure('Replace the saved task?', `${error.message} Saving this one replaces it.`, 'Replace')) return save(true);
+          fault.textContent = error.message;
+          fault.hidden = false;
+          return;
+        }
+        loaded = structuredClone(about);
+        naming(false);
+        Notification.success(`Saved. ${about.shared ? 'Your team finds it' : 'It’s'} under Saved tasks.`, { autoClose: 3000 });
+        readKept();
+      };
+      const listKept = () => {
+        const group = (label, fits) => {
+          const found = kept.saved.map((one, place) => [one, place]).filter(([one]) => fits(one));
+          return found.length ? [make('optgroup', { label }, ...found.map(([one, place]) => new Option(`${one.name}${one.shared ? ' (team)' : ''}${fromHere(one) ? '' : `, from ${one.library}.${one.table}`}`, place)))] : [];
+        };
+        choose.replaceChildren(new Option('Choose one to run it', ''), ...group('For this table', fromHere), ...group('From other tables', (one) => !fromHere(one)));
+        const place = kept.saved.findIndex((one) => same(one, loaded));
+        choose.value = place < 0 ? '' : String(place);
+        later.hidden = !kept.saved.length;
+        share.hidden = !kept.share;
+        drop.hidden = place < 0 || (loaded.shared && !kept.share);
+      };
+      told.add(listKept);
+
+      // Fill in the form from a saved task, which may be from a table with other columns.
+      const use = async (one) => {
+        await start();
+        if (!task) return;
+        if (asking) stop();
+        const missing = new Set();
+        const match = (name, numbers) => {
+          const all = columns();
+          const found = all.find((each) => each.name === name) ?? all.find((each) => each.name.toLowerCase() === name.toLowerCase());
+          if (found && (!numbers || found.kind === 'number')) return found.name;
+          missing.add(name);
+          return '';
+        };
+        const filters = one.where.map(([name, ...rest]) => [match(name), ...rest]).filter(([name]) => name);
+        task = forms.find((each) => each.name === one.task);
+        pick.value = task.name;
+        delete given[task.name];
+        const chosen = choices();
+        for (const field of task.fields) {
+          const value = one.choices[field.name];
+          if (value === undefined || value === null) continue;
+          if (field.kind === 'columns') chosen[field.name] = value.map((name) => match(name, field.numbers)).filter(Boolean);
+          else if (field.kind === 'column') chosen[field.name] = value && match(value, field.numbers);
+          else chosen[field.name] = Array.isArray(value) ? [...value] : value;
+        }
+        loaded = one;
+        listKept();
+        draw();
+        if (!await refilter(filters)) return; // the message is above the form
+        if (loaded !== one) return;
+        if (!missing.size) return run();
+        changed();
+        problem.replaceChildren(make('p', { className: 'sf-problem', textContent: `This table has no ${missing.size === 1 ? 'column' : 'columns'} ${[...missing].join(', ')} of the right kind, so that part of the task was left out. Check the form and the filters, then click Run.` }));
+      };
+
+      node.append(left, make('div', { className: 'sf-result' }, problem, notes, status, frame, made));
 
       const choices = () => given[task.name] ??= Object.fromEntries(task.fields.map((one) => [one.name, one.kind.endsWith('s') ? [...one.start ?? []] : one.start ?? '']));
       const asked = () => JSON.stringify([task.name, choices(), where]);
@@ -464,8 +595,10 @@
         form.replaceChildren(make('label', {}, 'Task', pick), fields, go);
         known = JSON.stringify(columns());
         draw();
+        listKept();
+        left.hidden = false;
       };
-      return { node, start, stop, changed };
+      return { node, start, stop, changed, use, close: () => { stop(); told.delete(listKept); } };
     };
 
     // --- The side panel ------------------------------------------------------------------------
@@ -551,9 +684,19 @@
         names.replaceChildren(make('li', {}, make('p', { className: 'sf-problem', textContent: error.message, attributes: { role: 'alert' } })));
       }
     };
-    side.append(make('div', { className: 'sf-head' }, make('h2', { textContent: 'Data libraries' }), make('button', { textContent: 'Refresh', on: { click: () => { refresh(); search(true); } } })), find, said, results, names);
+    const keptList = make('ul');
+    const keptPart = make('div', { hidden: true }, make('div', { className: 'sf-head' }, make('h2', { textContent: 'Saved tasks' })), keptList);
+    told.add(() => {
+      keptPart.hidden = !kept.saved.length && !kept.notes.length;
+      keptList.replaceChildren(...kept.saved.map((one) => make('li', {}, make('button', { className: 'sf-row sf-found', on: { click: () => show(one.library, one.table, one) } },
+        make('span', { className: 'sf-name', textContent: one.name }),
+        make('span', { className: 'sf-quiet', textContent: `${one.library}.${one.table}${one.shared ? ', shared with the team' : ''}` })))),
+      ...kept.notes.map((text) => make('li', { className: 'sf-say', textContent: text })));
+    });
+    side.append(make('div', { className: 'sf-head' }, make('h2', { textContent: 'Data libraries' }), make('button', { textContent: 'Refresh', on: { click: () => { refresh(); search(true); readKept(); } } })), find, said, results, names, keptPart);
     app.shell.add(panel, 'left', { rank: 150 });
     refresh();
+    readKept();
   };
 
   const extension = {

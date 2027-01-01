@@ -889,6 +889,16 @@ def test_the_data_viewer_follows_the_same_rules(site):
         assert "Amount in dollars" in made.json()["html"], made.text
         said = in_session(folder, "hal", FRAUD, made.json()["code"] + "print(report.parts[0][1].columns[1].values)")
         assert "[" in said and "Error" not in said, said
+        # Saved for the team, it is a choice that others make with their own access.
+        token = next(one.value for one in browser.cookies if one.name == "_xsrf" and "/user/hal/" in one.path)
+        about = {"library": "warehouse", "table": "alerts", "task": "freq", "choices": {"down": "region"}, "where": []}
+        send = {"url": base + "statsforge/saved-tasks", "headers": {"X-XSRFToken": token}, "timeout": 30}
+        for shared in (True, False):
+            kept = browser.post(json=about | {"name": "Regions", "shared": shared}, **send)
+            assert kept.status_code == 200, kept.text
+        assert browser.post(json=about | {"name": "Regions", "shared": True}, **send).status_code == 409
+        listed = browser.get(base + "statsforge/saved-tasks", timeout=30).json()
+        assert [one["shared"] for one in listed["saved"]] == [False, True] and listed["share"] is True
         assert "doesn't hold numbers" in analyze("alerts", "means", var=["region"]).json()["message"]
         refused = browser.get(base + "statsforge/tables?library=credit", timeout=30)
         assert refused.status_code == 400 and "No library 'credit'" in refused.json()["message"]

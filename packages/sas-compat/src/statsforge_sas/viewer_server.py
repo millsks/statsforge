@@ -11,7 +11,9 @@ from jupyter_server.base.handlers import APIHandler
 from jupyter_server.utils import url_path_join
 from tornado import web
 
+from . import saved_tasks
 from .catalog import WRITTEN, find, write
+from .database import DataError
 from .jobs import JobError
 from .tasks import forms
 
@@ -133,6 +135,32 @@ class TasksHandler(DataHandler):
         await self._answer(request, seconds=TASK_SECONDS)
 
 
+class SavedTasksHandler(APIHandler):
+    """Tasks that someone kept for later. They are files, which may be on a shared drive, so a thread reads them."""
+
+    @web.authenticated
+    async def get(self):
+        found = await asyncio.to_thread(saved_tasks.saved)
+        self.finish(found | {"share": saved_tasks.can_share()})
+
+    @web.authenticated
+    async def post(self):
+        given = self.get_json_body() or {}
+        if not isinstance(given, dict) or not isinstance(given.get("name"), str):
+            raise web.HTTPError(400, "Give the task a name.")
+        name, shared = given["name"], given.get("shared") is True
+        try:
+            if given.get("remove") is True:
+                await asyncio.to_thread(saved_tasks.remove, name, shared)
+            else:
+                await asyncio.to_thread(saved_tasks.save, name, shared, given, given.get("replace") is True)
+        except DataError as error:
+            self.set_status(409 if isinstance(error, saved_tasks.Taken) else 400)
+            self.finish({"message": str(error)})
+            return
+        self.finish({})
+
+
 class Index:
     """What the catalog knows, kept for a few minutes so that a search answers at once."""
 
@@ -211,6 +239,7 @@ def add_viewer(server):
             (url_path_join(base, "statsforge", "tables"), TablesHandler, turns),
             (url_path_join(base, "statsforge", "rows"), RowsHandler, turns),
             (url_path_join(base, "statsforge", "tasks"), TasksHandler, turns),
+            (url_path_join(base, "statsforge", "saved-tasks"), SavedTasksHandler),
             (url_path_join(base, "statsforge", "search"), SearchHandler, index),
             (url_path_join(base, "statsforge", "about"), AboutHandler, index),
         ],
