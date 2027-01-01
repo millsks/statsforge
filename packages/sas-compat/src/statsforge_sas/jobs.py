@@ -370,6 +370,10 @@ def _compared(one: dict) -> str:
         return "the same" + (f", {now}" if now else "")
     if one["result"] == "different":
         return "different" + (f", {then} then and {now} now" if then and now else "")
+    if one["result"] == "unknown":
+        return "can't be compared, because an earlier version of Statsforge read it" + (
+            f", {then} then and {now} now" if then and now else ""
+        )
     return "only the first time" if one["result"] == "missing" else "only this time"
 
 

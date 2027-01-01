@@ -421,7 +421,13 @@ def _side_by_side(earlier: list[dict], later: list[dict], key) -> list[dict]:
     for event in earlier:
         others = left.get(key(event))
         other = others.pop(0) if others else None
-        result = "missing" if other is None else "same" if other["fingerprint"] == event["fingerprint"] else "different"
+        if other is None:
+            result = "missing"
+        elif other["fingerprint"] == event["fingerprint"]:
+            result = "same"
+        else:  # an earlier version can have worked them out in another way, and that says nothing about the data
+            kinds = {one["fingerprint"].rpartition(":")[0] for one in (event, other)}
+            result = "different" if len(kinds) == 1 else "unknown"
         rows = {"rows_then": event["rows"], "rows_now": other["rows"] if other else None}
         found.append({"name": event["name"], "result": result, **rows})
     extra = [event for events in left.values() for event in events]

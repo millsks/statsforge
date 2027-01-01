@@ -1,4 +1,5 @@
-"""The database work. Names are checked and quoted, values are always parameters, and there is no raw SQL.
+"""The database work. Names are checked and quoted, and there is no raw SQL. Values are parameters, or are quoted by
+the PostgreSQL library for a large read.
 
 Two roles serve everyone. Reads always use the read role, and only an approved save uses the
 read/write role. Both can reach every team's schema, so SQL written by a user must never run
@@ -13,15 +14,19 @@ from itertools import batched
 import psycopg
 import pyarrow as pa
 from psycopg import sql
+from psycopg.conninfo import make_conninfo
 from psycopg.types.numeric import FloatLoader
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from .access import Caller
+from .fingerprints import Rows
 from .history import Fingerprint
+from .large_reads import BUSY, LargeReads
 from .rules import TEXT, RequestError, View, quoted, view
 
 log = logging.getLogger("statsforge.gateway")
 BATCH = 20_000
+FEW = 10_000  # rows. For more, a connection of its own is worth it.
 NEW_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 OPERATORS = {"=": "=", "!=": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">=", "like": "LIKE"}
 
@@ -76,15 +81,23 @@ class Database:
         self._statement_ms = statement_seconds * 1000
         self._rules = tuple(rules)
 
+        def in_utf8(url):
+            """Arrow's texts are always UTF-8. PostgreSQL translates them if a database keeps them in another way."""
+            return lambda: make_conninfo(url() if callable(url) else url, client_encoding="UTF8")
+
+        read_url, write_url = in_utf8(read_url), write_url and in_utf8(write_url)
+
         def pool(url):
             check = ConnectionPool.check_connection
             return ConnectionPool(url, min_size=0, max_size=max_connections, timeout=30, open=True, check=check)
 
         self._readers = pool(read_url)
+        self._large = LargeReads(read_url, max_connections)
         self._writers = pool(write_url) if write_url else None
 
     def close(self):
         self._readers.close()
+        self._large.close()
         if self._writers:
             self._writers.close()
 
@@ -97,13 +110,7 @@ class Database:
             with pool.connection() as connection, connection.transaction():
                 connection.adapters.register_loader("numeric", FloatLoader)
                 connection.execute(f"SET TRANSACTION {'READ WRITE' if write else 'READ ONLY'}")
-                # The database sees one role, so this is how its own logs show who was behind it.
-                label = re.sub(r"[^ -~]", "?", f"statsforge {caller.team} {caller.username}")[:63]
-                connection.execute(
-                    "SELECT set_config('application_name', %s, true), set_config('statement_timeout', %s, true), "
-                    "set_config('search_path', 'pg_catalog', true)",
-                    [label, str(self._statement_ms)],
-                )
+                connection.execute(*self._settings(caller))
                 yield connection
         except psycopg.errors.QueryCanceled:
             raise RequestError(408, "That took too long and was stopped.") from None
@@ -116,9 +123,18 @@ class Database:
         except (psycopg.DataError, psycopg.IntegrityError, psycopg.errors.UndefinedFunction) as error:
             raise RequestError(400, error.diag.message_primary or "The data doesn't fit that table.") from None
         except PoolTimeout:
-            raise RequestError(503, "The data gateway is busy, so your turn didn't come. Try again soon.") from None
+            raise RequestError(503, BUSY) from None
         except psycopg.Error as error:
             raise RequestError(503, f"The database couldn't do that ({type(error).__name__}).") from error
+
+    def _settings(self, caller) -> tuple[str, list]:
+        """For one transaction. The database sees one role, so this is how its own logs show who was behind it."""
+        label = re.sub(r"[^ -~]", "?", f"statsforge {caller.team} {caller.username}")[:63]
+        return (
+            "SELECT set_config('application_name', %s, true), set_config('statement_timeout', %s, true), "
+            "set_config('search_path', 'pg_catalog', true)",
+            [label, str(self._statement_ms)],
+        )
 
     def use_rules(self, rules):
         self._rules = tuple(rules)
@@ -231,27 +247,43 @@ class Database:
             totals = isinstance(request, dict) and bool({"by", "stats"} & set(request))
             build = _build_totals if totals else _build_select
             statement, values, fields = build(seen, request)
-            total, fingerprint = 0, Fingerprint()
-            # PostgreSQL uses only one processor for a server-side cursor, which is too slow for totals.
-            with (
-                connection.cursor(name=None if totals else "rows") as cursor,
-                pa.ipc.new_stream(sink, fields, options=pa.ipc.IpcWriteOptions(compression="zstd")) as writer,
-            ):
-                if totals:
-                    found = cursor.stream(statement, values)
-                else:
-                    found = cursor.execute(statement, values)
-                for rows in batched(found, BATCH, strict=False):
-                    columns = [
+            limit = request.get("limit")
+            if totals or (limit is not None and limit <= FEW):
+                return self._read_few(connection, statement, values, fields, totals, sink, max_bytes, seen)
+            # The names are checked and the columns listed, so nothing else can come from a table that changes now.
+            write = psycopg.ClientCursor(connection).mogrify
+            prepared = write(*self._settings(caller)), write(statement, values)
+        with self._large.rows(prepared[:1], prepared[1], fields) as batches:
+            return self._send(batches, fields, sink, max_bytes, seen)
+
+    def _read_few(self, connection, statement, values, fields, totals, sink, max_bytes, seen):
+        """Without a second connection, which is faster for what people look at."""
+        # PostgreSQL uses only one processor for a server-side cursor, which is too slow for totals.
+        with connection.cursor(name=None if totals else "rows") as cursor:
+            found = cursor.stream(statement, values) if totals else cursor.execute(statement, values)
+            batches = (
+                pa.record_batch(
+                    [
                         pa.array(column, type=field.type)
                         for column, field in zip(zip(*rows, strict=True), fields, strict=True)
-                    ]
-                    writer.write_batch(pa.record_batch(columns, schema=fields))
-                    total += len(rows)
-                    fingerprint.add(rows)
-                    if sink.tell() > max_bytes:
-                        raise RequestError(413, "That result is too large. Choose fewer columns or add a filter.")
-            return total, seen, str(fingerprint)
+                    ],
+                    schema=fields,
+                )
+                for rows in batched(found, BATCH, strict=False)
+            )
+            return self._send(batches, fields, sink, max_bytes, seen)
+
+    @staticmethod
+    def _send(batches, fields, sink, max_bytes, seen) -> tuple[int, View, str]:
+        total, fingerprint = 0, Rows()
+        with pa.ipc.new_stream(sink, fields, options=pa.ipc.IpcWriteOptions(compression="zstd")) as writer:
+            for batch in batches:
+                writer.write_batch(batch)
+                total += batch.num_rows
+                fingerprint.add(batch)
+                if sink.tell() > max_bytes:
+                    raise RequestError(413, "That result is too large. Choose fewer columns or add a filter.")
+        return total, seen, str(fingerprint)
 
     def write(self, caller, schema: str, table: str, mode: str, source) -> tuple[int, str]:
         """Save an Arrow stream. It succeeds as a whole or changes nothing. Returns how many rows, and a fingerprint."""
@@ -312,7 +344,7 @@ def _build_select(seen: View, request):
     names = request.get("columns") or list(available)
     if not isinstance(names, list) or not names:
         raise RequestError(400, "columns must be a list of names.")
-    selected = [_value(available, name) for name in names]
+    selected = [_number(available, name) for name in names]
     statement = sql.SQL("SELECT {} FROM {}").format(sql.SQL(", ").join(selected), seen.source)
     conditions, values = _conditions(available, request)
     limit, more = _limit(request)
@@ -376,6 +408,12 @@ def _column(available, name):
 def _value(available, name):
     column = _column(available, name)
     return column if available[name] in _ARROW else sql.SQL("{}::text").format(column)
+
+
+def _number(available, name):
+    """Each kind of number the way Python gets it. A float4 such as 0.1 stays 0.1, and isn't 0.10000000149."""
+    cast = {"numeric": "{}::float8", "float4": "{}::text::float8"}.get(available.get(name), "{}")
+    return sql.SQL(cast).format(_value(available, name))
 
 
 def _comparable(available, name):

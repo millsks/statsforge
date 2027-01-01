@@ -41,6 +41,8 @@ statsforge-spawners = { path = "packages/spawners", editable = true }
 # Runs as its own process, so the hub never needs the team database's credential.
 
 [feature.gateway.dependencies]
+adbc-driver-postgresql = "1.*"  # large reads, as whole columns
+numpy = "*"
 aiohttp = "3.*"
 yarl = "*"
 psycopg = "3.*"

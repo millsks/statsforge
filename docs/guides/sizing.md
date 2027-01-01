@@ -60,23 +60,23 @@ Measured with 300 and 1,000 sessions, where each person read a table about every
 | Totals of a table with 50,000 rows | 0.07 s | 0.5 s |
 | Start a session, apart from JupyterLab itself | 1.8 s | 2.1 s |
 | The hub: processors, memory | 0.15, 160 MB | 0.4, 210 MB |
-| The gateway: processors, memory | 0.1, 180 MB | 0.2, 220 MB |
+| The gateway: processors, memory | 0.1, 160 MB | 0.2, 220 MB |
 
 95 in 100 were at least this fast. JupyterLab took another 4 to 8 seconds to start.
 
-- **The hub and the gateway use one processor each,** so a request of more than 1 CPU does nothing for them.
-- **Large reads are the slowest thing that people share.** A million rows took 3.6 seconds, and four such reads at once took 17. [Issue 154](https://github.com/millsks/statsforge/issues/154) is about that.
+- **The hub uses one processor,** so more than 1 CPU does nothing for it. The gateway can use several, when people read large tables at the same time.
+- **A million rows with five columns took 0.8 seconds,** and four such reads at once took 2. The gateway then used 630 MB, and a little less than half of the time was the database's.
 - **Nobody can use up the gateway alone.** Each person has four reads or saves at a time, and the others wait for their turn. So does each run of a job.
 
 Two settings change what the gateway does at once. Both need a restart:
 
 ```toml
 [data]
-max_connections = 10  # to the database, for reading. Saving has as many of its own.
+max_connections = 10  # to the database, for small reads. Large reads and saving have as many of their own.
 reads_per_person = 4
 ```
 
-Raise `max_connections` if people see "The data gateway is busy" and the database still has room. PostgreSQL has to allow about 60 connections for Statsforge with these settings, and two more for each one that you add.
+Raise `max_connections` if people see "The data gateway is busy" and the database still has room. PostgreSQL has to allow about 70 connections for Statsforge with these settings, and three more for each one that you add.
 
 ## Measure it yourself
 
