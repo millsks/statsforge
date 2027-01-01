@@ -66,6 +66,25 @@
 .sf-grid .sf-number{text-align:right}
 .sf-grid .sf-gone{color:var(--jp-ui-font-color2)}
 .sf-grid .sf-more{margin:10px 12px}
+.sf-views{display:flex}
+.sf-data .sf-views button{border-radius:0;margin-left:-1px}
+.sf-data .sf-views button[aria-pressed=true]{background:var(--jp-brand-color1);border-color:var(--jp-brand-color1);color:var(--jp-ui-inverse-font-color1)}
+.sf-task{flex:1;min-height:0;display:flex;flex-wrap:wrap;overflow:auto;border-top:1px solid var(--jp-border-color2)}
+.sf-task form{flex:1 1 260px;max-width:360px;max-height:100%;overflow:auto;box-sizing:border-box;padding:10px 12px;display:flex;flex-direction:column;gap:12px}
+.sf-fields{display:contents}
+.sf-task form>label,.sf-fields>label,.sf-task fieldset{display:grid;gap:3px;border:0;margin:0;padding:0;min-width:0}
+.sf-task legend{padding:0 0 3px}
+.sf-fields>label.sf-check{display:flex;align-items:center;gap:6px}
+.sf-data .sf-check input,.sf-data .sf-list input{min-height:0;margin:0}
+.sf-task select{width:100%;min-width:0}
+.sf-list{max-height:170px;overflow:auto;border:1px solid var(--jp-border-color1);border-radius:3px;padding:4px 8px;display:grid;gap:4px}
+.sf-list label{display:flex;gap:6px;align-items:center;overflow-wrap:anywhere}
+.sf-task form .sf-quiet{margin:0;white-space:normal}
+.sf-data .sf-run{background:var(--jp-brand-color1);border-color:var(--jp-brand-color1);color:var(--jp-ui-inverse-font-color1);font-weight:600;position:sticky;bottom:0;flex:none}
+.sf-data .sf-run:hover{background:var(--jp-brand-color0)}
+.sf-result{flex:3 1 400px;min-height:380px;max-height:100%;display:flex;flex-direction:column;border-left:1px solid var(--jp-border-color2);min-width:0}
+.sf-result iframe{flex:1;border:0;background:#fff;min-height:200px}
+.sf-result pre{margin:0;padding:8px 12px;max-height:150px;overflow:auto;font-family:var(--jp-code-font-family);font-size:var(--jp-code-font-size);background:var(--jp-layout-color2)}
 `;
 
   const make = (tag, options = {}, ...inside) => {
@@ -97,6 +116,15 @@
       const said = await answer.json().catch(() => ({}));
       if (!answer.ok) throw new Error(said.message || `Your session answered ${answer.status}.`);
       return said;
+    };
+
+    const copyCode = async (code) => {
+      try {
+        await navigator.clipboard.writeText(code);
+        Notification.success('Copied. Paste it into a notebook cell.', { autoClose: 3000 });
+      } catch {
+        Notification.info(code, { autoClose: false }); // the browser may not allow copying
+      }
     };
 
     document.head.append(make('style', { textContent: STYLE }));
@@ -142,25 +170,29 @@
         where.push([column.value, choice.value, value.value]);
         load(() => where.pop(), () => { value.value = ''; });
       } } }, column, choice, value, add);
-      const copy = make('button', { textContent: 'Copy Python', title: 'Copy the code that reads these rows in a notebook', on: { click: async () => {
-        try {
-          await navigator.clipboard.writeText(code);
-          Notification.success('Copied. Paste it into a notebook cell.', { autoClose: 3000 });
-        } catch {
-          Notification.info(code, { autoClose: false }); // the browser may not allow copying
-        }
-      } } });
+      const copy = make('button', { textContent: 'Copy Python', title: 'Copy the code that reads these rows in a notebook', on: { click: () => copyCode(code) } });
       const again = make('button', { textContent: 'Refresh', on: { click: () => load() } });
       const chips = make('div', { className: 'sf-bar', hidden: true, attributes: { role: 'group', 'aria-label': 'Filters' } });
       const status = make('p', { className: 'sf-status', attributes: { role: 'status' } });
       const notes = make('div');
       const problem = make('div', { attributes: { role: 'alert' } });
+      const tasks = analyze(from, table, where, () => columns);
+      const turn = (working) => {
+        for (const [button, on] of [[toRows, !working], [toTasks, working]]) button.setAttribute('aria-pressed', String(on));
+        for (const one of [status, grid, again, copy]) one.hidden = working;
+        tasks.node.hidden = !working;
+        if (working) tasks.start();
+      };
+      const toRows = make('button', { textContent: 'Rows', on: { click: () => turn(false) } });
+      const toTasks = make('button', { textContent: 'Analyze', title: 'Summarize or chart these rows, without writing code', on: { click: () => turn(true) } });
+      const views = make('div', { className: 'sf-views', attributes: { role: 'group', 'aria-label': 'View' } }, toRows, toTasks);
       const grid = make('div', { className: 'sf-grid', tabIndex: 0, attributes: { role: 'region', 'aria-label': `Rows of ${table}` } });
       node.append(
-        make('div', { className: 'sf-bar' }, make('h2', { textContent: `${from}.${table}` }), again, copy),
-        about, make('div', { className: 'sf-bar' }, form), chips, problem, notes, status, grid,
+        make('div', { className: 'sf-bar' }, make('h2', { textContent: `${from}.${table}` }), views, again, copy),
+        about, make('div', { className: 'sf-bar' }, form), chips, problem, notes, status, grid, tasks.node,
       );
       copy.disabled = add.disabled = true;
+      turn(false);
 
       // What the team wrote about it. The table shows without this, so a problem here stays quiet.
       const tell = async () => {
@@ -282,6 +314,7 @@
           if (asking !== mine) return;
           done?.();
           draw(found);
+          tasks.changed();
           copy.disabled = add.disabled = false;
         } catch (error) {
           if (error.name === 'AbortError') return;
@@ -293,9 +326,146 @@
         }
         list();
       };
-      tab.disposed.connect(() => asking?.abort());
+      tab.disposed.connect(() => { asking?.abort(); tasks.stop(); });
       load();
       tell();
+    };
+
+    // --- Forms that write Python ---------------------------------------------------------------
+
+    let forms; // tasks.py says what each one asks
+    const analyze = (from, table, where, columns) => {
+      const node = make('div', { className: 'sf-task' });
+      const given = {}; // what was chosen, for each task
+      let known = ''; // the columns that the form was drawn with
+      let task;
+      let code = '';
+      let ran = ''; // what the result on the screen was made from
+      let asking;
+
+      const pick = make('select', { on: { change: () => { task = forms.find((one) => one.name === pick.value); draw(); } } });
+      const fields = make('div', { className: 'sf-fields' });
+      const go = make('button', { type: 'submit', className: 'sf-run', textContent: 'Run' });
+      const form = make('form', { attributes: { 'aria-label': 'Task' }, on: { submit: (event) => { event.preventDefault(); run(); } } });
+      const status = make('p', { className: 'sf-status', textContent: 'Make your choices, then click Run.', attributes: { role: 'status' } });
+      const problem = make('div', { attributes: { role: 'alert' } });
+      const notes = make('div');
+      // No scripts run in it, and nothing in it can reach JupyterLab.
+      const frame = make('iframe', { hidden: true, title: 'Result', attributes: { sandbox: '' } });
+      const text = make('pre', { tabIndex: 0, attributes: { role: 'region', 'aria-label': 'Python' } });
+      const notebook = make('button', { textContent: 'Open in a notebook', on: { click: () => toNotebook() } });
+      const copy = make('button', { textContent: 'Copy Python', on: { click: () => copyCode(code) } });
+      const made = make('div', { hidden: true }, make('div', { className: 'sf-bar' }, make('h2', { textContent: 'The Python that made this' }), notebook, copy), text);
+      node.append(form, make('div', { className: 'sf-result' }, problem, notes, status, frame, made));
+
+      const choices = () => given[task.name] ??= Object.fromEntries(task.fields.map((one) => [one.name, one.kind.endsWith('s') ? [...one.start ?? []] : one.start ?? '']));
+      const asked = () => JSON.stringify([task.name, choices(), where]);
+
+      const many = (one, chosen, options) => make('fieldset', {}, make('legend', { textContent: one.label }),
+        make('div', { className: 'sf-list' }, ...options.map(([value, words]) => make('label', {}, make('input', {
+          type: 'checkbox', checked: chosen.includes(value),
+          on: { change: (event) => { // in the order that they were chosen
+            if (event.target.checked) chosen.push(value); else chosen.splice(chosen.indexOf(value), 1);
+            changed();
+          } },
+        }), words)), ...(options.length ? [] : ['No column fits'])));
+
+      const draw = () => {
+        const chosen = choices();
+        const fits = (one) => columns().filter(({ kind }) => !one.numbers || kind === 'number').map(({ name, label }) => [name, label ? `${name} (${label})` : name]);
+        fields.replaceChildren(...task.fields.map((one) => {
+          if (one.only.length && !one.only[1].includes(chosen[one.only[0]])) return '';
+          const set = (value, again) => { chosen[one.name] = value; if (again) draw(); changed(); };
+          const hint = one.hint ? [make('p', { className: 'sf-quiet', textContent: one.hint })] : [];
+          if (one.kind.endsWith('s')) {
+            const made = many(one, chosen[one.name], one.options ? Object.entries(one.options) : fits(one));
+            made.append(...hint);
+            return made;
+          }
+          if (one.kind === 'check') {
+            return make('label', { className: 'sf-check' }, make('input', { type: 'checkbox', checked: chosen[one.name] === true, on: { change: (event) => set(event.target.checked) } }), one.label);
+          }
+          if (one.kind === 'text') return make('label', {}, one.label, make('input', { value: chosen[one.name], maxLength: 200, on: { input: (event) => set(event.target.value) } }), ...hint);
+          // Another field may depend on this one, so the form is drawn again and the focus comes back.
+          const leads = task.fields.some((other) => other.only[0] === one.name);
+          const list = make('select', { required: one.needed, on: { change: (event) => {
+            set(event.target.value, leads);
+            if (leads) fields.querySelector(`[data-name="${one.name}"]`)?.focus();
+          } } });
+          list.dataset.name = one.name;
+          if (one.kind === 'column') list.append(new Option(one.needed ? 'Choose a column' : 'None', ''));
+          list.append(...(one.options ? Object.entries(one.options) : fits(one)).map(([value, words]) => new Option(words, value)));
+          list.value = chosen[one.name];
+          return make('label', {}, one.label, list, ...hint);
+        }));
+      };
+
+      const changed = () => {
+        if (!task || asking) return;
+        if (known !== JSON.stringify(columns())) { known = JSON.stringify(columns()); draw(); }
+        if (ran) status.textContent = ran === asked() ? '' : 'You changed something since this ran. Click Run for a new result.';
+      };
+
+      const stop = () => { asking?.abort(); asking = undefined; go.textContent = 'Run'; node.removeAttribute('aria-busy'); };
+      const run = async () => {
+        if (asking) { stop(); status.textContent = 'Stopped.'; return; }
+        const mine = asking = new AbortController();
+        const now = asked();
+        problem.replaceChildren();
+        notes.replaceChildren();
+        status.textContent = 'Working…';
+        go.textContent = 'Stop';
+        node.setAttribute('aria-busy', 'true');
+        try {
+          const found = await ask('tasks', { library: from, table, task: task.name, choices: choices(), where }, mine.signal);
+          if (asking !== mine) return;
+          ({ code } = found);
+          ran = now;
+          frame.srcdoc = `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Result</title><body style="margin:0">${found.html}</body></html>`;
+          frame.hidden = made.hidden = false;
+          text.textContent = code;
+          notes.replaceChildren(...found.notes.map((words) => make('p', { className: 'sf-note', textContent: words })));
+          status.textContent = 'Done.';
+        } catch (error) {
+          if (asking !== mine) return;
+          ran = code = '';
+          frame.hidden = made.hidden = true;
+          status.textContent = '';
+          problem.replaceChildren(make('p', { className: 'sf-problem', textContent: error.message }));
+        }
+        stop();
+        if (ran && ran !== asked()) changed();
+      };
+
+      const toNotebook = async () => {
+        const mine = code;
+        try {
+          const kernelName = app.serviceManager.kernelspecs.specs?.default;
+          const panel = await app.commands.execute('notebook:create-new', { kernelName });
+          await panel.context.ready;
+          panel.content.widgets[0].model.sharedModel.setSource(mine.trimEnd());
+        } catch (error) {
+          console.error('Statsforge: no new notebook', error);
+          Notification.error('A notebook can’t be opened here. Use Copy Python, and paste it into one.', { autoClose: 5000 });
+        }
+      };
+
+      const start = async () => {
+        if (task) return;
+        try {
+          forms ??= (await ask('tasks')).tasks;
+        } catch (error) {
+          problem.replaceChildren(make('p', { className: 'sf-problem', textContent: error.message }));
+          return;
+        }
+        if (task) return;
+        pick.replaceChildren(...forms.map((one) => new Option(`${one.title} (${one.sas})`, one.name)));
+        [task] = forms;
+        form.replaceChildren(make('label', {}, 'Task', pick), fields, go);
+        known = JSON.stringify(columns());
+        draw();
+      };
+      return { node, start, stop, changed };
     };
 
     // --- The side panel ------------------------------------------------------------------------

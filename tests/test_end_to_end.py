@@ -873,6 +873,23 @@ def test_the_data_viewer_follows_the_same_rules(site):
         shown = [(one["name"], one["label"], one["kind"]) for one in rows("alerts").json()["columns"]]
         assert ("amount", "Amount in dollars", "number") in shown and ("opened", "", "date") in shown
         assert rows("nothing").status_code == 400
+
+        def analyze(table, task, *where, **choices):
+            token = next(one.value for one in browser.cookies if one.name == "_xsrf" and "/user/hal/" in one.path)
+            asked = {"library": "warehouse", "table": table, "task": task, "choices": choices, "where": where}
+            return browser.post(base + "statsforge/tasks", json=asked, headers={"X-XSRFToken": token}, timeout=120)
+
+        # A form that writes Python gets the same rows, and its code works in a notebook.
+        offered = [one["name"] for one in browser.get(base + "statsforge/tasks", timeout=30).json()["tasks"]]
+        assert offered[0] == "means" and "chart" in offered
+        made = analyze("customers", "freq", down="region").json()
+        assert "EAST" in made["html"] and "WEST" not in made["html"], made
+        assert any("only part of 'customers'" in note for note in made["notes"])
+        made = analyze("alerts", "totals", ["amount", "<", "1000"], rows=["region"], value="amount", statistics=["sum"])
+        assert "Amount in dollars" in made.json()["html"], made.text
+        said = in_session(folder, "hal", FRAUD, made.json()["code"] + "print(report.parts[0][1].columns[1].values)")
+        assert "[" in said and "Error" not in said, said
+        assert "doesn't hold numbers" in analyze("alerts", "means", var=["region"]).json()["message"]
         refused = browser.get(base + "statsforge/tables?library=credit", timeout=30)
         assert refused.status_code == 400 and "No library 'credit'" in refused.json()["message"]
 

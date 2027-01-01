@@ -1,4 +1,4 @@
-"""What the data viewer in JupyterLab shows: the first rows of a table, with labels and filters.
+"""What the data viewer in JupyterLab shows: the first rows of a table, with labels and filters. See also tasks.py.
 
 Each request runs in a process of its own. A damaged file or a slow search then can't take JupyterLab down with it,
 and closing the table stops the work. Database tables come through the data gateway, as they do in a notebook, so the
@@ -15,7 +15,7 @@ from datetime import time as clock
 import numpy as np
 import pandas as pd
 
-from .database import DatabaseLibrary, DataError
+from .database import DatabaseLibrary, DatabaseTable, DataError
 from .library import lib
 
 MOST_ROWS = 5_000
@@ -62,6 +62,15 @@ def rows(library: str, table: str, where: list | None = None, limit: int = 500) 
     }
 
 
+def columns(table, where: list) -> list[dict]:
+    """What the viewer knows about each column: its name, label, format and the kind of value it holds."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the read that follows says the same
+        if isinstance(table, DatabaseTable):
+            return _database_columns(table)
+        return _from_file(table, where, 500)["columns"]
+
+
 def _ours(warning) -> bool:
     """Something for the person, not for whoever writes the code."""
     return issubclass(warning.category, UserWarning)
@@ -81,13 +90,16 @@ def _filter(one) -> tuple[str, str, str]:
 # --- Where the rows come from -----------------------------------------------------------------
 
 
-def _from_gateway(table, where, limit) -> dict:
-    about = table.columns
-    kinds = {one["name"]: _database_kind(one["type"]) for one in about}
-    frame = table.read(where=_asked(where, kinds), limit=limit + 1)
-    columns = [
-        {"name": one["name"], "label": one["label"] or "", "format": "", "kind": kinds[one["name"]]} for one in about
+def _database_columns(table) -> list[dict]:
+    return [
+        {"name": one["name"], "label": one["label"] or "", "format": "", "kind": _database_kind(one["type"])}
+        for one in table.columns
     ]
+
+
+def _from_gateway(table, where, limit) -> dict:
+    columns = _database_columns(table)
+    frame = table.read(where=_asked(where, {one["name"]: one["kind"] for one in columns}), limit=limit + 1)
     return {"frame": frame, "columns": columns, "more": len(frame) > limit, "total": None, "searched": None}
 
 
@@ -266,13 +278,16 @@ def _text(value) -> str:
 # --- Python -----------------------------------------------------------------------------------
 
 
-def python(library: str, table: str, where, columns, gateway: bool) -> str:
-    """The code that gives the same rows in a notebook, all of them."""
+def python(library: str, table: str, where, columns, gateway: bool, only: list[str] | None = None) -> str:
+    """The code that gives the same rows in a notebook, all of them. ``only`` names the columns that are needed."""
     kinds = {column["name"]: column["kind"] for column in columns}
     start = f"from statsforge_sas import lib\n\ntable = lib({library!r})[{table!r}].read("
     if gateway:
         asked = _asked(where, kinds)
-        return f"{start}where={asked!r})\n" if asked else f"{start})\n"
+        parts = [f"columns={only!r}"] * bool(only) + [f"where={asked!r}"] * bool(asked)
+        return f"{start}{', '.join(parts)})\n"
+    if only:
+        start += f"columns={list(dict.fromkeys([*only, *(name for name, _, _ in where)]))!r}"
     compared = [kinds[name] for name, choice, _ in where if choice not in ("missing", "present")]
     lines = [f"{start})"]
     for name, choice, value in where:
@@ -310,13 +325,17 @@ def main():
     """Read one request from standard input and answer it."""
     try:
         asked = json.load(sys.stdin)
-        if asked.get("index"):
+        if "task" in asked:
+            from . import tasks
+
+            answer = tasks.run(**asked)
+        elif asked.get("index"):
             from . import catalog
 
             answer = catalog.index()
         else:
             answer = {"tables": tables(**asked)} if "table" not in asked else rows(**asked)
-    except (DataError, KeyError, ValueError, OSError) as error:
+    except (DataError, KeyError, ValueError, OSError, ImportError) as error:
         message = str(error.args[0]) if isinstance(error, KeyError) and error.args else str(error)
         answer = {"message": message}
     json.dump(answer, sys.stdout)
