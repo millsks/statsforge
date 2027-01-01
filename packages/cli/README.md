@@ -18,6 +18,14 @@ Use a report name that ends in `.csv` for one row per program. Reports hold name
 
 The effort is a guide for planning, not a time estimate.
 
+## Draft Python from a program
+
+```
+statsforge draft path/to/programs --to drafts
+```
+
+This writes a first Python version of each program, and a test that compares it with SAS. It uses fixed rules and no AI, and also works on your computer alone. A step that it doesn't know is marked with the line and the reason, and never guessed. Drafts need a review, and the `statsforge_sas` library to run. Read the [guide](https://github.com/millsks/statsforge/blob/main/docs/guides/draft-python.md).
+
 ## The rest of Statsforge
 
 Statsforge is becoming an open platform for teams moving from SAS to Python, built on JupyterHub and JupyterLab. That part isn't in this package yet, and isn't ready for real data. To try it, [run it from the repository](https://github.com/millsks/statsforge#run-it).

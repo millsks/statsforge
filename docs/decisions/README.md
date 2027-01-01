@@ -57,6 +57,7 @@ Statuses: **decided**, **proposed** (recommended, not confirmed) and **open** (n
 | Procedures | MEANS, FREQ, UNIVARIATE, REG and LOGISTIC come first, because the example programs use them. SAS users haven't confirmed that choice yet. They follow SAS's rules and names, and tests compare them with published results from SAS and NIST. They need only SciPy, so they work in every pack. See [SAS-style procedures](../guides/procedures.md). |
 | Shared drives | Access is granted per team. SAS drives are mounted read-only, and results are saved to team storage or PostgreSQL. This protects the original data, and Python can't write `.sas7bdat` files that SAS can open. |
 | SAS programs | Python equivalents only. Existing SAS code is converted, not executed. |
+| Drafts of Python | Fixed rules come first. They convert a step only if the result is the same as in SAS, and mark everything else with the reason. An AI model for the marked steps comes later as a separate option ([#160](https://github.com/millsks/statsforge/issues/160)). It is off by default, and only an administrator can turn it on, because it would get a company's program code. See [Draft Python](../guides/draft-python.md). |
 | Database | One PostgreSQL 17 database, with an app schema and one or more schemas per team. DuckDB is an optional tool in packs. No Redis. |
 | Database access | One read role and one read/write role, held by a data gateway. Claims decide what each team reaches. |
 

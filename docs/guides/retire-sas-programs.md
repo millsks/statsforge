@@ -32,6 +32,8 @@ Add a new scan whenever programs change. It updates what the scanner knows and l
 
 ## 2. Convert one, and run both
 
+[A draft](draft-python.md) gives you a first version, and a test that compares it with SAS.
+
 ```python
 programs.change("monthly.sas", owner="ana", state="converting")
 ```

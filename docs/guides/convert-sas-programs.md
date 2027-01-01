@@ -9,8 +9,9 @@ The Python here is run by a test, and prints what you see, without the row numbe
 1. **[Scan your programs](scan-sas-programs.md)** to see what they use and how hard each looks.
 2. **Pick an easy one that people still use.** Many old programs can be retired instead.
 3. **Save its results from SAS** as datasets, with the same input that you'll give Python.
-4. **Convert one step at a time,** and check each step before the next. A wrong number is much easier to find that way.
-5. **[Compare the results](compare-with-sas.md),** and keep the report as evidence.
+4. **[Let Statsforge write a draft](draft-python.md).** It converts common steps, and marks the rest for you.
+5. **Work one step at a time,** and check each step before the next. A wrong number is much easier to find that way.
+6. **[Compare the results](compare-with-sas.md),** and keep the report as evidence.
 
 ## The tables in this guide
 
