@@ -72,6 +72,8 @@ def dataset(words: Words) -> Dataset:
     name = name.lower()
     if "&" in name:
         plain_name(name)
+    if not re.fullmatch(r"[a-z_]\w*(?:\.[a-z_]\w*)?", name):
+        raise Unsupported(f"{name!r} isn't the name of a dataset.")
     if name.startswith("_") and name not in ("_null_", "_last_"):
         raise Unsupported(f"It uses {name.upper()}.")
     found = Dataset(name)
@@ -1218,6 +1220,7 @@ def _numbered(first: str, last: str) -> list:
 
 def python_name(name: str) -> str:
     made = re.sub(r"\W", "_", name.removeprefix("work.").lower())
+    made = made if re.match(r"[a-z_]", made) else f"table_{made}"
     return made + "_" if keyword.iskeyword(made) or hasattr(builtins, made) or made in OURS else made
 
 

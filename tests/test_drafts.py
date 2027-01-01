@@ -505,6 +505,16 @@ def test_a_draft_stops_where_the_data_changes_the_answer(code, tables, why):
         run_draft(code, {"a": pd.DataFrame(tables)})
 
 
+@pytest.mark.parametrize("text", ['"', '"""', "\\", "\\n", '""" + x + """', "{x}", "#"])
+def test_odd_texts_stay_as_they_are(text):
+    more = ", ".join(f"id + {place} as name{place}" for place in range(12))
+    for columns in (f"'{text}' as x", f"'{text}' as x, {more}"):  # on one line, and on several
+        results = run_draft(f"proc sql; create table out as select {columns} from sales; quit;", {"sales": SALES})
+        assert results["out"]["x"].unique().tolist() == [text]
+    results = run_draft(f"title '{text}'; data out; set sales; x = '{text}'; run;", {"sales": SALES})
+    assert results["out"]["x"].unique().tolist() == [text]
+
+
 def test_tables_get_plain_numbers_and_small_names():
     given = pd.DataFrame(
         {

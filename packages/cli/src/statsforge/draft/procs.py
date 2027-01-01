@@ -231,6 +231,9 @@ class Proc:
             "threads",
         )
         self.allow(*known, *stats, statements=("var", "class", "by", "where", "output"))
+        for name in ("maxdec", "alpha"):
+            if not re.fullmatch(r"\d*\.?\d+", str(self.options.get(name, "0"))):
+                raise Unsupported(f"{name.upper()}= isn't a number.")
         if "/" in self.words("class") or "/" in self.words("var"):
             raise Unsupported("CLASS or VAR has options that aren't converted.")
         columns, groups, by = (column_list(self.words(name)) for name in ("var", "class", "by"))
@@ -306,10 +309,8 @@ class Proc:
         dropped = options.pop("drop", [])
         totals = not {"_type_", "_freq_"} <= set(dropped)
         dropped = [name for name in dropped if totals or name not in ("_type_", "_freq_")]
-        text = f"sas.summarize({code}" + (f", by={names_list(groups)}" if groups else "")
-        text += shared + ("" if totals else ", totals=False")
-        if all(name.isidentifier() for name in stats):
-            text += "".join(f", {name}={value}" for name, value in stats.items()) + ")"
+        text = f"sas.summarize({code}, {_code_pairs(stats)}" + (f", by={names_list(groups)}" if groups else "")
+        text += shared + (")" if totals else ", totals=False)")
         if by and totals:
             text += ".assign(_type_=0)"
         if dropped:
@@ -649,12 +650,12 @@ def proc_sql(step: Step, names, title: str, notes: list, line) -> list:
                 line(one, ["# It shows nothing, because of NOPRINT."], mine)
                 continue
             given = "".join(f", {name}={code}" for name, code in tables.items())
-            text = text.replace("\\", "\\\\")
             if "\n" in text:
+                text = text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
                 inner = "\n".join("    " + part if part else part for part in text.split("\n"))
                 query = f'"""\n{inner}\n    """'
             else:
-                query = f'"""{text}"""' if '"' in text else f'"{text}"'
+                query = quoted(text)
             code = f"sas.sql({query}{given})"
             if made:
                 code = f"{names.write(made)} = {code}"

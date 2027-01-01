@@ -11,6 +11,8 @@ from .pandas_code import quoted
 from .procs import Proc, proc_format, proc_sql
 from .reading import Step, Unsupported, statements, steps
 
+# What a mistake in a program, or in the rules, can cause. One odd step must not stop the rest of a folder.
+ODD = (AttributeError, IndexError, KeyError, RecursionError, TypeError, ValueError)
 SILENT = {"options", "page", "skip", "dm", "run", "quit", "footnote"}  # nothing that changes a table
 MAKES_TABLES = re.compile(
     r"\b(?:out|outest|outstat|cntlout)\s*=|\bods\s+output\b|^\s*output\b|\bcreate\s+table\b", re.I | re.M
@@ -116,8 +118,8 @@ def draft(name: str, code: str) -> Draft:
     try:
         written = carry_out(code)
         found = steps(statements(written.code, written.place))
-    except Unsupported as error:
-        made.error = str(error)
+    except (Unsupported, *ODD) as error:
+        made.error = str(_reason(error))
         return made
     made.values = {key: value for key, value in written.values.items() if f"&{key}" in code.lower()}
     _Program(made, written).convert(found)
@@ -156,7 +158,7 @@ class _Program:
         text = "\n".join(one.raw() for one in step.statements)
         tables = self._tables(step, text) if made is None else made
         stops = bool(tables) or bool(MAKES_TABLES.search(text)) or made == []
-        names = [self.names.write(name) for name in tables]
+        names = [self.names.write(name) for name in tables if re.match(r"[a-z_]", name)]
         why = str(error)
         call = f"sas.todo({step.line}, {quoted(why)})"
         code = [" = ".join([*dict.fromkeys(names), call])] if stops else []
@@ -226,7 +228,8 @@ class _Program:
     # --- Steps ---
 
     def _step(self, step: Step):
-        what = "DATA step" if step.kind == "data" else f"PROC {step.name.upper()}"
+        name = step.name.upper() if re.fullmatch(r"\w+", step.name) else "?"
+        what = "DATA step" if step.kind == "data" else f"PROC {name}"
         state, notes, formats = self.names.now(), [], dict(self.formats)
         for one in step.statements[1:]:
             if step.name != "sql" and (match := re.fullmatch(r"title(\d*)", one.first)):
@@ -244,10 +247,10 @@ class _Program:
                 lines = proc_format(step, self.names, self.formats, notes)
             else:
                 lines = Proc(step, self.names, self.formats, self.title, notes).convert()
-        except Unsupported as error:
+        except (Unsupported, *ODD) as error:
             self.names.back(state)
             self.formats = formats
-            self.refuse(step, what, error)
+            self.refuse(step, what, _reason(error))
             return
         self.part(step, what, lines, notes)
 
@@ -266,8 +269,8 @@ class _Program:
             for one in step.statements[:1]:
                 self._known(Step("proc", "sql", [one]))
             proc_sql(step, self.names, self.title, [], self._sql_line)
-        except Unsupported as error:
-            self.refuse(step, "PROC SQL", error)
+        except (Unsupported, *ODD) as error:
+            self.refuse(step, "PROC SQL", _reason(error))
 
     def _sql_line(self, one, code, outcome):
         alone = Step("proc", "sql", [one])
@@ -285,6 +288,10 @@ class _Program:
             return None
         self.part(alone, what, code, outcome)
         return None
+
+
+def _reason(error) -> Unsupported:
+    return error if isinstance(error, Unsupported) else Unsupported("The rules don't understand how this is written.")
 
 
 def _shown(step: Step) -> str:

@@ -2,6 +2,8 @@
 """`statsforge draft` without pandas, as on a computer that only has the command."""
 
 import ast
+import random
+import re
 from pathlib import Path
 
 import pytest
@@ -95,3 +97,38 @@ def test_lines_are_those_of_the_program():
         (2, "%m on line 8"),
         (9, ""),
     ]
+
+
+def test_damaged_programs_still_give_files_that_python_can_read():
+    """Words are taken out, doubled or changed at random."""
+    chance = random.Random(48)
+    texts = [file.read_text(encoding="utf-8") for file in sorted(SAMPLES.glob("*.sas"))]
+    for _ in range(600):
+        words = re.findall(r"\s+|\w+|.", chance.choice(texts), re.S)
+        for _ in range(chance.randint(1, 4)):
+            place = chance.randrange(len(words))
+            odd = [
+                ";",
+                "(",
+                ")",
+                "%",
+                "&x",
+                "'",
+                '"',
+                "=",
+                "end",
+                "do",
+                "*",
+                "%end",
+                "%if",
+                "{",
+                ".",
+                "8",
+                chance.choice(words),
+            ]
+            words[place : place + chance.randint(0, 2)] = [chance.choice(odd)] if chance.random() < 0.7 else []
+        made = program.draft("odd.sas", "".join(words))
+        program.report([made])
+        if not made.error:
+            ast.parse(program.module(made))
+            ast.parse(program.test_file(made))

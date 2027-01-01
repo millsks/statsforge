@@ -180,8 +180,8 @@ def last_row(data: pd.DataFrame) -> pd.Series:
     return pd.Series(np.arange(len(data)) == len(data) - 1, index=data.index)
 
 
-def summarize(data: pd.DataFrame, by=(), missing=False, formats=None, totals=True, **stats) -> pd.DataFrame:
-    """The table that OUTPUT makes in PROC MEANS with NWAY, such as ``total=("amount", "sum")``.
+def summarize(data: pd.DataFrame, stats: dict, by=(), missing=False, formats=None, totals=True) -> pd.DataFrame:
+    """The table that OUTPUT makes in PROC MEANS with NWAY, such as ``{"total": ("amount", "sum")}``.
 
     totals: also have ``_type_`` and ``_freq_``, as in SAS.
     """
