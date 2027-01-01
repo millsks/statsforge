@@ -117,7 +117,7 @@ def test_a_job_says_what_it_is():
     assert jobs._local("2026-12-30T23:00:00Z", "America/Chicago") == "2026-12-30 17:00"
     with pytest.raises(jobs.JobError, match="Look at it first"):
         jobs.approve("daily")
-    with pytest.raises(jobs.JobError, match="only work in a Statsforge session"):
+    with pytest.raises(jobs.JobError, match="only works in a Statsforge session"):
         jobs.runs()
 
 

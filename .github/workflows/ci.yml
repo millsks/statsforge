@@ -54,6 +54,12 @@ jobs:
       - run: pixi run stop
       - run: pixi run reset --yes
       - if: failure()
+        name: What the programs are doing
+        run: |
+          ps -axo pid,stat,etime,command | grep "[s]tatsforge\|[j]upyterhub\|[p]ostgres\|[n]ode" | cut -c1-200 || true
+          uptime; df -h .
+          for port in 8000 8081 8083 8090; do curl -s -o /dev/null -m 5 -w "$port %{http_code} %{time_total}s\n" "http://127.0.0.1:$port/" || true; done
+      - if: failure()
         run: cat dev.log
 
   # The package for PyPI, built and used the way someone without the repository would.
@@ -109,6 +115,12 @@ jobs:
         env:
           STATSFORGE_QUICKSTART_URL: http://127.0.0.1:8000
       - run: cd "$RUNNER_TEMP/my-platform" && pixi run stop && pixi run reset --yes
+      - if: failure()
+        name: What the programs are doing
+        run: |
+          ps -axo pid,stat,etime,command | grep "[s]tatsforge\|[j]upyterhub\|[p]ostgres\|[n]ode" | cut -c1-200 || true
+          uptime; df -h .
+          for port in 8000 8081 8083 8090; do curl -s -o /dev/null -m 5 -w "$port %{http_code} %{time_total}s\n" "http://127.0.0.1:$port/" || true; done
       - if: failure()
         run: cat "$RUNNER_TEMP/my-platform/dev.log"
 

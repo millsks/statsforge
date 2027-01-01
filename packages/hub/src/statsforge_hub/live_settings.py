@@ -22,6 +22,7 @@ MOST_NAMED = 30  # changes in one audit record
 # that nobody has thought about here yet.
 LIVE = (
     "alert_channels",
+    "catalog",
     "data.rules",
     "dev.starter_files",
     "email",

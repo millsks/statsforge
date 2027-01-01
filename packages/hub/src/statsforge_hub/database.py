@@ -40,6 +40,7 @@ OUR_TABLES = (
     "statsforge_usage",
     "statsforge_pages",
     "statsforge_program",
+    "statsforge_catalog",
 )  # what JupyterHub doesn't know
 _LOCK = 7_402_118_365  # any number that nothing else in this database uses
 

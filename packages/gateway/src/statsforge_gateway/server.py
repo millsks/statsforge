@@ -88,6 +88,28 @@ class Tables(Handler):
         self.finish({"tables": sorted({*tables, *(repeat.tables(library) if repeat else ())})})
 
 
+class Catalog(Handler):
+    """All tables of a library with their columns, and what the team wrote about them."""
+
+    async def get(self, library):
+        caller, store, place = await self.allow(library)
+        found, complete = await self.run(store.catalog, caller, place)
+        written = {}
+        for one in await self.hub.descriptions(caller.team, library):
+            written[one["table"], one["column"]] = {name: one[name] for name in ("description", "owner", "sensitivity")}
+        tables = []
+        for one in found:
+            name = one["table"].lower()
+            columns = [
+                # Only for columns that they see, so a description never says that there are others.
+                {"name": column, "type": kind, "label": label} | written.get((name, column.lower()), {})
+                for column, kind, label in one["columns"]
+            ]
+            about = {"table": one["table"], "label": one["label"], "limits": one["limits"], "columns": columns}
+            tables.append(about | written.get((name, ""), {}))
+        self.finish({"tables": tables, "complete": complete})
+
+
 @web.stream_request_body
 class Table(Handler):
     """GET describes a table, POST reads it and PUT saves it."""
@@ -192,6 +214,7 @@ def make_app(settings, hub, stores, max_bytes=2 << 30, history=None, repeats=Non
     return web.Application(
         [
             ("/health", Health),
+            (r"/v1/libraries/([^/]+)/catalog", Catalog, context),
             (r"/v1/libraries/([^/]+)/tables", Tables, context),
             (r"/v1/libraries/([^/]+)/tables/([^/]+)", Table, context),
         ]

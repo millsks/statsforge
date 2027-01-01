@@ -2,6 +2,8 @@
 
 By default, everyone on a team can read all of its tables. Data rules hide part of a table from people who don't have a certain claim. You need no extra database roles.
 
+Hidden columns don't show in the [catalog](catalog.md) either.
+
 Put rules in `statsforge.toml`. They apply [within seconds](change-settings.md), in running sessions too. Each has a name, which appears in the audit log.
 
 ```toml

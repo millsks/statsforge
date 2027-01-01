@@ -47,11 +47,11 @@ class DatabaseLibrary:
     def __init__(self, name: str):
         self.name = name
 
-    def _call(self, method: str, table: str | None = None, **options):
+    def _call(self, method: str, table: str | None = None, what: str = "tables", **options):
         base = os.environ.get("STATSFORGE_DATA_URL")
         if not base:
             raise DataError("No data gateway is configured for this session.")
-        url = f"{base}/v1/libraries/{quote(self.name, safe='')}/tables"
+        url = f"{base}/v1/libraries/{quote(self.name, safe='')}/{what}"
         if table is not None:
             url += f"/{quote(table, safe='')}"
         headers = {"Authorization": f"token {os.environ.get('JUPYTERHUB_API_TOKEN', '')}"}
@@ -80,6 +80,10 @@ class DatabaseLibrary:
                 message = f"The data gateway answered {response.status_code}."
             raise (KeyError if response.status_code == 404 else DataError)(message)
         return response
+
+    def catalog(self) -> dict:
+        """Every table with its columns and descriptions, for ``statsforge_sas.catalog``."""
+        return self._call("GET", what="catalog").json()
 
     def __iter__(self):
         return iter(self._call("GET").json()["tables"])

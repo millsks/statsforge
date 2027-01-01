@@ -1,16 +1,17 @@
 # Look at data
 
-The data viewer shows a team's tables in JupyterLab, without any code. Click the table icon on the left to see the libraries your team can use. Click a library to list its tables, and a table to open it.
+The data viewer shows a team's tables in JupyterLab, without any code. Click the table icon on the left to see the libraries your team can use. Click a library to list its tables, and a table to open it. To find one by its name, its columns or what someone wrote about it, [type in the search field](catalog.md).
 
 It works for SAS files, database tables and object storage.
 
 ## What you see
 
 - **The first 500 rows,** with **Show more rows** below them for up to 5,000. Very wide tables show fewer.
-- **Labels** under the column names, from SAS or from the comments in the database. Rest the pointer on a column to see its format and type.
+- **What the table is,** who owns it and how sensitive it is, if your team has [described it](catalog.md).
+- **Descriptions or labels** under the column names, from your team, from SAS or from the comments in the database. Rest the pointer on a column to see its format and type.
 - **The same values that Python gives you.** Coded values show the words from your [formats](formats.md), and dates look like `2026-01-31`. A dot is a missing number or date, and an empty cell is missing text.
 
-The viewer only reads. It can't change a table.
+The viewer can't change a table, only what is written about it.
 
 ## Filter
 

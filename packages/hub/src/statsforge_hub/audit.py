@@ -67,6 +67,7 @@ EVENTS = {
     "job.end": ("A run ended", "job", ("run", "state")),
     "job.alert": ("An alert was sent, or given up", "job", ("run", "kind", "channel")),
     "job.alert-test": ("Someone sent a test alert", "channel", ()),
+    "catalog.describe": ("Someone described tables or columns", "table", ("changed",)),
     "program.add": ("SAS programs were added to a team's list, or scanned again", "program", ("added", "changed")),
     "program.change": ("A SAS program got another owner, state or replacement", "program", ("state",)),
     "program.check": ("Results were compared with SAS", "program", ("check", "cycle", "matches", "run", "state")),

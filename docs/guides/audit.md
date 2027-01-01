@@ -125,6 +125,7 @@ Statsforge sends no timings to a tracing system.
 | `job.end` | A run ended | `run`, `state` |
 | `job.alert` | An alert was sent, or given up | `run`, `kind`, `channel` |
 | `job.alert-test` | Someone sent a test alert | Nothing more |
+| `catalog.describe` | Someone described tables or columns | `changed` |
 | `program.add` | SAS programs were added to a team's list, or scanned again | `added`, `changed` |
 | `program.change` | A SAS program got another owner, state or replacement | `state` |
 | `program.check` | Results were compared with SAS | `check`, `cycle`, `matches`, `run`, `state` |

@@ -7,7 +7,7 @@ here: PostgreSQL offers too many ways to step outside a schema from inside a que
 
 import logging
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from itertools import batched
 
 import psycopg
@@ -193,6 +193,27 @@ class Database:
             [schema, table],
         )
         return list(rows)
+
+    def catalog(self, caller, schema: str) -> tuple[list[dict], bool]:
+        """Every table with the columns that this person may see, and whether that is all of them."""
+        with self._transaction(caller, write=False) as connection:
+            rows = connection.execute(
+                "SELECT c.relname, obj_description(c.oid, 'pg_class'), a.attname, t.typname, "
+                "col_description(a.attrelid, a.attnum) FROM pg_attribute a "
+                "JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "JOIN pg_type t ON t.oid = a.atttypid WHERE n.nspname = %s AND c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+                "AND NOT c.relispartition AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.relname, a.attnum",
+                [schema],
+            ).fetchall()
+        tables = {}
+        for table, label, *column in rows:
+            tables.setdefault((table, label), []).append(tuple(column))
+        found = []
+        for (table, label), columns in tables.items():
+            with suppress(RequestError):  # they can't use any of it
+                seen = view(self._rules, caller, schema, table, columns)
+                found.append({"table": table, "label": label, "columns": seen.columns, "limits": seen.limits})
+        return found, True
 
     def _view(self, connection, caller, schema, table) -> View:
         return view(self._rules, caller, schema, table, self._columns(connection, schema, table))

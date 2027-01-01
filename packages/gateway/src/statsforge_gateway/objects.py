@@ -30,6 +30,8 @@ os.environ.setdefault("AWS_RESPONSE_CHECKSUM_VALIDATION", "when_required")
 log = logging.getLogger("statsforge.gateway")
 BATCH = 20_000
 END = ".parquet"
+CATALOG_SECONDS = 30  # for one request, which then has the rest the next time
+MOST_KNOWN = 50_000  # tables whose columns are remembered
 COMPARE = {"=": pc.equal, "!=": pc.not_equal, "<": pc.less, "<=": pc.less_equal, ">": pc.greater}
 COMPARE[">="] = pc.greater_equal
 UNFIT = (pa.ArrowInvalid, pa.ArrowNotImplementedError, pa.ArrowTypeError, pa.ArrowKeyError, ValueError, TypeError)
@@ -40,6 +42,7 @@ class ObjectStorage:
         """``key`` returns the current access key and secret key. ``new_name`` is the pattern for new tables."""
         self._options, self._key, self._new_name, self._seconds = options, key, new_name, seconds
         self._client, self._made_with = None, None
+        self._described: dict[tuple, list] = {}
         # S3 has no dependable way to say "only if it isn't there yet", so saves to one table take turns.
         self._saving = defaultdict(threading.Lock)
 
@@ -150,6 +153,30 @@ class ObjectStorage:
             label = (field.metadata or {}).get(b"label")
             columns.append((field.name, str(field.type), label.decode() if label else None))
         return View(sql.SQL(""), columns)
+
+    def catalog(self, caller, folder: str) -> tuple[list[dict], bool]:
+        """Every table with its columns. Each means opening a file, so there is a time limit, and answers are kept."""
+        until, found = time.monotonic() + CATALOG_SECONDS, []
+        with self._storage() as storage:
+            tables = self._tables(storage, folder)
+        for table, items in sorted(tables.items()):
+            # A folder doesn't say when its files changed, so it is looked at again after an hour.
+            hour = 0 if all(item.type == fs.FileType.File for item in items) else int(time.time() // 3600)
+            key = hour, tuple((item.path, item.size, item.mtime_ns) for item in items)
+            if key not in self._described:
+                if time.monotonic() > until:
+                    return found, False
+                try:
+                    columns = self.describe(caller, folder, table).columns
+                except RequestError as error:
+                    if error.status not in (400, 404, 409):
+                        raise
+                    columns = []  # it isn't Parquet, for example. Its name is in the list of tables too.
+                if len(self._described) > MOST_KNOWN:
+                    self._described.clear()
+                self._described[key] = columns
+            found.append({"table": table, "label": None, "columns": self._described[key], "limits": ()})
+        return found, True
 
     def read(self, caller, folder: str, table: str, request: dict, sink, max_bytes: int) -> tuple[int, View, str]:
         if isinstance(request, dict) and {"by", "stats"} & set(request):

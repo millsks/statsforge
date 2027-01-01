@@ -1814,14 +1814,16 @@ def test_how_much_each_team_uses(site):
     assert isinstance(start(ana, url, "ana", FRAUD), str)
 
     def used(browser, team):
-        lines = csv.DictReader(io.StringIO(browser.get(f"{page}.csv?days=1", timeout=30).text))
-        return next((line for line in lines if line["team"] == team), {})
+        # Two days, because sizes are measured once a day and these tests may run across midnight.
+        lines = csv.DictReader(io.StringIO(browser.get(f"{page}.csv?days=2", timeout=30).text))
+        known = [{name: value for name, value in line.items() if value} for line in lines if line["team"] == team]
+        return {name: value for line in known for name, value in line.items()}
 
     wanted = "people", "most_sessions", "most_memory_bytes", "database_bytes"
     for _ in range(200):
         found = used(pat, "fraud-analytics")
         # An empty folder has a size too, which is 0.
-        if all(int(found.get(name) or 0) for name in wanted) and found["folder_bytes"]:
+        if all(int(found.get(name) or 0) for name in wanted) and found.get("folder_bytes"):
             break
         time.sleep(1)
     else:
@@ -2002,3 +2004,65 @@ def test_a_sas_program_is_followed_until_it_is_retired(site):
     stop_all(url, "ana")
     for step, person in (("ask", "ana"), ("approve", "cam"), ("retire", "ana")):
         assert audited(folder, f"program.{step}", {"user.name": person, "statsforge.target.name": name}), step
+
+
+def test_people_find_tables_by_what_is_in_them(site):
+    """With their own access, so a hidden column doesn't show, even if someone has described it."""
+    url, folder = site
+    for person, team in (("ana", FRAUD), ("fay", FRAUD), ("ben", CREDIT)):
+        assert isinstance(start(stop_all(url, person), url, person, team), str)
+    use = "from statsforge_sas import catalog\n"
+    write = (
+        "catalog.describe('warehouse.alerts', 'Possible fraud', owner='Fraud team', sensitivity='Confidential',"
+        " columns={'amount': 'What it cost in dollars'})\ncatalog.describe('fraud.alerts', 'From SAS')\n"
+    )
+    find = "print(catalog.search({!r})['table'].tolist())\n"
+    said = in_session(folder, "ana", FRAUD, use + write + find.format("possible cost") + find.format("from sas"))
+    assert "['warehouse.Alerts']" in said and "['fraud.alerts']" in said, said
+    look = "print(catalog.look('warehouse.alerts'))\n"
+    said = in_session(folder, "fay", FRAUD, use + look + write)
+    assert "Owner: Fraud team" in said and "What it cost in dollars" in said and "Readers can look" in said, said
+    # Another team finds nothing of it, not even that there is something.
+    said = in_session(folder, "ben", CREDIT, use + find.format("possible") + find.format("alerts") + look)
+    assert said.count("[]") == 2 and "no table called" in said and "Fraud team" not in said, said
+
+    # In JupyterLab, through the data viewer.
+    ana, _ = sign_in(url, "ana")
+    base = f"{url}/user/ana/"
+    ana.get(base + "lab", timeout=30)
+    found = ana.get(base + "statsforge/search", params={"words": "possible cost"}, timeout=60).json()
+    assert [one["table"] for one in found["tables"]] == ["Alerts"] and found["tables"][0]["matches"] == ["amount"]
+    about = {"library": "warehouse", "table": "alerts"}
+    headers = {"X-XSRFToken": xsrf(ana, base.removeprefix(url)), "Referer": base + "lab"}
+    changed = about | {"sensitivity": "Restricted"}
+    assert ana.post(base + "statsforge/about", json=changed, headers=headers, timeout=60).ok
+    known = ana.get(base + "statsforge/about", params=about, timeout=60).json()
+    assert (known["about"]["sensitivity"], known["about"]["owner"]) == ("Restricted", "Fraud team")
+    wrong = about | {"sensitivity": "Secret"}
+    assert "is one of Public" in ana.post(base + "statsforge/about", json=wrong, headers=headers, timeout=60).text
+
+    # A session can't get around the gateway to read what was written about a hidden column.
+    file, before = folder / "statsforge.toml", (folder / "statsforge.toml").read_text()
+    rule = '\n[data.rules.costs]\nschema = "fraud"\ntables = ["alerts"]\nhide = ["amount"]\n'
+    around = (
+        "from statsforge_sas.jobs import _ask\nprint(_ask('GET', 'catalog', params={'library': 'warehouse'}).json())"
+    )
+    try:
+        file.write_text(before + rule)
+        for _ in range(60):
+            said = in_session(folder, "ana", FRAUD, use + look + find.format("cost"))
+            if "part of it" in said:
+                break
+            time.sleep(0.5)
+        assert "[]" in said and "amount" not in said and "cost" not in said, said
+        assert "Ask the data gateway" in in_session(folder, "ana", FRAUD, around)
+    finally:
+        file.write_text(before)
+    clean = "catalog.describe('warehouse.alerts', '', owner='', sensitivity='', columns={'amount': ''})\n"
+    for _ in range(60):  # until the rule is gone again
+        if "no column" not in in_session(folder, "ana", FRAUD, use + clean):
+            break
+        time.sleep(0.5)
+    assert audited(folder, "catalog.describe", {"user.name": "ana", "statsforge.target.name": "warehouse.Alerts"})
+    for person in ("ana", "fay", "ben"):
+        stop_all(url, person)
