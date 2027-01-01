@@ -1,6 +1,6 @@
 # Changelog
 
-Each release lists what changed in the whole project. So far only the `statsforge` package is published, and the part of it that works on its own is the SAS program scanner.
+Each release lists what changed in the whole project. 0.1.0 published only the `statsforge` command. Later releases publish every package, with the same version.
 
 ## 0.1.0 - 2026-12-28
 
