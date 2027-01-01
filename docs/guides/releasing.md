@@ -1,6 +1,6 @@
 # Releasing
 
-One workflow prepares a release, and a second publishes all five packages to PyPI once you approve it. They always have the same version.
+One workflow prepares a release, and a second publishes all five packages to PyPI when you start it. They always have the same version.
 
 **The next release waits until every package can go out together**, on both PyPI and conda-forge. Only the `statsforge` command is out so far, as 0.1.0.
 
@@ -16,7 +16,7 @@ One workflow prepares a release, and a second publishes all five packages to PyP
 
 Someone with a PyPI account and admin access to the repository does this.
 
-1. On GitHub, open **Settings**, then **Environments**, and create each environment in the table. Add yourself as a required reviewer in each one, so nothing is published until you approve it. Under deployment branches and tags, allow only tags that match `v*`. The Release workflow stops if an environment is missing or has no reviewer.
+1. On GitHub, open **Settings**, then **Environments**, and create each environment in the table. Under deployment branches and tags, allow only tags that match `v*`, so that nothing else can be published. Once other people can push to the repository, add a required reviewer to each environment too.
 2. On PyPI, open [Publishing](https://pypi.org/manage/account/publishing/) and add a pending publisher for each package that isn't there yet. For example:
 
    | Field | Value |
@@ -28,6 +28,8 @@ Someone with a PyPI account and admin access to the repository does this.
    | Environment name | `pypi-hub` |
 
    GitHub proves to PyPI which workflow is asking, so there is no password or token to store. **A pending publisher doesn't hold the name.** The first release claims it, and until then somebody else could.
+
+   **PyPI allows three pending publishers at once.** For the first release of all five, leave out `statsforge-spawners`, because nothing depends on it. You add it [on the day](#release-a-version).
 
    Each package has its own environment because people report that PyPI refuses a second pending publisher with the same details.
 
@@ -41,18 +43,21 @@ Someone with a PyPI account and admin access to the repository does this.
 ## Release a version
 
 1. On GitHub, open **Actions**, then **Release**, and choose **Run workflow**. Enter a version such as `0.2.0`, or leave it blank to raise the last number.
-2. When the Publish run starts, open it, choose **Review deployments** and tick all five environments. To have both places ready together, first get the packages onto [conda-forge](#conda-forge), which needs only the tag. GitHub keeps the run waiting for up to 30 days.
+2. Get the packages onto [conda-forge](#conda-forge), which needs only the tag.
+3. Open **Actions**, then **Publish**, and choose **Run workflow**. Under **Use workflow from**, pick the tag, such as `v0.2.0`.
 
 If one package fails, fix the cause and choose **Re-run failed jobs**. The others are already published, and stay as they are.
 
+**The first time,** `statsforge-spawners` fails, because PyPI doesn't know it yet. Once the other packages are there, add its pending publisher and re-run the failed job.
+
 The Release workflow does the rest:
 
-1. It checks that CI passed on the newest commit on `main`, and that every package waits for approval.
+1. It checks that CI passed on the newest commit on `main`.
 2. It sets the version of every package and adds a section to `CHANGELOG.md`, made by [git-cliff](https://git-cliff.org) from the commit messages since the last release.
 3. It builds the packages. In an empty environment, it scans the examples with the command. In another, it installs all five together, imports each one and reads a SAS file.
 4. It commits that as `chore(release): v0.2.0`, and pushes the commit and the tag to `main` together.
 
-The tag starts the Publish workflow, which builds the packages again and waits for your approval. Nothing is pushed if a step fails.
+Nothing is pushed if a step fails, and nothing is published until you start the Publish workflow. That one builds the packages again and tries them before it publishes.
 
 To see what a release would look like, run `pixi run prepare-release` in a clean clone. It changes files but doesn't commit or push.
 

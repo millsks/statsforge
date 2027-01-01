@@ -1,12 +1,14 @@
-# Publishes every package to PyPI when release.yml pushes a tag such as v0.2.0, once a maintainer approves.
+# Publishes every package to PyPI when a maintainer starts it, for a tag such as v0.2.0 that release.yml made.
 # See docs/guides/releasing.md. PyPI trusts this file's name and the environments below.
 name: Publish
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch: # for a tag, never a branch: the check below and the environments refuse anything else
 
 permissions:
   contents: read
+
+concurrency:
+  group: publish
 
 jobs:
   build:

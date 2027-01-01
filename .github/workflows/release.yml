@@ -1,5 +1,5 @@
-# Prepares a release: the version, the changelog, the commit and the tag. The tag starts publish.yml, which publishes
-# it after a maintainer approves. See docs/guides/releasing.md.
+# Prepares a release: the version, the changelog, the commit and the tag. Nothing is published until a maintainer
+# starts publish.yml for that tag. See docs/guides/releasing.md.
 name: Release
 on:
   workflow_dispatch:
@@ -11,7 +11,6 @@ on:
 permissions:
   contents: read
   checks: read
-  actions: read
 
 concurrency:
   group: release
@@ -36,20 +35,6 @@ jobs:
             echo "::error::CI result is $result on the newest commit. Wait for it to pass, then run this again."
             exit 1
           fi
-      # GitHub makes an environment that doesn't exist yet, and that one publishes without asking anyone.
-      - name: Require every package to wait for approval
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ready=$(gh api "repos/$GITHUB_REPOSITORY/environments?per_page=100" \
-            --jq '.environments[] | select(any(.protection_rules[]?; .type == "required_reviewers")) | .name')
-          for name in $(grep -o 'environment: pypi[a-z-]*' .github/workflows/publish.yml | cut -d' ' -f2); do
-            if ! grep -qx -- "$name" <<< "$ready"; then
-              echo "::error::The $name environment is missing or has no required reviewer. See docs/guides/releasing.md."
-              missing=yes
-            fi
-          done
-          [ -z "${missing:-}" ]
       - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: v0.87.0
@@ -60,7 +45,7 @@ jobs:
         run: pixi run -e release prepare-release ${VERSION:+"$VERSION"}
         env:
           VERSION: ${{ inputs.version }}
-      # The branch rule lets only this app push to main. A tag pushed with the workflow's own token wouldn't start publish.yml.
+      # The branch rule lets only this app push to main.
       - id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
@@ -78,17 +63,7 @@ jobs:
           git commit -m "chore(release): $TAG"
           git tag -a "$TAG" -m "Release $TAG"
           git push --atomic "https://x-access-token:$APP_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:main "$TAG"
-      - name: Check that publishing started
+      - name: Say what comes next
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.prepare.outputs.version }}
-        run: |
-          for _ in $(seq 20); do
-            if gh run list --workflow publish.yml --limit 20 --json headBranch --jq '.[].headBranch' | grep -qx "$TAG"; then
-              echo "::notice::$TAG is ready. Approve the Publish run to publish it."
-              exit 0
-            fi
-            sleep 15
-          done
-          echo "::error::$TAG was pushed, but the Publish workflow didn't start."
-          exit 1
+        run: echo "::notice::$TAG is tagged, and not published. To publish it, run the Publish workflow from that tag."
