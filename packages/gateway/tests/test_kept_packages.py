@@ -225,11 +225,13 @@ def test_a_new_run_is_noticed_at_once(tmp_path):
         await get(CONDA, "ana")
         assert not get.kept._used.is_set()
         await get(CONDA)
+        where = get.kept.settings.sources["internal"], "noarch/a-1.conda"
         for _ in range(100):
-            if get.kept._have():
+            if get.kept.find(*where):  # _have() deletes unfinished files
                 break
             await asyncio.sleep(0.1)
-        assert len(get.kept._have()) == 1
+        else:
+            raise AssertionError("No copy was made")
         looking.cancel()
 
     go(tmp_path, scenario)
