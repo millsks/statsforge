@@ -66,7 +66,7 @@ def test_outside_a_run_an_author_sees_their_own_choices_and_result(monkeypatch, 
 
 
 def test_a_result_with_files(run, asked, tmp_path):
-    (tmp_path / "raw.csv").write_text("a\n1\n")
+    (tmp_path / "raw.csv").write_bytes(b"a\n1\n")
     forms.show(Report("Sales").table(pd.DataFrame({"a": [1]})), "sales.xlsx", "raw.csv")
     (_, page_at, page), (_, files_at, first), (_, _, second) = asked
     assert (page_at, files_at) == ("own-form", "own-form/files") and page["title"] == "Sales"

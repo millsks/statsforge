@@ -1,7 +1,5 @@
 import time
 
-from statsforge_hub.job_store import APP
-
 # Packs decide what is installed, so JupyterLab doesn't add extensions or contact outside sites for updates and news.
 # Settings for packages that come with the packs.
 SESSION_ENVIRONMENT = {
@@ -29,7 +27,7 @@ def session_logs(settings) -> dict[str, str]:
 def time_limits(launch) -> dict[str, str]:
     """Tells the session when to stop, so that it can warn people first. A job stops itself when it has ended."""
     if launch.job:
-        return {"STATSFORGE_JOB": launch.job} | ({"STATSFORGE_APP": "1"} if launch.kind == APP else {})
+        return {"STATSFORGE_JOB": launch.job} | ({"STATSFORGE_APP": "1"} if launch.kind == "app" else {})
     team = launch.team
     limits = {"STATSFORGE_IDLE_HOURS": str(team.idle_hours)}
     if team.max_hours:
