@@ -191,6 +191,11 @@ def test_what_two_runs_have_in_common(store):
     assert [(one["name"].partition(".")[2], one["result"]) for one in found["saved"]] == [
         *(("x", "same"), ("y", "missing"), ("z", "new")),
     ]
+    # An earlier version made fingerprints of another kind. That isn't a change of the data.
+    store.add(maker(first, kind="job"), [event("read", "c", "rows:1"), event("read", "d", "table:1")])
+    store.add(maker(again, kind="job"), [event("read", "c", "table:1"), event("read", "d", "table:2")])
+    found = store.compare(store.maker(again))["read"]
+    assert [one["result"] for one in found if one["name"] in ("warehouse.c", "warehouse.d")] == ["unknown", "different"]
     # Nothing was saved the second time, so it isn't how these tables were made.
     assert [one["by"]["id"] for one in store.made(FRAUD.key, place=place("x"))] == [first]
     assert store.made(FRAUD.key, place=place("z")) == [] and names(store.used(FRAUD.key, place("a"))) == ["y", "x"]

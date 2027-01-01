@@ -10,7 +10,9 @@ requires-python = ">=3.14"
 license = "Apache-2.0"
 authors = [{ name = "Kevin Mills" }]
 dependencies = [
+    "adbc-driver-postgresql>=1.8,<2",
     "aiohttp>=3,<4",
+    "numpy>=2",
     "psycopg>=3,<4",
     "psycopg-pool>=3,<4",
     "pyarrow",

@@ -86,6 +86,7 @@ So `inputs="now"` answers "has the data changed?", and `inputs="then"` answers "
 
 - **"Different" with the same data** means that the code itself isn't exact, such as when it uses random numbers without a seed, or today's date. Use `jobs.scheduled_time()` for the date.
 - **Tables are compared by their rows,** in any order. In object storage, the order counts too. Reports aren't compared.
+- **"Can't be compared"** means that the first run was before an upgrade of Statsforge that compares tables in a new way. It says nothing about the data.
 - **SAS files are read as they are now,** also with `inputs="then"`.
 - **What doesn't work:** a run that writes files to the team folder by itself, that reads a table after it added rows to it, or that asks for `totals` of a table that it saved itself. It then fails and says why.
 - **It is refused** if the team's job account can see more now than it could then.
