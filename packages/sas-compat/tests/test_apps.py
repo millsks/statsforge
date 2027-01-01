@@ -176,6 +176,7 @@ raise SystemExit("broken")
 """
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sessions don't run on Windows")
 def test_the_runner_says_when_an_app_answers_and_why_it_ended(tmp_path, monkeypatch):
     package = tmp_path / "packages" / "panel"
     package.mkdir(parents=True)
