@@ -1,4 +1,4 @@
-# Publishes every package to PyPI when release.yml pushes a tag such as v0.2.0, once a maintainer approves.
+# Publishes every package to PyPI when release.yml pushes a tag such as v0.2.0.
 # See docs/guides/releasing.md. PyPI trusts this file's name and the environments below.
 name: Publish
 on:

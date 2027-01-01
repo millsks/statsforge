@@ -43,6 +43,8 @@ def projects() -> dict[str, dict]:
 def _requirement(text: str) -> str:
     # A marker only says where the hub doesn't run. These packages are the same file everywhere.
     name, limits = re.fullmatch(r"([A-Za-z0-9._-]+)(.*)", text.split(";")[0].strip()).groups()
+    if name.startswith("statsforge"):  # conda-forge's bot changes only the version at the top of the recipe
+        limits = "==${{ version }}"
     return f"{CONDA.get(name.lower(), name.lower())} {limits}".strip()
 
 
