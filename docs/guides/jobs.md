@@ -206,7 +206,7 @@ keep_runs = 50   # of each job, with their logs
 notify = ["fraud-ops@example.com"]  # hears about all of the team's jobs
 ```
 
-The numbers are the defaults. Jobs don't count toward `max_sessions`, so allow for them in the namespace's quota. Each uses the team's `cpu_limit` and `mem_limit`.
+The numbers are the defaults. Jobs don't count toward `max_sessions`, so allow for them in the namespace's quota. Each uses the team's `cpu_limit` and `mem_limit`. With a job account, the team can also publish [live apps](live-apps.md#for-administrators), which have limits of their own.
 
 **3. Save the client secret** in the Secret `statsforge-jobs`, as a key called `<organization>--<team>`, such as `retail-banking--fraud-analytics`. Only the hub can read it, so job code never sees it. A changed secret works right away.
 

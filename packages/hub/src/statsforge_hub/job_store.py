@@ -32,6 +32,7 @@ PREFIX = "statsforge_job"  # the names of these tables start with this, so the h
 WAITING, STARTING, RUNNING = "waiting", "starting", "running"
 SUCCEEDED, FAILED, STOPPED, SKIPPED = "succeeded", "failed", "stopped", "skipped"
 ACTIVE = (WAITING, STARTING, RUNNING)
+JOB, APP = "job", "app"  # an app runs like a job, but for as long as people use it
 FORGET_AFTER = timedelta(days=90)  # runs of a job that was deleted
 
 metadata = MetaData()
@@ -69,6 +70,11 @@ JOBS = Table(
     Column("release", String(100), nullable=False, server_default=""),  # for people, such as "reports 3 (a1b2c3d)"
     Column("project", String(200), nullable=False, server_default=""),  # a folder in the release with its own packages
     Column("lock_hash", String(64), nullable=False, server_default=""),  # of the lock file there
+    Column("kind", String(8), nullable=False, server_default=JOB),
+    # Only for apps
+    Column("title", String(200), nullable=False, server_default=""),
+    Column("shared", Boolean, nullable=False, server_default=false()),
+    Column("always_on", Boolean, nullable=False, server_default=false()),
     UniqueConstraint("team", "name"),
 )
 RUNS = Table(
@@ -114,6 +120,8 @@ RUNS = Table(
     Column("lock_hash", String(64), nullable=False, server_default=""),
     Column("release_id", String(16), nullable=False, server_default=""),
     Column("release", String(100), nullable=False, server_default=""),
+    Column("kind", String(8), nullable=False, server_default=JOB),
+    Column("serving", Boolean, nullable=False, server_default=false()),  # whether an app answers its readers
 )
 RELEASES = Table(
     "statsforge_job_releases",
@@ -222,8 +230,15 @@ class JobStore:
 
     # --- Jobs ---------------------------------------------------------------------
 
-    def jobs(self, team: str) -> list[dict]:
-        return self._all(select(JOBS).where(JOBS.c.team == team).order_by(JOBS.c.name))
+    def jobs(self, team: str, kind: str = JOB) -> list[dict]:
+        return self._all(select(JOBS).where(JOBS.c.team == team, JOBS.c.kind == kind).order_by(JOBS.c.name))
+
+    def apps(self, teams=None) -> list[dict]:
+        """Of these teams, or of all. Without their code."""
+        query = select(*(column for column in JOBS.c if column.name != "code")).where(JOBS.c.kind == APP)
+        if teams is not None:
+            query = query.where(JOBS.c.team.in_(list(teams)))
+        return self._all(query.order_by(JOBS.c.team, JOBS.c.title))
 
     def job(self, team: str, name: str) -> dict | None:
         return next(iter(self._all(select(JOBS).where(JOBS.c.team == team, JOBS.c.name == name))), None)
@@ -255,7 +270,7 @@ class JobStore:
 
     def add_repeat(self, values: dict) -> dict:
         """Beside its job, which may have changed or be gone. Nothing follows it, and nobody hears about it."""
-        job = values | {"id": uuid.uuid4().hex, "name": values["job_name"], "late_after": 0}
+        job = values | {"id": uuid.uuid4().hex, "name": values["job_name"], "late_after": 0, "kind": JOB}
         run = self._new_run(job, values["due"], values["asked_by"], counts=False)
         run |= {name: values[name] for name in ("repeat_of", "inputs", "image")} | {"final": True}
         self._change(insert(RUNS).values(**_to_row(run)))
@@ -271,7 +286,7 @@ class JobStore:
     def _new_run(self, job, due, asked_by="", state=WAITING, reason="", counts=True, ask_key="") -> dict:
         late = job["late_after"] and not asked_by  # someone who asked for a run is watching it
         kept = ("team", "file", "code_hash", "pack", "time_zone", "parameters", "author", "release_id", "release")
-        kept += ("project", "lock_hash")
+        kept += ("project", "lock_hash", "kind")
         return {
             "id": uuid.uuid4().hex[:16],
             "job_id": job["id"],
@@ -363,9 +378,10 @@ class JobStore:
         there = ranked.c.job_id.in_(select(JOBS.c.id))  # a new job can have the name of a deleted one
         return {run["job_name"]: run for run in self._all(select(ranked).where(ranked.c.number == 1, there))}
 
-    def runs(self, team: str, name: str | None = None, limit: int = 50) -> list[dict]:
+    def runs(self, team: str, name: str | None = None, limit: int = 50, kind: str = JOB) -> list[dict]:
         shown = [column for column in RUNS.c if column.name not in ("code", "output", "log")]
-        query = select(*shown, (RUNS.c.output.is_not(None)).label("has_output")).where(RUNS.c.team == team)
+        query = select(*shown, (RUNS.c.output.is_not(None)).label("has_output"))
+        query = query.where(RUNS.c.team == team, RUNS.c.kind == kind)
         if name:
             query = query.where(RUNS.c.job_name == name)
         return self._all(query.order_by(RUNS.c.created.desc(), RUNS.c.id).limit(limit))

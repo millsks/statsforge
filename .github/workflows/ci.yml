@@ -139,7 +139,7 @@ jobs:
           pixi-version: v0.87.0
           locked: true
           environments: default data-science data-science-py315 data-engineering visualization postgres17 browser check-data-engineering
-      - run: pixi run pytest -v tests/test_end_to_end.py -k every_pack
+      - run: pixi run pytest -v tests/test_end_to_end.py -k "every_pack or live_app"
         env:
           STATSFORGE_ALL_PACKS: "1"
       - run: pixi run -e browser playwright install chromium-headless-shell

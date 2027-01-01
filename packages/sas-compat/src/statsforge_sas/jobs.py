@@ -458,7 +458,7 @@ class Release:
         lines = [f"{about['release']}: {about['state']}, by {about['author'] or 'an unknown author'}"]
         lines += [f"{name}: {about[name]}" for name in ("version", "source", "commit") if about[name]]
         changes = {what: names for what, names in about["about"].items() if names and what != "warnings"}
-        lines += [f"Jobs {what}: {', '.join(names)}" for what, names in changes.items()]
+        lines += [f"{what.capitalize()}: {', '.join(names)}" for what, names in changes.items()]
         lines += [f"Warning: {one}" for one in about["about"].get("warnings", [])]
         return "\n".join(lines)
 

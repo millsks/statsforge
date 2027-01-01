@@ -38,7 +38,7 @@ def test_the_guide_shows_the_files_as_they_are(name):
 
 
 def test_the_jobs_are_all_right():
-    assert set(release.check(EXAMPLE)) == {"load-alerts", "daily-report"}
+    assert set(release.check(EXAMPLE)[0]) == {"load-alerts", "daily-report"}
 
 
 @pytest.mark.parametrize("environment", ["dev", "sit", "uat", "prod"])

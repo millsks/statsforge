@@ -1,4 +1,4 @@
-"""Runs a scheduled job inside its own session, and tells the hub how it went.
+"""Runs a scheduled job or a live app inside its own session, and tells the hub how it went.
 
 The session's server starts this in a thread. The code runs in a process of its own, with the
 pack's Python, or with exactly the packages that its release locks.
@@ -6,8 +6,10 @@ pack's Python, or with exactly the packages that its release locks.
 
 import base64
 import json
+import math
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -31,13 +33,14 @@ class Gone(Exception):
     """The hub no longer knows this run, so nobody wants it to go on."""
 
 
-def start(server):
-    threading.Thread(target=_run_and_say, args=(server.log,), daemon=True).start()
+def start(server, door=None):
+    """``door`` lets readers in, if this is a live app."""
+    threading.Thread(target=_run_and_say, args=(server.log, door), daemon=True).start()
 
 
-def _run_and_say(log):
+def _run_and_say(log, door):
     try:
-        run(_ask, Path.home())
+        run(_ask, Path.home(), door=door)
     except Gone:
         log.warning("The hub stopped this job")
     except Exception:
@@ -59,7 +62,7 @@ def _ask(method: str, body: dict | None = None) -> dict:
         time.sleep(5)
 
 
-def run(ask, home: Path, every: float = EVERY):
+def run(ask, home: Path, every: float = EVERY, door=None):
     """``ask`` talks to the hub."""
     job = ask("GET")
     folder = home / "job"
@@ -86,7 +89,7 @@ def run(ask, home: Path, every: float = EVERY):
         environment["STATSFORGE_REPEAT"] = "1"
     if notebook:
         environment.pop("MPLBACKEND")  # the kernel shows charts in the notebook
-    ends = time.monotonic() + job["seconds"]
+    ends = time.monotonic() + (job["seconds"] or math.inf)  # an app goes on until nobody uses it
     log.write_bytes(b"")
 
     def follow(command, environment):
@@ -106,6 +109,16 @@ def run(ask, home: Path, every: float = EVERY):
             return
         _compare_versions(project, log)
         python = ["pixi", "run", "--locked", "--manifest-path", str(project), "--executable", "python"]
+    if door:
+        environment.pop("MPLBACKEND", None)
+        port, every = _free_port(), min(every, 3)  # someone who fixes an app waits for its log
+        door.origin = job["origin"]
+        threading.Thread(target=_say_when_it_answers, args=(port, door, ask), daemon=True).start()
+        # Only the door can reach it, because it listens to this computer alone.
+        place = ["--address", "127.0.0.1", "--port", str(port), "--allow-websocket-origin", "*"]
+        code, late = follow([*python, "-m", "panel", "serve", str(file), *place], environment)
+        ask("PUT", _outcome(code or 1, late, _tail(log), None))  # one that ends by itself has failed
+        return
     command = [*python, "-u", str(file)]
     if notebook:
         if job.get("project"):
@@ -114,6 +127,26 @@ def run(ask, home: Path, every: float = EVERY):
         command += [KERNEL] if job.get("project") else []
     code, late = follow(command, environment)
     ask("PUT", _outcome(code, late, _tail(log), result if notebook else None))
+
+
+def _free_port() -> int:
+    with socket.socket() as one:
+        one.bind(("127.0.0.1", 0))
+        return one.getsockname()[1]
+
+
+def _say_when_it_answers(port: int, door, ask):
+    while True:
+        try:
+            socket.create_connection(("127.0.0.1", port), 2).close()
+            break
+        except OSError:
+            time.sleep(0.5)
+    door.port = port
+    try:
+        ask("PUT", {"serving": True})
+    except Gone:
+        pass  # the runner notices too
 
 
 def _follow(command, folder: Path, environment: dict, log: Path, ends: float, every: float, ask) -> tuple[int, bool]:

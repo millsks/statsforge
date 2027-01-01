@@ -16,7 +16,7 @@ from statsforge_hub.settings import GATEWAY_PORT, storage_folder
 from tornado import web
 from tornado.httpclient import HTTPClientError
 
-from .access import AccessDenied, HubClient, Turns, find_target, is_run, listen, record
+from .access import AccessDenied, HubClient, Turns, find_target, is_app, is_run, listen, record
 from .database import NEW_NAME, Database
 from .history import History, asked, moment
 from .objects import ObjectStorage
@@ -49,7 +49,8 @@ class Handler(web.RequestHandler):
         caller = self.caller = await self.hub.caller(header.removeprefix("token "))
         target = find_target(self.statsforge, caller, library)
         if write and not target.can_write:
-            raise AccessDenied(403, "You can read this library but not change it.")
+            why = "A live app can only read data." if is_app(caller) else "You can read this library but not change it."
+            raise AccessDenied(403, why)
         return caller, self.stores[target.kind], target.place
 
     def audit(self, event, **about):
@@ -159,7 +160,7 @@ class Table(Handler):
             rows, seen, fingerprint, more = await self.read(caller, store, place, library, table, request, sink)
             event = "data.totals" if "by" in request or "stats" in request else "data.read"
             self.audit(event, rows=rows, rules=seen.rules)
-            if self.history:
+            if self.history and not is_app(caller):  # an app makes no results that someone could trace
                 about = asked(request) | {"rows": rows, "fingerprint": fingerprint, "limited": bool(seen.rules)} | more
                 self.history.add(caller, self.program, kind="read", at=began, library=library, table=table, **about)
             self.set_header("Content-Type", "application/vnd.apache.arrow.stream")

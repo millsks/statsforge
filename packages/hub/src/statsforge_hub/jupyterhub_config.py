@@ -9,6 +9,8 @@ from pathlib import Path
 from jupyterhub.log import log_request
 
 from statsforge_hub import audit, certificates, logs, platform_page
+from statsforge_hub.apps import Apps
+from statsforge_hub.apps_api import handlers as app_handlers
 from statsforge_hub.auth import StatsforgeAuthenticator, sign_in_options
 from statsforge_hub.catalog import CatalogStore
 from statsforge_hub.catalog_api import handlers as catalog_handlers
@@ -177,7 +179,9 @@ def start_scheduler(app):
     schedulers[0].tidy.append(history.forget_old)
     schedulers[0].history = history
     pages = schedulers[0].pages = PageStore(c.JupyterHub.db_url)
+    schedulers[0].apps = Apps(schedulers[0], app.cookie_secret)
     usage = schedulers[0].usage = Usage(c.JupyterHub.db_url, settings)
+    usage.apps = schedulers[0].apps.teams_running
     usage.start(app.users)
     schedulers[0].tidy.append(usage.forget_old)
     sboms = Sboms(settings.vulnerabilities)
@@ -190,6 +194,7 @@ def start_scheduler(app):
         *history_handlers(history, schedulers[0]),
         *sbom_handlers(schedulers[0], history, sboms),
         *page_handlers(schedulers[0], pages),
+        *app_handlers(schedulers[0], pages),
         *catalog_handlers(schedulers[0], CatalogStore(c.JupyterHub.db_url)),
         *program_handlers(schedulers[0], ProgramStore(c.JupyterHub.db_url)),
         *usage_handlers(schedulers[0], usage),

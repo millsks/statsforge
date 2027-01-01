@@ -139,6 +139,14 @@ Statsforge sends no timings to a tracing system.
 | `page.share` | A page was opened to people outside the team, or closed again | `shared` |
 | `page.view` | Someone opened a page | `version` |
 | `page.take-down` | A page was taken down | Nothing more |
+| `app.publish` | A live app was published, or a new version of it | `code` |
+| `app.share` | An app was opened to people outside the team, or closed again | `shared` |
+| `app.approve` | Someone allowed an app to see more than its author | Nothing more |
+| `app.open` | Someone opened an app | Nothing more |
+| `app.start` | An app started, for a reader or to stay on | `run`, `pack` |
+| `app.end` | An app stopped. The reason says why | `run`, `state` |
+| `app.take-down` | An app was taken down | Nothing more |
+| `app.put-back` | An app from a release was put back, after someone took it down | Nothing more |
 | `release.send` | A pipeline sent a release | `commit` |
 | `release.use` | A release came into use | `commit` |
 | `release.approve` | Someone approved a release | `commit` |

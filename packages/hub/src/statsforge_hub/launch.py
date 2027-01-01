@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from .claims import WRITER_ROLES
-from .settings import Pack, Settings, Team
+from .settings import Pack, Settings, Team, amount
 
 
 class LaunchDenied(Exception):
@@ -25,11 +25,24 @@ class Launch:
     pack: Pack
     can_write: bool = False
     job: str = ""  # the run of a scheduled job, or empty for a person's session
+    app: bool = False  # the run is a live app, which only reads and has limits of its own
     image: str = ""  # for a run that is repeated: the one that it had, if there are images
 
     @property
     def user_slug(self) -> str:
         return safe_name(self.username)
+
+    @property
+    def limits(self) -> dict:
+        """What the session may use. A small app isn't promised more than its limit."""
+        team = self.team
+        found = {name: getattr(team, name) for name in ("cpu_limit", "mem_limit", "cpu_request", "mem_request")}
+        if self.app:
+            most = team.jobs.apps
+            found |= {"cpu_limit": most.cpu_limit, "mem_limit": most.mem_limit}
+            found["cpu_request"] = min(team.cpu_request, most.cpu_limit)
+            found["mem_request"] = min(team.mem_request, most.mem_limit, key=amount)
+        return found
 
     @property
     def team_slug(self) -> str:
@@ -63,6 +76,7 @@ def resolve_job(
     run: str,
     image: str = "",
     repeat: bool = False,
+    app: bool = False,
 ) -> Launch:
     """The same rules for a scheduled job. How many run at once is up to the scheduler, which makes the others wait."""
     groups, team = set(groups), settings.team(team_key)
@@ -70,9 +84,10 @@ def resolve_job(
         raise LaunchDenied("The team's job account has no access to the team.")
     if pack not in settings.organizations[team.organization].packs:
         raise LaunchDenied("That pack isn't available to this organization.")
-    # A repeated run must not replace files that the first one made. The gateway sees to the tables.
-    can_write = has_write_role(team.key, groups) and not repeat
-    return Launch(username, team, settings.packs[pack], can_write, run, image)
+    # A repeated run must not replace files that the first one made, and someone who only reads an app must not change
+    # anything through it. The gateways see to the tables.
+    can_write = has_write_role(team.key, groups) and not repeat and not app
+    return Launch(username, team, settings.packs[pack], can_write, run, app, image)
 
 
 def resolve_launch(

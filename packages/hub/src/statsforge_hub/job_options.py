@@ -13,7 +13,7 @@ NUMBERS = (("retries", 0, 5), ("retry_minutes", 5, 24 * 60), ("late_after", 0, 7
 
 def check_code(file: str, code: bytes):
     if not file.endswith((".py", ".ipynb")) or len(file) > 200:
-        raise JobError("A job runs a .py file or a notebook.")
+        raise JobError("It has to be a .py file or a notebook.")
     if not code or len(code) > MOST_CODE:
         raise JobError(f"The file has to hold something, and at most {MOST_CODE >> 20} MB.")
 
@@ -33,7 +33,7 @@ def check(name: str, asked: dict, team: Team, settings: Settings, jobs: dict[str
     if pack not in settings.organizations[team.organization].packs:
         raise JobError(f"This organization has no pack called {pack!r}.")
     parameters = asked.get("parameters", {})
-    if not isinstance(parameters, dict) or len(_as_json(parameters)) > MOST_PARAMETERS:
+    if not isinstance(parameters, dict) or len(as_json(parameters)) > MOST_PARAMETERS:
         raise JobError("Parameters are names with values, and at most 64 KB together.")
     schedule, zone = " ".join(text("schedule").split()), text("time_zone")
     if schedule and not zone:
@@ -61,7 +61,7 @@ def check(name: str, asked: dict, team: Team, settings: Settings, jobs: dict[str
     }
 
 
-def _as_json(parameters: dict) -> str:
+def as_json(parameters: dict) -> str:
     try:
         return json.dumps(parameters)
     except TypeError:  # TOML has dates, and JSON doesn't

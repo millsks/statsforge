@@ -5,6 +5,13 @@
     {% for one in teams %}
       <h2 class="h4 mt-4">{{ one.about.title }}</h2>
       <ul class="list-group mb-4">
+        {% for app in one.apps %}
+          <li class="list-group-item">
+            <a href="{{ base_url }}apps/{{ app.team }}/{{ app.name }}">{{ app.title }}</a>
+            <span class="badge text-bg-info ms-1">Live</span>
+            <div class="small text-secondary">Answers with data as it is now{% if app.shared %}, shared outside the team{% endif %}</div>
+          </li>
+        {% endfor %}
         {% for page in one.pages %}
           <li class="list-group-item">
             <a href="{{ place }}/{{ page.team }}/{{ page.name }}">{{ page.title }}</a>

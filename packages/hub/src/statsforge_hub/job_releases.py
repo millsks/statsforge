@@ -12,14 +12,16 @@ import tarfile
 import tomllib
 from dataclasses import dataclass, field
 
+from .apps import check_app
 from .claims import is_slug
 from .job_options import check, check_code
-from .job_store import JobStore, now
+from .job_store import APP, JOB, JobStore, now
 from .jobs import JobError, next_time
 from .settings import Settings, Team
 
 MANIFEST = "statsforge-jobs.toml"
 MOST_BYTES, MOST_UNPACKED, MOST_FILES = 20 << 20, 100 << 20, 5000
+APP_OPTIONS = {"file", "title", "parameters", "pack", "project", "only_in", "share", "always_on"}
 OPTIONS = {
     *("file", "schedule", "time_zone", "parameters", "pack", "retries", "retry_minutes", "late_after", "notify"),
     *("after", "only_in", "project"),
@@ -50,38 +52,44 @@ def unpack(bundle: bytes) -> dict[str, bytes]:
 
 
 def read_manifest(files: dict[str, bytes], environment: str) -> tuple[str, dict[str, dict]]:
-    """The release's name, and the jobs that it has in this environment."""
+    """The release's name, and the jobs and apps that it has in this environment. Apps have a ``kind`` that says so."""
     if MANIFEST not in files:
         raise JobError(f"There is no {MANIFEST} in the release.")
     try:
         content = tomllib.loads(files[MANIFEST].decode())
     except ValueError as error:
         raise JobError(f"{MANIFEST}: {error}") from None
-    if unknown := set(content) - {"name", "jobs", "environments"}:
+    if unknown := set(content) - {"name", "jobs", "apps", "environments"}:
         raise JobError(f"{MANIFEST}: unknown setting {', '.join(sorted(unknown))}")
-    name, jobs, places = content.get("name"), content.get("jobs", {}), content.get("environments", {})
+    name, places = content.get("name"), content.get("environments", {})
+    jobs, apps = content.get("jobs", {}), content.get("apps", {})
     if not is_slug(name):
         raise JobError(f"{MANIFEST}: set name, with lowercase letters, numbers and single hyphens")
-    if not all(isinstance(one, dict) for one in (jobs, places, *jobs.values(), *places.values())):
-        raise JobError(f"{MANIFEST}: write jobs as [jobs.<name>] and [environments.<name>.jobs.<name>]")
+    if not all(isinstance(one, dict) for one in (jobs, apps, places, *jobs.values(), *apps.values(), *places.values())):
+        raise JobError(f"{MANIFEST}: write jobs as [jobs.<name>] and [environments.<name>.jobs.<name>], and apps alike")
+    if both := jobs.keys() & apps.keys():
+        raise JobError(f"{MANIFEST}: {', '.join(sorted(both))} can't be a job and an app")
     for where, place in places.items():
-        for job, changes in place.get("jobs", {}).items():
-            if job not in jobs:
-                raise JobError(f"{MANIFEST}: environments.{where} changes {job!r}, which isn't a job")
-            if {"file", "project", "only_in"} & set(changes):  # or production could run something that nobody tested
-                raise JobError(f"{MANIFEST}: environments.{where}.jobs.{job} can't change file, project or only_in")
-    here = places.get(environment, {}).get("jobs", {})
-    found = {}
-    for job, options in jobs.items():
-        changes = here.get(job, {})
-        if unknown := {*options, *changes} - OPTIONS:
+        for kind, known in (("jobs", jobs), ("apps", apps)):
+            for job, changes in place.get(kind, {}).items():
+                if job not in known:
+                    a_what = "a job" if kind == "jobs" else "an app"
+                    raise JobError(f"{MANIFEST}: environments.{where} changes {job!r}, which isn't {a_what}")
+                if {"file", "project", "only_in"} & set(changes):  # or production could run what nobody tested
+                    one = f"environments.{where}.{kind}.{job}"
+                    raise JobError(f"{MANIFEST}: {one} can't change file, project or only_in")
+    found, here = {}, places.get(environment, {})
+    every = [(JOB, job, options, here.get("jobs", {}).get(job, {})) for job, options in jobs.items()]
+    every += [(APP, app, options, here.get("apps", {}).get(app, {})) for app, options in apps.items()]
+    for kind, job, options, changes in every:
+        if unknown := {*options, *changes} - (OPTIONS if kind == JOB else APP_OPTIONS):
             raise JobError(f"{MANIFEST}: {job} has an unknown setting {', '.join(sorted(unknown))}")
         if environment not in options.get("only_in", [environment]):
             continue
         parameters = [one.get("parameters", {}) for one in (options, changes)]
         if not all(isinstance(one, dict) for one in parameters):
             raise JobError(f"{MANIFEST}: parameters of {job} is a table")
-        found[job] = options | changes | {"parameters": parameters[0] | parameters[1]}
+        found[job] = options | changes | {"parameters": parameters[0] | parameters[1], "kind": kind}
     return name, found
 
 
@@ -121,6 +129,10 @@ COMPARED = (
     "retries",
     "retry_minutes",
     "late_after",
+    "kind",
+    "title",
+    "shared",
+    "always_on",
 )
 
 
@@ -128,15 +140,15 @@ def plan(bundle: bytes, team: Team, settings: Settings, store: JobStore) -> Plan
     """Check a release against the team's jobs as they are now. Raises JobError with what is wrong."""
     files = unpack(bundle)
     name, asked = read_manifest(files, settings.hub["environment"])
-    existing = {job["name"]: job for job in store.jobs(team.key)}
+    existing = everything(store, team)
     ours = {one for one, job in existing.items() if job["release_name"] == name}
     if taken := [one for one in asked if one in existing and one not in ours]:
         other = existing[taken[0]]["release_name"]
         whose = f"the release {other!r}" if other else "someone, by hand. Delete it first"
-        raise JobError(f"The job {taken[0]!r} already exists, and was made by {whose}.")
+        raise JobError(f"The {existing[taken[0]]['kind']} {taken[0]!r} already exists, and was made by {whose}.")
     removed = sorted(ours - set(asked))
-    combined = {one: job for one, job in existing.items() if one not in ours}
-    for one, options in asked.items():
+    combined = {one: job for one, job in existing.items() if one not in ours and job["kind"] == JOB}
+    for one, options in [(one, options) for one, options in asked.items() if options["kind"] == JOB]:
         after = options.get("after", [])
         combined[one] = {"follows": [after] if isinstance(after, str) else after if isinstance(after, list) else []}
     for one, job in combined.items():
@@ -163,13 +175,22 @@ def _values(name, options, combined, files, team, settings) -> dict:
     if not isinstance(file, str) or file not in files:
         raise JobError(f"there is no file {file!r} in the release")
     check_code(file, files[file])
+    code = {"file": file, "code": files[file], "code_hash": hashlib.sha256(files[file]).hexdigest()}
+    own = {"project": "", "lock_hash": ""}
+    own |= _own_packages(options["project"], files, team, settings) if "project" in options else {}
+    if options["kind"] == APP:
+        return check_app(name, options, team, settings) | code | own
     after = options.get("after", [])
     asked = options | {"after": [after] if isinstance(after, str) else after}
     if isinstance(asked.get("notify"), str):
         asked["notify"] = [asked["notify"]]
-    code = {"file": file, "code": files[file], "code_hash": hashlib.sha256(files[file]).hexdigest()}
-    own = _own_packages(options["project"], files, team, settings) if "project" in options else {}
-    return check(name, asked, team, settings, combined) | code | {"project": "", "lock_hash": ""} | own
+    usual = {"kind": JOB, "title": "", "shared": False, "always_on": False}
+    return check(name, asked, team, settings, combined) | usual | code | own
+
+
+def everything(store: JobStore, team: Team) -> dict[str, dict]:
+    """The team's jobs and apps, by name. No two can have the same one."""
+    return {one["name"]: one for kind in (JOB, APP) for one in store.jobs(team.key, kind)}
 
 
 def _own_packages(project, files: dict[str, bytes], team: Team, settings: Settings) -> dict:
@@ -213,7 +234,7 @@ def label(release: dict) -> str:
 def apply(release: dict, team: Team, settings: Settings, store: JobStore):
     """Use a release: a new one, or an earlier one again."""
     found = plan(release["bundle"], team, settings, store)
-    existing, moment, jobs = {job["name"]: job for job in store.jobs(team.key)}, now(), {}
+    existing, moment, jobs = everything(store, team), now(), {}
     for name, values in found.jobs.items():
         before = existing.get(name)
         kept = {}
