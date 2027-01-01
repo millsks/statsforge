@@ -1814,14 +1814,16 @@ def test_how_much_each_team_uses(site):
     assert isinstance(start(ana, url, "ana", FRAUD), str)
 
     def used(browser, team):
-        lines = csv.DictReader(io.StringIO(browser.get(f"{page}.csv?days=1", timeout=30).text))
-        return next((line for line in lines if line["team"] == team), {})
+        # Two days, because sizes are measured once a day and these tests may run across midnight.
+        lines = csv.DictReader(io.StringIO(browser.get(f"{page}.csv?days=2", timeout=30).text))
+        known = [{name: value for name, value in line.items() if value} for line in lines if line["team"] == team]
+        return {name: value for line in known for name, value in line.items()}
 
     wanted = "people", "most_sessions", "most_memory_bytes", "database_bytes"
     for _ in range(200):
         found = used(pat, "fraud-analytics")
         # An empty folder has a size too, which is 0.
-        if all(int(found.get(name) or 0) for name in wanted) and found["folder_bytes"]:
+        if all(int(found.get(name) or 0) for name in wanted) and found.get("folder_bytes"):
             break
         time.sleep(1)
     else:
