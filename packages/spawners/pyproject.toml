@@ -9,6 +9,11 @@ description = "Starts Statsforge sessions, as processes on one computer or as po
 requires-python = ">=3.14"
 license = "Apache-2.0"
 authors = [{ name = "Kevin Mills" }]
+classifiers = [
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
 dependencies = [
     "jupyterhub>=6,<7",
     "jupyterhub-kubespawner>=7,<8",

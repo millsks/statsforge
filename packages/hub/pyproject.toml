@@ -9,6 +9,11 @@ description = "Sign-in, team access and launch rules for Statsforge"
 requires-python = ">=3.14"
 license = "Apache-2.0"
 authors = [{ name = "Kevin Mills" }]
+classifiers = [
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
 # The gateways use only this package's settings, and they run on Windows. JupyterHub doesn't.
 dependencies = [
     "cronsim; sys_platform != 'win32'",

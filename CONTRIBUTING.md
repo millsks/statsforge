@@ -23,6 +23,8 @@ pixi run setup
 pixi run dev
 ```
 
+**The platform needs Python 3.14 or later,** and Pixi installs it for you. Point your editor at `.pixi/envs/default/bin/python`. An older Python reports syntax errors that aren't there, because the code uses newer syntax, such as [`except` without parentheses](https://peps.python.org/pep-0758/). Only `packages/cli` also has to work on Python 3.11.
+
 If you don't have write access, clone your own fork instead. The [development guide](docs/guides/development.md) covers the other commands, common problems and Windows.
 
 ## Test
