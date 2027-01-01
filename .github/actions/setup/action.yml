@@ -15,7 +15,7 @@ runs:
       with:
         pixi-version: v0.87.0
         locked: true
-        environments: ${{ inputs.environments }}
+        environments: gone
     - if: steps.first.outcome == 'failure'
       shell: bash
       env:
