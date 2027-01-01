@@ -71,6 +71,15 @@ The first `statsforge` recipe goes through [staged-recipes](https://conda-forge.
 2. Ask conda-forge to allow the four new names on the feedstock, with an [admin request](https://github.com/conda-forge/admin-requests).
 3. Open a pull request on the feedstock with that recipe.
 
-After that, conda-forge's bot opens a pull request for each new version. If the dependencies changed, make the recipe again.
+After that, conda-forge's bot opens a pull request for each new version. It raises the version and the checksum, and nothing else. **If a release adds or changes a dependency, make the recipe again** and put it in the bot's pull request. The recipe's own tests fail if a dependency is missing.
+
+To merge the bot's pull requests by themselves once their tests pass, add this to `conda-forge.yml` in the feedstock:
+
+```yaml
+bot:
+  automerge: true
+```
+
+Wait with that until the recipe there builds all five packages.
 
 CI builds the same packages from every pull request, installs a whole platform from them in an empty folder, and uses it.
