@@ -1,4 +1,4 @@
-# ruff: noqa: E501, S102, S311
+# ruff: noqa: E501, S102, S311, S608
 """Drafts of SAS programs give what SAS gives.
 
 There is no SAS here. Each DATA step runs twice on the same made-up data: as a draft, and row by row in sas_rows.py.

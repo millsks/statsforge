@@ -317,11 +317,11 @@ def module(made: Draft) -> str:
     lines, used = [], function_name(made.name)
     for part in made.parts:
         where = f"line {part.line}" + (f", from {part.call}" if part.call else "")
-        lines += ["", f"# {part.what}, {where}"]
+        lines += ["", f"# {_line(part.what)}, {_line(where)}"]
         if part.why:
-            lines.append(f"# NOT CONVERTED: {part.why}")
+            lines.append(f"# NOT CONVERTED: {_line(part.why)}")
             lines += [f"#     {line}".rstrip() for line in part.original.split("\n")]
-        lines += [f"# CHECK: {note}" for note in part.notes]
+        lines += [f"# CHECK: {_line(note)}" for note in part.notes]
         lines += part.code
     body = "\n".join(lines)
     given = list(made.inputs.values())
@@ -350,6 +350,11 @@ def module(made: Draft) -> str:
         + "\n".join(about).replace("\\", "\\\\").replace('"""', "'''")
         + f'\n"""\n\n{imports}\n\n\n{text}\n{_main(made, used)}'
     )
+
+
+def _line(text: str) -> str:
+    """On one line, so that a comment stays a comment."""
+    return " ".join(text.split())
 
 
 def _secret(name: str) -> bool:
