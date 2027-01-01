@@ -509,6 +509,7 @@ const CAN=[
 ['Use SAS formats','<code>dollar12.2</code>, <code>date9.</code> and others, plus your own value formats, which a team can share.','formats.py'],
 ['Make reports','Totals, subtotals and charts, saved as Excel, PowerPoint, Word, PDF or HTML.','report.py and its writers'],
 ['Look at data','Open any table in JupyterLab without code, filter it, and copy the Python.','viewer.py'],
+['Analyze without code','Fill in a form to summarize, count or chart a table. It shows the Python that it wrote, ready for a notebook.','tasks.py, <a href="'+GH+'docs/guides/analyze.md">Guide</a>'],
 ['Publish a live app','A Panel program answers people in the browser. It runs as the team, and only reads.','apps.py, app_front.py'],
 ['Publish a form','People pick a region or a date and run a report, without seeing code. Only they see the result.','forms.py, questions.py, <a href="'+GH+'docs/guides/forms.md">Guide</a>'],
 ['Share code','Publish a team package, the way SAS teams share a macro library. Versions never change.','shared_code.py, team_packages.py'],
@@ -527,7 +528,7 @@ const CAN=[
 ['Upgrade and go back','Commands update a platform folder, check settings and secrets, and put the hub’s database back. Your pipeline does the installing.','platform.py, check.py, database.py'],
 ['Recover from a loss','A guide lists what your backups have to include. CI restores everything into an empty namespace.','<a href="'+GH+'docs/guides/backup.md">Guide</a>, test_restore.py'],
 ['Run on Kubernetes','One namespace, one image, four containers, and a pod for each session.','deploy/k8s, kubernetes.py']];
-const PLAN=[[47,'Menus and forms that write the Python'],[50,'Other databases and warehouses'],[56,'Model registration and monitoring'],[20,'Running on a server without Kubernetes']];
+const PLAN=[[47,'More forms that write Python: joins, models and saved tasks'],[50,'Other databases and warehouses'],[56,'Model registration and monitoring'],[20,'Running on a server without Kubernetes']];
 const STOPS=['proxy','hub','data','pack','session','pg','idp'];
 const LANE={b:'Browser',p:'Proxy',h:'Hub',i:'IdP',s:'Session',g:'Data gateway',k:'Package gateway',d:'PostgreSQL',f:'SAS drive',r:'Package source',c:'Kubernetes'};
 // title, lanes, steps [from,to,title,text,code file,function]
@@ -705,7 +706,8 @@ const FILES=[
 ['sas-compat',SA+'report_html.py','Saves a report as one HTML file, and shows it in the notebook.','page, notebook, figure',S+'test_report.py'],
 ['sas-compat',SA+'report_fit.py','Works out whether a table fits on a page, and at what size.','fit, fit_page, paper_size',S+'test_report_pdf.py'],
 ['sas-compat',SA+'viewer.py','Reads the first rows of a table for the data viewer, with filters. Runs in a process of its own.','rows, tables, python',S+'test_viewer.py'],
-['sas-compat',SA+'viewer_server.py','Answers the data viewer in the browser.','DataHandler, RowsHandler, add_viewer',S+'test_viewer.py'],
+['sas-compat',SA+'tasks.py','Turns the choices in a form into Python, runs it, and gives back both the code and the result.','TASKS, write, run, forms',S+'test_tasks.py'],
+['sas-compat',SA+'viewer_server.py','Answers the data viewer in the browser.','DataHandler, RowsHandler, TasksHandler, add_viewer',S+'test_viewer.py'],
 ['sas-compat','packages/sas-compat/jupyter/data-viewer/static/remoteEntry.js','The part of the data viewer that people see.','','tests/test_data_viewer.py'],
 ['sas-compat',SA+'jobs.py','What people use to make, run and look at jobs.','create, look, run, runs, log, approve','tests/test_end_to_end.py'],
 ['sas-compat',SA+'records.py','Reports SAS files and reports to the hub, and shows people how a result was made.','history, describe, report_read, report_saved','tests/test_end_to_end.py'],
@@ -856,6 +858,7 @@ const FIX=[
 ['Reports','There is no format called …','It’s misspelled, Statsforge doesn’t have it, or the team hasn’t saved it.','See the team’s own formats, in a notebook.','from statsforge_sas import formats as fm; fm.team_formats()',SA+'formats.py'],
 ['Converting','The numbers don’t match SAS','Most often missing values, blank text, rounding, or the order of tied rows.','Compare the results and read the possible causes. Then see the differences in module 5.','from statsforge_sas import compare; print(compare(mine, "sas_output.sas7bdat"))',SA+'compare.py'],
 ['Data viewer','That took too long and was stopped.','The request passed two minutes, often in a very large SAS file.','Add a filter, or make a faster copy of the file.','lib("risk")["accounts"].convert()',SA+'viewer_server.py'],
+['Data viewer','That needed more memory than your session has.','A task reads every row, and the table is too large for it.','Shut down notebooks that you don’t need, add a filter, or work from disk in a notebook.','lib("risk")["accounts"].on_disk()',SA+'viewer_server.py'],
 ['Data viewer','This table can’t be shown. The session’s log says why.','The process that reads the table stopped, often because of a damaged file.','Read the session’s log, then try the table in a notebook.','kubectl logs <session pod> | grep "data viewer failed"',SA+'viewer_server.py'],
 ['Converting','… of the last cycles in a row match, and … have to.','Too few comparisons in a row match, or one of the program’s tables has none in the last cycle.','Look at the comparisons. Correct what differs and compare that cycle again, or wait for the next one.','from statsforge_sas import programs; programs.look("name.sas").checks',HU+'programs.py'],
 ['Publishing pages','The page loads …, which readers’ browsers will refuse.','The page needs something from another address, and a published page can’t load anything.','Publish the report or chart itself, which puts everything into the page.','from statsforge_sas import pages; pages.publish("name", chart)',SA+'pages.py'],

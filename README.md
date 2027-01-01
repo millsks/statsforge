@@ -109,7 +109,7 @@ Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a vis
 - [Read SAS files](docs/guides/read-sas-files.md), and [use SAS formats](docs/guides/formats.md)
 - [Convert SAS programs](docs/guides/convert-sas-programs.md), [DATA steps](docs/guides/data-step.md) and [procedures](docs/guides/procedures.md)
 - [Compare results with SAS](docs/guides/compare-with-sas.md)
-- [Look at data](docs/guides/data-viewer.md) without code, and [make reports](docs/guides/reports.md)
+- [Look at data](docs/guides/data-viewer.md) and [analyze it](docs/guides/analyze.md) without code, and [make reports](docs/guides/reports.md)
 - [Run jobs on a schedule](docs/guides/jobs.md)
 - [Use Git in JupyterLab](docs/guides/git.md)
 - [Add packages](docs/guides/projects.md), and [share your team's own](docs/guides/team-packages.md)

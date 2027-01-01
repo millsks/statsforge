@@ -134,3 +134,65 @@ def test_browsing_and_filtering(lab):
         side.get_by_role("button", name="broken").click()
         page.get_by_role("alert").get_by_text("isn't a SAS dataset").wait_for()
         browser.close()
+
+
+def test_analyzing_without_code(lab):
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        context = browser.new_context(viewport={"width": 1280, "height": 860})
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=lab)
+        page = context.new_page()
+        alarms = []
+        page.on("dialog", lambda box: (alarms.append(box.message), box.dismiss()))
+        page.goto(f"{lab}/lab?token=t")
+        page.get_by_role("tab", name="Data libraries").click(timeout=60_000)
+        side = page.locator("#statsforge-data")
+        side.get_by_role("button", name="fraud").click()
+        side.get_by_role("button", name="alerts").click()
+        table = page.locator(".sf-table")
+        page.get_by_text("The first 500 rows").wait_for()
+        table.get_by_role("button", name="Analyze").click()
+        form, result = table.get_by_role("form", name="Task"), page.frame_locator("iframe[title=Result]")
+
+        form.get_by_role("button", name="Run").click()
+        table.get_by_text("Choose something for “Columns to summarize”.").wait_for()
+        assert not form.get_by_role("group", name="Columns to summarize").get_by_label("REGION").count()
+        form.get_by_role("group", name="Columns to summarize").get_by_label("AMOUNT").check()
+        form.get_by_role("group", name="For each group of").get_by_label("REGION").check()
+        form.get_by_role("button", name="Run").click()
+        result.get_by_text("Amount in dollars").first.wait_for()
+        result.get_by_text("<img src=x onerror=alert(1)>").first.wait_for()
+        picture(page, "analyze-summary")
+
+        # A filter counts for the result too, and an old result says so.
+        table.get_by_label("Column", exact=True).select_option("REGION")
+        table.get_by_label("Value", exact=True).fill("EAST")
+        table.get_by_role("button", name="Add filter").click()
+        table.get_by_text("You changed something since this ran.").wait_for()
+        form.get_by_role("button", name="Run").click()
+        table.get_by_text("Done.").wait_for()
+        assert result.get_by_text("WEST").count() == 0 and result.get_by_text("EAST").count()
+
+        form.get_by_label("Task").select_option("chart")
+        form.get_by_label("Kind").select_option("histogram")
+        assert not form.get_by_label("Numbers, or the y axis").count()
+        form.get_by_label("Kind").select_option("line")
+        form.get_by_label("Groups, or the x axis").select_option("OPENED")
+        form.get_by_label("Numbers, or the y axis").select_option("AMOUNT")
+        form.get_by_role("button", name="Run").click()
+        result.get_by_role("img").first.wait_for()
+        assert "Line chart of Amount in dollars" in result.get_by_role("img").first.get_attribute("alt")
+        picture(page, "analyze-chart")
+
+        table.get_by_role("button", name="Copy Python").click()
+        page.wait_for_timeout(300)
+        code = page.evaluate("navigator.clipboard.readText()")
+        assert "report.chart(" in code and "table['REGION']" in code
+        table.get_by_role("button", name="Open in a notebook").click()
+        cell = page.locator(".jp-Notebook .jp-CodeCell").first
+        cell.get_by_text("report.chart(").wait_for(timeout=60_000)
+        page.keyboard.press("Shift+Enter")
+        page.locator(".jp-Notebook .jp-OutputArea img").first.wait_for(timeout=90_000)
+        picture(page, "analyze-notebook")
+        assert not alarms
+        browser.close()

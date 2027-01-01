@@ -13,9 +13,11 @@ from tornado import web
 
 from .catalog import WRITTEN, find, write
 from .jobs import JobError
+from .tasks import forms
 
 KINDS = {"sas": "SAS files", "postgres": "Database", "s3": "Object storage"}
 MOST_SECONDS = 120
+TASK_SECONDS = 300  # a task reads every row, and not only the first ones
 INDEX_SECONDS = 300
 MOST_FOUND = 100
 AT_ONCE = 3  # each takes memory from the same session
@@ -49,7 +51,7 @@ class DataHandler(APIHandler):
             with suppress(ProcessLookupError):
                 self.process.kill()
 
-    async def _ask(self, request: dict) -> dict:
+    async def _ask(self, request: dict, seconds: float = MOST_SECONDS) -> dict:
         pipe = asyncio.subprocess.PIPE
         async with self.turns:
             if getattr(self, "gone", False):
@@ -59,7 +61,7 @@ class DataHandler(APIHandler):
             )
             try:
                 answer, problem = await asyncio.wait_for(
-                    self.process.communicate(json.dumps(request).encode()), MOST_SECONDS
+                    self.process.communicate(json.dumps(request).encode()), seconds
                 )
             except TimeoutError:
                 raise web.HTTPError(
@@ -72,11 +74,15 @@ class DataHandler(APIHandler):
         try:
             return json.loads(answer)
         except ValueError:
+            if self.process.returncode == -9:  # how a container ends a program that takes too much
+                raise web.HTTPError(
+                    413, "That needed more memory than your session has. Add a filter, or work from disk in a notebook."
+                ) from None
             self.log.error("The data viewer failed: %s", problem.decode(errors="replace")[-2000:])
             raise web.HTTPError(500, "This table can't be shown. The session's log says why.") from None
 
-    async def _answer(self, request: dict):
-        answer = await self._ask(request)
+    async def _answer(self, request: dict, **options):
+        answer = await self._ask(request, **options)
         if "message" in answer:
             self.set_status(400)
         if not getattr(self, "gone", False):
@@ -105,6 +111,26 @@ class RowsHandler(DataHandler):
             "limit": limit,
         }
         await self._answer(request)
+
+
+class TasksHandler(DataHandler):
+    """The forms that write Python, and their results."""
+
+    @web.authenticated
+    async def get(self):
+        self.finish({"tasks": forms()})
+
+    @web.authenticated
+    async def post(self):
+        asked = self.get_json_body() or {}
+        named = ("library", "table", "task")
+        if not isinstance(asked, dict) or not all(isinstance(asked.get(one), str) for one in named):
+            raise web.HTTPError(400, "Say which library, table and task.")
+        choices, where = asked.get("choices") or {}, asked.get("where") or []
+        if not isinstance(choices, dict) or not isinstance(where, list):
+            raise web.HTTPError(400, "The choices can't be read.")
+        request = {one: asked[one] for one in named} | {"choices": choices, "where": where}
+        await self._answer(request, seconds=TASK_SECONDS)
 
 
 class Index:
@@ -184,6 +210,7 @@ def add_viewer(server):
             (url_path_join(base, "statsforge", "libraries"), LibrariesHandler),
             (url_path_join(base, "statsforge", "tables"), TablesHandler, turns),
             (url_path_join(base, "statsforge", "rows"), RowsHandler, turns),
+            (url_path_join(base, "statsforge", "tasks"), TasksHandler, turns),
             (url_path_join(base, "statsforge", "search"), SearchHandler, index),
             (url_path_join(base, "statsforge", "about"), AboutHandler, index),
         ],

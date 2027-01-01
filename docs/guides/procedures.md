@@ -12,6 +12,8 @@ Five procedures give the results that SAS users know, with SAS's rules, names an
 
 Tests compare each one with [results that SAS and NIST publish](#how-they-were-checked). Nobody has compared them with SAS on real data yet, so [check your own](compare-with-sas.md) before you rely on them.
 
+You can also run the first three [from a form](analyze.md), which shows the Python it writes.
+
 ## Every procedure works the same way
 
 ```python

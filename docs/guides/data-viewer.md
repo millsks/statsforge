@@ -21,6 +21,10 @@ Upper and lower case matter in text. In SAS files, filters look for what the vie
 
 In a large SAS file, a search stops after 30 seconds and says how many rows it looked at. A [faster copy](read-sas-files.md#make-large-files-fast) of the file helps.
 
+## Summarize and chart
+
+Click **Analyze** to [summarize, count or chart](analyze.md) the rows that match your filters, without writing code.
+
 ## Go on in Python
 
 **Copy Python** copies the code that reads the same rows, with your filters. Paste it into a notebook cell. The code reads every row that matches, not only the ones on the screen.
