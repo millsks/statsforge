@@ -20,10 +20,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.4
+      - uses: ./.github/actions/setup
         with:
-          pixi-version: v0.87.0
-          locked: true
           environments: ${{ matrix.environment }} data-science ${{ matrix.packs }} postgres17 previous-hub storage
       - run: pixi run -e ${{ matrix.environment }} lint
       - run: pixi run -e ${{ matrix.environment }} examples
@@ -72,10 +70,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.4
+      - uses: ./.github/actions/setup
         with:
-          pixi-version: v0.87.0
-          locked: true
           environments: release release-python
       - run: pixi run -e release package
 
@@ -90,10 +86,8 @@ jobs:
       CHANNEL: http://127.0.0.1:8123
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.4
+      - uses: ./.github/actions/setup
         with:
-          pixi-version: v0.87.0
-          locked: true
           environments: default release
       - run: pixi run -e release conda-packages
       - name: statsforge init
@@ -134,10 +128,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.4
+      - uses: ./.github/actions/setup
         with:
-          pixi-version: v0.87.0
-          locked: true
           environments: default data-science data-science-py315 data-engineering visualization postgres17 browser check-data-engineering
       - run: pixi run pytest -v tests/test_end_to_end.py -k "every_pack or live_app"
         env:
@@ -155,10 +147,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.4
+      - uses: ./.github/actions/setup
         with:
-          pixi-version: v0.87.0
-          locked: true
           environments: default browser demos data-science postgres17
       - run: pixi run -e browser playwright install chromium-headless-shell
       - run: pixi run check-warning
@@ -175,10 +165,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.4
+      - uses: ./.github/actions/setup
         with:
-          pixi-version: v0.87.0
-          locked: true
           environments: windows postgres17
       - run: pixi run -e windows lint
       - run: pixi run -e windows examples
@@ -198,10 +186,8 @@ jobs:
       CHANNEL: http://127.0.0.1:8123
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.4
+      - uses: ./.github/actions/setup
         with:
-          pixi-version: v0.87.0
-          locked: true
           environments: release
       - run: pixi run -e release conda-packages
       - name: statsforge init
@@ -227,10 +213,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.4
+      - uses: ./.github/actions/setup
         with:
-          pixi-version: v0.87.0
-          locked: true
           environments: cluster release
       - if: matrix.nodes == 3
         run: |
