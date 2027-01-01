@@ -210,8 +210,10 @@ def store(tmp_path):
 
 
 def add(store, name="daily", team=FRAUD, **values):
+    # Never due while a test runs, whatever the time is.
     usual = {
-        "file": "a.py", "code": b"print(1)", "code_hash": "h", "pack": "science", "schedule": "0 17 * * *",
+        "file": "a.py", "code": b"print(1)", "code_hash": "h", "pack": "science",
+        "schedule": f"0 {(now().hour + 12) % 24} * * *",
         "time_zone": "UTC", "parameters": {"n": 1}, "enabled": True, "author": "ana", "changed": now(),
         "covers": [], "approved_by": "", "approved_for": [], "next_at": None,
         "retries": 0, "retry_minutes": 5, "late_after": 0, "notify": [],
