@@ -112,7 +112,7 @@ def test_looking_at_a_release(tmp_path):
         "commit": "abc", "about": {"added": ["load"], "removed": []},
     }  # fmt: skip
     release = jobs.Release(about, bundle(a_py="1"))
-    assert "Jobs added: load" in repr(release) and "version: v1" in repr(release) and "removed" not in repr(release)
+    assert "Added: load" in repr(release) and "version: v1" in repr(release) and "removed" not in repr(release)
     assert files(release.save(tmp_path / "look")) == {"a.py"}
     with pytest.raises(jobs.JobError, match="already exists"):
         release.save(tmp_path / "look")

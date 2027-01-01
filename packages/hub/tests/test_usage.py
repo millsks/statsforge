@@ -153,6 +153,7 @@ def test_a_line_for_each_team_and_day(usage):
             "job_hours": "1.0",
             "folder_bytes": "77",
             "database_bytes": "100",
+            "app_hours": "0",
         }
     ]
 

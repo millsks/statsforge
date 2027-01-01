@@ -1961,6 +1961,118 @@ def test_a_team_publishes_a_page_for_people_without_sessions(site):
         assert audited(folder, f"page.{event}", {"user.name": person, "statsforge.target.name": "daily-alerts"}), event
 
 
+APP = """
+import panel as pn
+from statsforge_sas import jobs, lib
+pn.extension()
+alerts = lib("warehouse")["alerts"].read()
+region = pn.widgets.Select(name="Region", options=sorted(alerts["region"].dropna().unique()))
+def count(name):
+    try:
+        lib("warehouse")["made_by_an_app"].save(alerts.head(1))
+        return "saved"
+    except Exception as error:
+        return f"{name} has {(alerts['region'] == name).sum()} alerts, VERSION. {error}"
+pn.Column(region, pn.bind(count, region)).servable(title="Explore")
+"""
+
+
+@pytest.mark.skipif(not (ROOT / ".pixi/envs/visualization/bin").exists(), reason="needs the visualization pack")
+def test_people_use_a_live_app(site):
+    """It starts for its first reader, lets in only who may see it, and can't change anything."""
+    url, folder = site
+    browsers = {name: sign_in(url, name)[0] for name in ("ana", "fay", "ben", "vic", "pat")}
+    vic, address = browsers["vic"], f"{url}/hub/apps/{FRAUD}/explore"
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    program = folder / "explore.py"
+
+    def publish(version, more=""):
+        program.write_text(APP.replace("VERSION", version))
+        about = f"'explore', {str(program)!r}, pack='visualization'{more}"
+        return in_session(folder, "ana", FRAUD, f"from statsforge_sas import apps\nprint(apps.publish({about}))")
+
+    def who():
+        return {name for name, browser in browsers.items() if browser.get(address, timeout=30).status_code == 200}
+
+    def use(browser, **more):
+        data = {"_xsrf": xsrf(browser, "/hub/"), "ticket": "", **more}
+        return browser.post(f"{address}/use", data=data, timeout=30)
+
+    def ready(browser, unlike="", **more):
+        for _ in range(180):
+            now = use(browser, **more).json()
+            if now["state"] == "ready" and now["run"] != unlike:
+                return now
+            assert now["state"] in ("starting", "ready"), now
+            time.sleep(0.5)
+        raise AssertionError(now)
+
+    said = publish("first")
+    assert f"Explore: {address}\nOpens for your team." in said, said
+    assert who() == {"ana", "fay"}
+    assert publish("first", ", title='Explore <alerts>', share=True") and who() == {"ana", "fay", "vic"}
+    assert "Explore &lt;alerts&gt;" in vic.get(f"{url}/hub/pages", timeout=30).text
+    assert use(browsers["ben"]).status_code == 404
+
+    now = ready(vic)
+    inside = url + now["address"]
+    page = requests.get(inside, timeout=60)  # without any sign-in, because a sealed frame has none
+    policy = page.headers["Content-Security-Policy"]
+    wrote = in_session(folder, "ana", FRAUD, "from statsforge_sas import apps\napps.log('explore')")
+    assert page.ok and "<title>Explore" in page.text, wrote
+    assert policy.startswith("sandbox allow-scripts allow-downloads; default-src 'none'")
+    assert "allow-same-origin" not in policy and f"connect-src {inside.rpartition('/')[0]}/ ws://" in policy
+    assert "Set-Cookie" not in page.headers
+    assert ready(vic, ticket=now["ticket"])["ticket"] == now["ticket"]
+    forged = now["ticket"][:-1] + ("0" if now["ticket"][-1] != "0" else "1")
+    assert requests.get(inside.replace(now["ticket"], forged), timeout=30).status_code == 404
+    # Someone else's ticket isn't theirs to keep alive.
+    assert ready(browsers["fay"], ticket=now["ticket"])["ticket"] != now["ticket"]
+
+    def talk(place):
+        """What the app says, over the connection that a browser would use."""
+        code = (
+            "import sys\nimport panel.models\nfrom bokeh.client import pull_session\n"
+            "session = pull_session(url=sys.argv[1])\n"
+            "print([one.text for one in session.document.select({'type': panel.models.HTML})])\n"
+        )
+        python = ROOT / ".pixi/envs/visualization/bin/python"
+        command, usual = [python, "-c", code, place], {"capture_output": True, "text": True, "timeout": 120}
+        done = subprocess.run(command, env={"PATH": "/usr/bin"}, **usual)
+        return done.stdout + done.stderr
+
+    said = talk(inside)
+    assert "alerts, first" in said and "A live app can only read data." in said, said
+
+    # A new version replaces the one that runs, at the same address.
+    publish("second")
+    now = ready(vic, unlike=now["run"])
+    assert "alerts, second" in talk(url + now["address"])
+    assert "<title>Explore" not in requests.get(inside, timeout=30).text  # the earlier one is gone
+
+    # Whoever loses access is out soon, with the page still open.
+    in_session(folder, "ana", FRAUD, "from statsforge_sas import apps\napps.unshare('explore')")
+    assert use(vic).status_code == 404 and who() == {"ana", "fay"}
+    for _ in range(60):
+        if requests.get(url + now["address"], timeout=30).status_code == 404:
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("The reader is still inside")
+
+    # Administrators see it, and can take it down.
+    pat = browsers["pat"]
+    assert "Explore &lt;alerts&gt;" in pat.get(f"{url}/hub/platform", timeout=30).text
+    wrote = in_session(folder, "ana", FRAUD, "from statsforge_sas import apps\napps.log('explore')")
+    assert "Bokeh app running" in wrote, wrote
+    data = {"_xsrf": xsrf(pat, "/hub/"), "back": "platform"}
+    assert pat.post(f"{address}/take-down", data=data, timeout=30).url == f"{url}/hub/platform/pages"
+    assert who() == set()
+    stop_all(url, "ana")
+    for event, person in (("publish", "ana"), ("share", "ana"), ("open", "vic"), ("take-down", "pat")):
+        assert audited(folder, f"app.{event}", {"user.name": person, "statsforge.target.name": "explore"}), event
+
+
 def test_a_sas_program_is_followed_until_it_is_retired(site):
     """From the scanner's report, through a job that compares, to an approval by someone else in the browser."""
     url, folder = site

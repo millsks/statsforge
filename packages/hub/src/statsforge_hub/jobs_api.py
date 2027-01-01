@@ -16,8 +16,8 @@ from . import audit, job_chains
 from .job_access import JobAccessRefused, is_account
 from .job_alerts import TEST
 from .job_options import check, check_code
-from .job_store import ACTIVE, FAILED, RUNNING, STARTING, STOPPED, SUCCEEDED, now
-from .jobs import SERVER, JobError, claims_in, may_see, next_time, waits_for_approval
+from .job_store import ACTIVE, APP, FAILED, JOB, RUNNING, STARTING, STOPPED, SUCCEEDED, now
+from .jobs import APP_SERVER, SERVER, JobError, claims_in, may_see, next_time, run_behind, waits_for_approval
 from .launch import has_write_role
 from .settings import SettingsError, check_notify
 
@@ -28,6 +28,7 @@ MOST_LOG, MOST_OUTPUT, MOST_PACKAGES = 1 << 20, 20 << 20, 5 << 20
 
 class _Handler(APIHandler):
     traced = True
+    kind = JOB
     asked_team = why_refused = ""
     readers = "Readers can look, but not change anything."
 
@@ -68,6 +69,8 @@ class _Handler(APIHandler):
             raise web.HTTPError(403, self.readers)
         run = self.store.run(server.removeprefix(SERVER)) if is_account(user.name) else None
         if is_account(user.name) and (run is None or run["team"] != key):
+            if server.startswith(APP_SERVER):
+                raise web.HTTPError(403, "A live app can only read data.")
             raise web.HTTPError(403, "This session has no job to run.")
         return user, team, run, groups
 
@@ -98,7 +101,8 @@ class _Handler(APIHandler):
         return claims_in(groups)
 
     def job(self, team, name) -> dict:
-        if found := self.store.job(team.key, name):
+        found = self.store.job(team.key, name)
+        if found and found["kind"] == self.kind:
             return found
         raise web.HTTPError(404, f"No job called {name!r}.")
 
@@ -108,6 +112,34 @@ class _Handler(APIHandler):
             return list(check_notify(given, team.key, settings.email, settings.channels))
         except SettingsError as error:
             raise web.HTTPError(400, str(error)) from None
+
+    @staticmethod
+    def code_in(body: dict) -> tuple[str, bytes, str]:
+        """The name of a file that someone sent, what it holds, and its fingerprint."""
+        file = body.get("file")
+        try:
+            code = base64.b64decode(str(body.get("code") or ""), validate=True)
+        except binascii.Error, ValueError:
+            raise web.HTTPError(400, "The code didn't arrive in one piece.") from None
+        if not isinstance(file, str) or "/" in file:
+            raise web.HTTPError(400, "Give the name of the file, without its folder.")
+        return file, code, hashlib.sha256(code).hexdigest()
+
+    def _existing(self, team, name) -> dict | None:
+        """What has this name now, if it's of the same kind."""
+        found = self.store.job(team.key, name)
+        if found and found["kind"] != self.kind:
+            what = "an app" if found["kind"] == APP else "a job"
+            raise web.HTTPError(409, f"The team already has {what} called {name!r}.")
+        return found
+
+    def _by_hand(self, team, job: dict | None):
+        """Whether someone may change this from a notebook."""
+        what = "apps" if self.kind == APP else "jobs"
+        if job and job["release_id"]:
+            raise web.HTTPError(403, f"It comes from the release {job['release']}. Change it in Git instead.")
+        if team.jobs.releases_only:
+            raise web.HTTPError(403, f"Here, {what} come only from releases. Change them in Git instead.")
 
     def audit(self, event: str, user: str, team, target: str, **details):
         audit.write(event, user, team.key, target=target, address=self.request.remote_ip or "", **details)
@@ -169,7 +201,7 @@ class Job(_Handler):
     async def put(self, name):
         author, team, groups = self.person()
         body = self.get_json_body() or {}
-        existing = self.store.job(team.key, name)
+        existing = self._existing(team, name)
         self._by_hand(team, existing)
         values = self._checked(name, body, team)
         account = await self.account_claims(team)
@@ -195,26 +227,14 @@ class Job(_Handler):
         self.answer(_shown(self.job(team, name), account), 200 if existing else 201)
 
     def _checked(self, name, body: dict, team) -> dict:
-        jobs, file = {job["name"]: job for job in self.store.jobs(team.key)}, body.get("file")
-        try:
-            code = base64.b64decode(str(body.get("code") or ""), validate=True)
-        except binascii.Error, ValueError:
-            raise web.HTTPError(400, "The code didn't arrive in one piece.") from None
-        if not isinstance(file, str) or "/" in file:
-            raise web.HTTPError(400, "Give the name of the file, without its folder.")
+        jobs = {job["name"]: job for job in self.store.jobs(team.key)}
+        file, code, code_hash = self.code_in(body)
         try:
             check_code(file, code)
             values = check(name, body, team, self.scheduler.settings, jobs)
         except JobError as error:
             raise web.HTTPError(400, str(error)) from None
-        return values | {"file": file, "code": code, "code_hash": hashlib.sha256(code).hexdigest()}
-
-    def _by_hand(self, team, job: dict | None):
-        """Whether someone may change this job from a notebook."""
-        if job and job["release_id"]:
-            raise web.HTTPError(403, f"This job comes from the release {job['release']}. Change it in Git instead.")
-        if team.jobs.releases_only:
-            raise web.HTTPError(403, "Jobs come only from releases here. Change them in Git instead.")
+        return values | {"file": file, "code": code, "code_hash": code_hash}
 
     async def delete(self, name):
         user, team, _ = self.person()
@@ -362,7 +382,7 @@ class OwnRun(_Handler):
 
     def _own(self):
         user, server, _ = self.session()
-        run = self.store.run(server.removeprefix(SERVER)) if is_account(user.name) else None
+        run = self.store.run(run_behind(server)) if is_account(user.name) else None
         if not run or run["state"] not in (STARTING, RUNNING):
             raise web.HTTPError(403, "This session has no job to run.")
         return run
@@ -373,7 +393,8 @@ class OwnRun(_Handler):
         team = self.scheduler.teams()[run["team"]]
         release = self.store.release(run["release_id"]) if run["release_id"] else None
         bundle = release["bundle"] if release else b""
-        if self.scheduler.history:
+        live = run["kind"] == APP
+        if self.scheduler.history and not live:
             if run["repeat_of"]:
                 bundle = self.scheduler.history.bundle_of(run["repeat_of"])
             image = getattr(self.current_user.spawners[f"{SERVER}{run['id']}"], "image", "")
@@ -382,7 +403,8 @@ class OwnRun(_Handler):
             {
                 "bundle": base64.b64encode(bundle).decode(),
                 "repeat": bool(run["repeat_of"]),
-                "say_packages": bool(self.scheduler.history) and not run["project"],
+                "say_packages": bool(self.scheduler.history) and not run["project"] and not live,
+                "origin": "/".join(self.scheduler.settings.hub["public_url"].split("/")[:3]) if live else "",
                 "release": run["release"],
                 "project": run["project"],
                 "mirrors": self.scheduler.settings.mirrors(team) if run["project"] else {},
@@ -393,7 +415,7 @@ class OwnRun(_Handler):
                 "parameters": run["parameters"],
                 "due": run["due"],
                 "time_zone": run["time_zone"],
-                "seconds": team.jobs.max_hours * 3600,
+                "seconds": None if live else team.jobs.max_hours * 3600,
             }
         )
 
@@ -401,6 +423,10 @@ class OwnRun(_Handler):
         run, body = self._own(), self.get_json_body() or {}
         if body.get("packages"):  # what is installed, said before any code of the job runs
             self._packages(run, str(body["packages"]))
+            return
+        if body.get("serving") is True:
+            self.store.change_run(run["id"], (RUNNING,), serving=True)
+            self.answer({})
             return
         team = self.scheduler.teams()[run["team"]]
         values = {"log": str(body.get("log", ""))[-MOST_LOG:].replace("\x00", "")}

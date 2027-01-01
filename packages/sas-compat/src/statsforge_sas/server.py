@@ -1,5 +1,5 @@
 """Runs when JupyterLab starts: signs Pixi in to the package gateway, stops the session when it goes unused, and
-answers the data viewer. In a session for a scheduled job, it runs the job instead."""
+answers the data viewer. In a session for a scheduled job or a live app, it runs that instead."""
 
 import os
 
@@ -26,7 +26,12 @@ def _load_jupyter_server_extension(server):
         finally:
             from .job_runner import start
 
-            start(server)
+            door = None
+            if os.environ.get("STATSFORGE_APP"):
+                from .app_front import add_door
+
+                door = add_door(server)
+            start(server, door)
         return
     from .idle import watch  # it needs Jupyter Server, which people's own projects may not have
 

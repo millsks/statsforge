@@ -12,7 +12,7 @@ from cryptography import x509
 from kubernetes_asyncio.client.rest import ApiException
 from statsforge_hub import certificates
 from statsforge_hub.launch import Launch
-from statsforge_hub.settings import JobAccount, Pack, Team
+from statsforge_hub.settings import AppLimits, JobAccount, Pack, Team
 from statsforge_spawners.kubernetes import NoTeamFolder, TeamKubeSpawner, pod_settings
 from statsforge_spawners.local import LocalTeamSpawner
 
@@ -313,11 +313,22 @@ def test_the_hub_never_deletes_a_folder():
     assert TeamKubeSpawner.delete_pvc is False
 
 
+def test_an_app_reads_the_team_folder_and_has_limits_of_its_own():
+    launch = make(user="job:retail-banking:fraud-analytics")
+    team = dataclasses.replace(launch.team, jobs=JobAccount("a", apps=AppLimits(mem_limit="512M", cpu_limit=0.1)))
+    settings = pod_settings(dataclasses.replace(launch, team=team, job="ab12", app=True), {})
+    assert next(one for one in settings["volume_mounts"] if one["name"] == "team")["readOnly"] is True
+    assert (settings["mem_limit"], settings["cpu_limit"]) == ("512M", 0.1)
+    assert (settings["mem_guarantee"], settings["cpu_guarantee"]) == ("512M", 0.1)
+    assert settings["environment"]["STATSFORGE_APP"] == "1" and settings["environment"]["STATSFORGE_JOB"] == "ab12"
+    assert settings["extra_labels"]["statsforge.dev/app-run"] == "ab12"
+
+
 def test_a_job_starts_with_an_empty_home_and_no_idle_limit():
     settings = pod_settings(dataclasses.replace(make(user="job:retail-banking:fraud-analytics"), job="ab12"), {})
     home = next(volume for volume in settings["volumes"] if volume["name"] == "home")
     assert home == {"name": "home", "emptyDir": {"sizeLimit": "10Gi"}} and settings["storage_pvc_ensure"] is False
-    assert settings["environment"]["STATSFORGE_JOB"] == "ab12"
+    assert settings["environment"]["STATSFORGE_JOB"] == "ab12" and "STATSFORGE_APP" not in settings["environment"]
     assert "STATSFORGE_IDLE_HOURS" not in settings["environment"]
     # The network rules find it by this, as they do any other session.
     assert settings["extra_labels"]["statsforge.dev/component"] == "session"

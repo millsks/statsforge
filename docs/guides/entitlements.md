@@ -22,7 +22,7 @@ Someone with both roles in a team gets the higher one. Anything that doesn't mat
 
 | Role | In its team |
 | --- | --- |
-| `viewer` | Opens the [pages](published-pages.md) that the team shares, and nothing else. This is for people outside the team. |
+| `viewer` | Opens the [pages](published-pages.md) and [live apps](live-apps.md) that the team shares, and nothing else. This is for people outside the team. |
 | `reader` | Reads data, and opens all of the team's pages |
 | `member` | Reads and saves data, and creates jobs |
 | `admin` | The same, and sees and stops the team's sessions on the [page for administrators](platform-page.md) |

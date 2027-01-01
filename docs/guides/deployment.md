@@ -214,7 +214,7 @@ With the defaults, 20 sessions reserve 5 CPUs and 20 GB, and may together use up
 
 Sessions that nobody uses stop by themselves after 4 hours. [When sessions stop](sessions.md) explains how to change that.
 
-The quota also has to allow one pod for each session and each running [job](jobs.md), one claim for each person and team, and one more pod for the application. These settings cap the number of sessions:
+The quota also has to allow one pod for each session, each running [job](jobs.md) and each running [app](live-apps.md), one claim for each person and team, and one more pod for the application. These settings cap the number of sessions:
 
 | Setting | Default |
 | --- | --- |
@@ -222,3 +222,4 @@ The quota also has to allow one pod for each session and each running [job](jobs
 | `max_sessions` for a team | 5 |
 | `max_sessions` for an organization | 20 |
 | `jobs.max_running` for a team | 2 jobs at the same time, on top of its sessions |
+| `jobs.apps.max_running` for a team | 2 [live apps](live-apps.md) at the same time, on top of both |

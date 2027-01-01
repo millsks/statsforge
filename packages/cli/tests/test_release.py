@@ -104,10 +104,19 @@ def test_a_check_for_pull_requests_needs_nothing_else(repository, capsys):
         ("name = ", "statsforge-jobs.toml:"),
         (MANIFEST.replace("load.py", "gone.py"), "no file 'gone.py'"),
         (MANIFEST.replace("uat.jobs.load", "uat.jobs.lode"), "changes lode"),
+        (MANIFEST + '[apps.load]\nfile = "load.py"\n', "can't be a job and an app"),
+        (MANIFEST + '[apps.explore]\nfile = "gone.py"\n', "explore: there is no file 'gone.py'"),
+        (MANIFEST + "[environments.uat.apps.explore]\nshare = true\n", "changes explore, which isn't an app"),
     ):
         file.write_text(text)
         assert main(["release", "check", str(repository)]) == job.REFUSED
         assert message in capsys.readouterr().err
+
+
+def test_a_repository_can_hold_apps_alone(repository, capsys):
+    (repository / release.MANIFEST).write_text('name = "reports"\n[apps.explore]\nfile = "load.py"\n')
+    assert main(["release", "check", str(repository)]) == 0
+    assert capsys.readouterr().out.strip() == "statsforge-jobs.toml has 1 app: explore"
 
 
 def test_going_back(repository, capsys):

@@ -111,7 +111,7 @@ class Page(_Pages):
 
 class _Shown(BaseHandler):
     def initialize(self, scheduler, pages: PageStore):
-        self.statsforge, self.pages = scheduler.settings.current, pages
+        self.statsforge, self.pages, self.live = scheduler.settings.current, pages, scheduler.apps
 
     async def prepare(self):
         self.traced = True
@@ -143,14 +143,25 @@ class _Shown(BaseHandler):
 
 
 class Overview(_Shown):
+    async def apps_of(self, team: str) -> list[dict]:
+        """Live apps. If nobody can say what the team's account may see, they aren't shown."""
+        found = []
+        for app in self.live.store.apps([team]) if self.live else ():
+            try:
+                found += [app] if await self.live.may_open(app, self.reader) else []
+            except Exception as error:
+                self.log.warning("Can't tell who may open the app %s of %s: %s", app["name"], team, error)
+        return found
+
     @web.authenticated
     async def get(self):
         reader, teams = self.reader, []
         keys = sorted(key for key in reader.teams if self.statsforge.team(key))
         for key in keys:
             found = [page for page in self.pages.of([key]) if reader.may_open(page)]
-            if found:
-                teams.append({"about": self.statsforge.team(key), "pages": found})
+            apps = await self.apps_of(key)
+            if found or apps:
+                teams.append({"about": self.statsforge.team(key), "pages": found, "apps": apps})
         self.set_header("Cache-Control", "no-store")
         self.finish(await self.render_template("pages.html", teams=teams, place=self.place))
 

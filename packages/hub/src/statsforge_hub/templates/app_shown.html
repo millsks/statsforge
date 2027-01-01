@@ -1,0 +1,59 @@
+{% extends "page.html" %}
+{% block title %}{{ app.title }} - Statsforge{% endblock title %}
+{% block main %}
+  <div class="container-fluid">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+      <div>
+        <h1 class="h4 mb-0">{{ app.title }}</h1>
+        <div class="small text-secondary">A live app from {{ team.title }}, by {{ app.author }}. <a href="{{ pages }}">All pages</a></div>
+      </div>
+      {% if may_take_down %}
+        <form method="post" action="{{ place }}/{{ app.team }}/{{ app.name }}/take-down">
+          <input type="hidden" name="_xsrf" value="{{ xsrf }}">
+          <button class="btn btn-sm btn-outline-danger" type="submit">Take down</button>
+        </form>
+      {% endif %}
+    </div>
+    <p id="app-state" role="status" class="text-center py-5">{{ said.starting }}</p>
+    {# The app is whatever its team wrote. The sandbox keeps it away from the reader's sign-in. #}
+    <iframe id="app" hidden title="{{ app.title }}" sandbox="{{ frame }}" referrerpolicy="no-referrer"
+      style="width: 100%; height: calc(100vh - 150px); min-height: 400px; border: 1px solid var(--bs-border-color); background: #fff"></iframe>
+  </div>
+{% endblock main %}
+{% block script %}
+  {{ super() }}
+  <script>
+    (() => {
+      const said = {{ said | tojson }}, frame = document.getElementById("app"), state = document.getElementById("app-state");
+      const body = () => new URLSearchParams({_xsrf: {{ xsrf | tojson }}, ticket, hidden: document.hidden ? "1" : ""});
+      let ticket = "", run = "", timer = 0;
+      const show = (words) => { state.textContent = words; state.hidden = !words; };
+      async function ask() {
+        clearTimeout(timer);
+        let again = 15;
+        try {
+          const answer = await fetch({{ (place ~ "/" ~ app.team ~ "/" ~ app.name ~ "/use") | tojson }}, {method: "POST", body: body()});
+          if (answer.status === 404) { frame.remove(); show("This app has been taken down, or you can't open it any more."); return; }
+          if (answer.redirected || answer.status === 403) { show("Your sign-in has ended. Open this page again."); frame.hidden = true; return; }
+          if (!answer.ok) throw new Error(answer.status);
+          const now = await answer.json();
+          if (now.state === "ready") {
+            if (now.ticket !== ticket || now.run !== run) { ticket = now.ticket; run = now.run; frame.src = now.address; }
+            frame.hidden = false;
+            show("");
+          } else {
+            run = "";
+            frame.hidden = true;
+            show(said[now.state]);
+            again = now.state === "failed" ? 30 : 2;
+          }
+        } catch (error) {  // the hub is away for a moment, and the app may still work
+          if (frame.hidden) show("Statsforge isn't answering. This page tries again by itself.");
+        }
+        timer = setTimeout(ask, again * 1000);
+      }
+      document.addEventListener("visibilitychange", ask);
+      ask();
+    })();
+  </script>
+{% endblock script %}

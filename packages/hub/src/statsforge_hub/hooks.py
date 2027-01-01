@@ -120,7 +120,8 @@ def make_apply_user_options(settings, expected_run=lambda username, server: None
         pack, session = f"{launch.pack.name}@{launch.pack.version}", spawner.name
         if launch.job:
             about = {"target": job_name(launch.job), "run": launch.job, "pack": pack}
-            audit.write("job.start", launch.username, launch.team.key, session=session, **about)
+            event = "app.start" if launch.app else "job.start"
+            audit.write(event, launch.username, launch.team.key, session=session, **about)
         else:
             about = {"target": pack, "access": "write" if launch.can_write else "read"}
             audit.write("session.start", launch.username, launch.team.key, session=session, **about)

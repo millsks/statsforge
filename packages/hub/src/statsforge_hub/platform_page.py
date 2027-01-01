@@ -11,8 +11,10 @@ from jupyterhub.handlers.base import BaseHandler
 from tornado import web
 
 from . import audit
+from .apps import state_of
 from .claims import PLATFORM_GROUP
 from .job_access import is_account
+from .job_store import APP, JOB
 from .settings import DataRule, Settings, Team, amount, storage_folder
 from .usage import size
 
@@ -177,6 +179,15 @@ class _Page(BaseHandler):
         titles = [{"title": seen.teams[run["team"]].title} for run in found]
         return [run | time | title for run, time, title in zip(found, times, titles, strict=True)]
 
+    def apps(self, runs: list[dict], now: datetime) -> list[dict]:
+        found = []
+        for run in runs:
+            app, used = self.store.job(run["team"], run["job_name"]), self.scheduler.apps.last_used(run)
+            title = app["title"] if app else run["job_name"]
+            quiet = ago(datetime.fromtimestamp(used, UTC).replace(tzinfo=None), now) if used else ""
+            found.append(run | {"app": title, "doing": state_of(run), "quiet": quiet})
+        return found
+
 
 class Look(_Page):
     @web.authenticated
@@ -186,12 +197,15 @@ class Look(_Page):
         if section == "now":
             open_sessions = sessions(self.users, seen, now)
             counts = {team: sum(one["team"].key == team for one in open_sessions) for team in seen.teams}
-            about |= {"sessions": open_sessions, "runs": self.runs(seen, now), "counts": counts}
+            runs = self.runs(seen, now)
+            about |= {"sessions": open_sessions, "counts": counts, "runs": [run for run in runs if run["kind"] == JOB]}
+            about["apps"] = self.apps([run for run in runs if run["kind"] == APP], now)
             about["said"] = {"session": "The session is stopping.", "run": "The run was stopped."}.get(
                 self.get_query_argument("stopped", "")
             )
         if section == "pages":
             about["pages"] = self.scheduler.pages.of(seen.teams)
+            about["apps"] = self.store.apps(seen.teams)
         if section == "usage":
             usage, days = self.scheduler.usage, self.days()
             about |= {

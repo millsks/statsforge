@@ -154,6 +154,45 @@ def test_a_release_makes_changes_and_removes_its_jobs(store):
     assert label(second) == "reports 2 (bbbbbbb)"
 
 
+def test_a_release_brings_an_app_and_going_back_takes_it_away(store):
+    app = '\n[apps.explore]\nfile = "jobs/load.py"\npack = "data-science"\ntitle = "Explore"\nshare = true\n'
+    first = use(store, bundle())
+    release = send(store, bundle(CHAIN + app))
+    assert plan(bundle(CHAIN + app), FRAUD, SETTINGS, store).about["added"] == ["explore"]
+    apply(release, FRAUD, SETTINGS, store)
+    (found,) = store.apps([FRAUD.key])
+    assert (found["title"], found["shared"], found["always_on"]) == ("Explore", True, False)
+    assert set(jobs(store)) == {"load", "report"}
+    # Someone who took it down had a reason, so a newer release doesn't put it back.
+    store.change_job(found["id"], enabled=False)
+    use(store, bundle(CHAIN + app.replace("true", "false")))
+    (found,) = store.apps([FRAUD.key])
+    assert not found["enabled"] and not found["shared"]
+    apply(store.release(first["id"]), FRAUD, SETTINGS, store)
+    assert store.apps([FRAUD.key]) == [] and set(jobs(store)) == {"load", "report"}
+
+
+def test_mistakes_about_apps_are_found_before(store):
+    def refused(more, message):
+        with pytest.raises(JobError, match=message):
+            plan(bundle(CHAIN + more), FRAUD, SETTINGS, store)
+
+    app = '\n[apps.explore]\nfile = "jobs/load.py"\npack = "data-science"\n'
+    refused(app + "always_on = true", "explore: .*administrator")
+    refused(app.replace("load.py", "gone.py"), "no file")
+    refused(app.replace("data-science", "other"), "no pack")
+    refused('\n[jobs.last]\nfile = "report.ipynb"\npack = "data-science"\nafter = "explore"' + app, "explore")
+    store.add_job(team=FRAUD.key, name="explore", **{key: value for key, value in BY_HAND.items()})
+    refused(app, "The app 'explore' already exists, and was made by someone, by hand")
+
+
+BY_HAND = {
+    "file": "a.py", "code": b"x", "code_hash": "h", "pack": "data-science", "schedule": "", "time_zone": "",
+    "parameters": {}, "enabled": True, "author": "ana", "changed": now(), "covers": [], "approved_by": "",
+    "approved_for": [], "kind": "app", "title": "Explore",
+}  # fmt: skip
+
+
 def test_a_release_leaves_everything_else_alone(store):
     others.add(store, "by-hand", FRAUD)
     use(store, bundle())

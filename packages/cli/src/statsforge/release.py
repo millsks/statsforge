@@ -27,18 +27,21 @@ def git(folder: Path, *command: str) -> bytes:
     return done.stdout
 
 
-def check(folder: Path) -> dict:
-    """Find the usual mistakes without asking Statsforge, such as in a pull request. Returns the jobs."""
+def check(folder: Path) -> tuple[dict, dict]:
+    """Find the usual mistakes without asking Statsforge, such as in a pull request. Returns the jobs and the apps."""
     try:
         content = tomllib.loads((folder / MANIFEST).read_text(encoding="utf-8"))
     except OSError:
         raise Refused(f"There is no {MANIFEST} in {folder}.") from None
     except ValueError as error:
         raise Refused(f"{MANIFEST}: {error}") from None
-    jobs = content.get("jobs")
-    if not isinstance(content.get("name"), str) or not isinstance(jobs, dict) or not jobs:
-        raise Refused(f"{MANIFEST} needs a name, and at least one job as [jobs.<name>].")
-    for name, job in jobs.items():
+    jobs, apps = content.get("jobs", {}), content.get("apps", {})
+    tables = isinstance(jobs, dict) and isinstance(apps, dict)
+    if not isinstance(content.get("name"), str) or not tables or not (jobs or apps):
+        raise Refused(f"{MANIFEST} needs a name, and at least one job as [jobs.<name>] or app as [apps.<name>].")
+    if both := jobs.keys() & apps.keys():
+        raise Refused(f"{', '.join(sorted(both))} can't be a job and an app.")
+    for name, job in (jobs | apps).items():
         file = job.get("file") if isinstance(job, dict) else None
         if not isinstance(file, str) or not (folder / file).is_file():
             raise Refused(f"{name}: there is no file {file!r}.")
@@ -50,7 +53,9 @@ def check(folder: Path) -> dict:
     for environment, changes in content.get("environments", {}).items():
         if unknown := set(changes.get("jobs", {})) - set(jobs):
             raise Refused(f"environments.{environment} changes {', '.join(sorted(unknown))}, which isn't a job.")
-    return jobs
+        if unknown := set(changes.get("apps", {})) - set(apps):
+            raise Refused(f"environments.{environment} changes {', '.join(sorted(unknown))}, which isn't an app.")
+    return jobs, apps
 
 
 def pack_up(folder: Path) -> dict:
@@ -111,8 +116,9 @@ def add_options(parser):
 def run(args) -> int:
     try:
         if args.action == "check":
-            jobs = check(args.folder)
-            print(f"{MANIFEST} has {len(jobs)} job{'s' if len(jobs) > 1 else ''}: {', '.join(jobs)}")
+            for what, found in zip(("job", "app"), check(args.folder), strict=True):
+                if found:
+                    print(f"{MANIFEST} has {len(found)} {what}{'s' if len(found) > 1 else ''}: {', '.join(found)}")
             return SUCCEEDED
         if args.action == "push":
             package = pack_up(args.folder)

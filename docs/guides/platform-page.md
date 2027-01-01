@@ -26,9 +26,9 @@ The hub asks your identity provider again [every five minutes](entitlements.md#w
 
 | Tab | Shows |
 | --- | --- |
-| Running now | Each session with its person, team, pack and last use. Each run of a job that is going or waiting. How many sessions each team has open, next to its limit. |
+| Running now | Each session with its person, team, pack and last use. Each run of a job that is going or waiting. Each [live app](live-apps.md) that runs, and when somebody last used it. How many sessions each team has open, next to its limit. |
 | Usage | What each organization and team [has used](#usage), over a day or up to 12 months |
-| Pages | What teams have [published](published-pages.md), who can open it, and a button to take it down |
+| Pages | What teams have [published](published-pages.md), with their [live apps](live-apps.md), who can open it, and a button to take it down |
 | Teams | Limits, libraries, package sources, Git, data rules, and how long records and copies are kept |
 | Packs and packages | Which packs are turned on, with their versions. Where packages come from, and which teams may use each source. |
 | Data rules | Which tables have hidden rows or columns, and who sees them anyway |
@@ -40,7 +40,7 @@ It shows no passwords, and none of a team's data.
 | Column | Meaning |
 | --- | --- |
 | People | How many different people had a session. Someone who works in two teams of an organization counts once in **Together**. |
-| Session hours, Job hours | How long sessions and runs of jobs took, added up |
+| Session hours, Job hours, App hours | How long sessions, runs of jobs and [live apps](live-apps.md) took, added up |
 | Most sessions | The most at the same time, next to the team's limit |
 | Most memory | The most that one session or run used, next to the limit for each |
 | Reserved | The memory set aside for sessions and runs (`mem_request`), times the hours they ran. Your cluster keeps it free for them whether they use it or not. |

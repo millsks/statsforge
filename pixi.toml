@@ -176,7 +176,7 @@ check-viewer = { cmd = "pytest -v tests/test_data_viewer.py", description = "Che
 check-logo = { cmd = "pytest -v tests/test_logo.py", description = "Check that people see the Statsforge logo, in a browser" }
 check-pdf = { cmd = "pytest -v tests/test_pdf_accessible.py", description = "Check that PDF reports are accessible, with veraPDF" }
 check-warning = { cmd = "pytest -v tests/test_idle_warning.py", description = "Check the warning before an idle session stops, in a browser" }
-check-charts = { cmd = "pytest -v tests/test_charts.py tests/test_pages_shown.py", description = "Check that charts appear without internet access, in a browser" }
+check-charts = { cmd = "pytest -v tests/test_charts.py tests/test_pages_shown.py tests/test_apps_shown.py", description = "Check that charts appear without internet access, in a browser" }
 
 # Installs Statsforge in a throwaway Kubernetes cluster and tries to break the walls between teams.
 [feature.cluster.dependencies]

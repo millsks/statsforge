@@ -4,7 +4,7 @@ import hashlib
 import os
 import re
 import tomllib
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -37,6 +37,17 @@ def safe_address(url: str) -> bool:
 
 
 @dataclass(frozen=True)
+class AppLimits:
+    """What a team's live apps may use. They have places of their own, so they never keep a session or job waiting."""
+
+    max_running: int = 2  # apps at once, and 0 turns them off
+    idle_minutes: float = 30  # without readers, until an app stops
+    mem_limit: str = "2G"
+    cpu_limit: float = 1
+    always_on: bool = False  # whether the team can keep apps running without readers
+
+
+@dataclass(frozen=True)
 class JobAccount:
     """What a team's scheduled jobs run as: a client of its own at the identity provider."""
 
@@ -49,6 +60,7 @@ class JobAccount:
     releasers: tuple[str, ...] = ()  # clients of the company's pipeline that may send releases
     releases_only: bool = False  # nobody can make or change a job by hand
     release_approval: bool = False  # someone has to approve each release here too
+    apps: AppLimits = AppLimits()
 
 
 @dataclass(frozen=True)
@@ -399,11 +411,11 @@ def _jobs(where: str, team: str, options, email: Email | None, channels: dict) -
         return None
     if not isinstance(options, dict) or set(options) - {
         *("client_id", "max_running", "max_hours", "keep_runs", "notify", "schedulers"),
-        *("releasers", "releases_only", "release_approval"),
+        *("releasers", "releases_only", "release_approval", "apps"),
     }:
         raise SettingsError(
             f"{where}: use only client_id, max_running, max_hours, keep_runs, notify, "
-            "schedulers, releasers, releases_only and release_approval"
+            "schedulers, releasers, releases_only, release_approval and apps"
         )
     client = options.get("client_id")
     if not isinstance(client, str) or not client.strip():
@@ -424,7 +436,24 @@ def _jobs(where: str, team: str, options, email: Email | None, channels: dict) -
         whole[name] = options.get(name, False)
         if not isinstance(whole[name], bool):
             raise SettingsError(f"{where}: {name} is true or false")
+    whole["apps"] = _apps(f"{where}.apps", options.get("apps", {}))
     return JobAccount(client, max_hours=_positive(where, options, "max_hours", 12), **whole)
+
+
+def _apps(where: str, options) -> AppLimits:
+    usual = AppLimits()
+    if not isinstance(options, dict) or set(options) - {one.name for one in fields(AppLimits)}:
+        raise SettingsError(f"{where}: use only max_running, idle_minutes, mem_limit, cpu_limit and always_on")
+    most = options.get("max_running", usual.max_running)
+    if isinstance(most, bool) or not isinstance(most, int) or most < 0:
+        raise SettingsError(f"{where}: max_running is a whole number, and 0 turns apps off")
+    always = options.get("always_on", False)
+    if not isinstance(always, bool):
+        raise SettingsError(f"{where}: always_on is true or false")
+    memory = options.get("mem_limit", usual.mem_limit)
+    _memory(where, "mem_limit", memory)
+    numbers = {name: _positive(where, options, name, getattr(usual, name)) for name in ("idle_minutes", "cpu_limit")}
+    return AppLimits(most, mem_limit=memory, always_on=always, **numbers)
 
 
 def _resources(where: str, team: dict) -> dict:

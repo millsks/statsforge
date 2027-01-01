@@ -21,6 +21,7 @@ SERVER_SCOPE = "access:servers!server="
 ASK_AT_ONCE = 100  # questions to the hub. Tornado's own limit of 10 is soon reached when the hub is busy.
 ACCOUNT = "job:"  # what the hub calls the account of a team's jobs, before the team's name
 RUN = "run-"  # what a job's session is called, followed by the run's ID
+APP = "app-"  # the same for a live app, which can only read
 
 
 class AccessDenied(Exception):
@@ -43,17 +44,21 @@ def is_run(caller: Caller) -> bool:
     return caller.username.startswith(ACCOUNT) and caller.server.startswith(RUN)
 
 
+def is_app(caller: Caller) -> bool:
+    return caller.username.startswith(ACCOUNT) and caller.server.startswith(APP)
+
+
 class Turns:
     """Lets each person do a few things at a time, so that nobody has to wait for someone else's long reads.
 
-    Each run of a job counts by itself, because one account runs all the jobs of a team.
+    Each run of a job and each app counts by itself, because one account runs all the jobs of a team.
     """
 
     def __init__(self, at_once: int):
         self.at_once, self._people = at_once, WeakValueDictionary()
 
     def of(self, caller: Caller) -> asyncio.Semaphore:
-        key = caller.username, caller.server if is_run(caller) else ""
+        key = caller.username, caller.server if is_run(caller) or is_app(caller) else ""
         return self._people.setdefault(key, asyncio.Semaphore(self.at_once))
 
 
@@ -61,6 +66,8 @@ def record(event: str, caller: Caller | None, request, **about):
     """An audit record of what a session asked a gateway for. Without a caller, nobody knows who it was."""
     if caller and is_run(caller):
         audit.in_run(caller.server.removeprefix(RUN))
+    elif caller and is_app(caller):
+        audit.in_run(caller.server.removeprefix(APP))
     who = (caller.username, caller.team) if caller else ("", "")
     session = caller.server if caller else ""
     audit.write(event, *who, session=session, address=request.remote_ip or "", **about)
@@ -94,10 +101,12 @@ def decide(identity: dict, user: dict) -> Caller:
     if not isinstance(team, str) or team not in groups:
         raise AccessDenied(403, "You no longer have access to this team.")
     claims = frozenset(group.removeprefix(CLAIM_GROUP) for group in groups if group.startswith(CLAIM_GROUP))
+    # Whoever reads an app acts with the access of the team's account. So nothing that they do can change data.
+    app = username.startswith(ACCOUNT) and server_name.startswith(APP)
     return Caller(
         username,
         team,
-        any(f"{team}:{role}" in groups for role in WRITER_ROLES),
+        not app and any(f"{team}:{role}" in groups for role in WRITER_ROLES),
         claims,
         server_name,
         str(server.get("started") or ""),

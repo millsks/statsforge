@@ -19,11 +19,12 @@ from .claims import claims_in
 from .job_access import JobAccessRefused, account_name
 from .job_alerts import EMAIL, LATE, QUIET_FOR, WORKS
 from .job_alerts import FAILED as FAILURE
-from .job_store import FAILED, SKIPPED, STARTING, STOPPED, SUCCEEDED, WAITING, JobStore, now
+from .job_store import APP, FAILED, JOB, SKIPPED, STARTING, STOPPED, SUCCEEDED, WAITING, JobStore, now
 from .settings import Settings
 
 EVERY = 10  # seconds between looks
 SERVER = "run-"  # what a run's session is called, followed by the run's ID
+APP_SERVER = "app-"  # the same for an app. The gateways let such a session read, and never write.
 GIVE_UP = timedelta(hours=1)  # for a run that can't start because something isn't answering
 GRACE = timedelta(minutes=5)  # the run stops itself at its limit, and this is for one that doesn't
 FEWEST_MINUTES = 5
@@ -95,6 +96,15 @@ def waits_for_approval(job: dict, account: frozenset[str]) -> frozenset[str]:
     return account - job["covers"] - job["approved_for"]
 
 
+def server_name(run: dict) -> str:
+    return f"{APP_SERVER if run['kind'] == APP else SERVER}{run['id']}"
+
+
+def run_behind(server: str) -> str:
+    """The ID of the run that a session of a job account is for."""
+    return next((server.removeprefix(one) for one in (SERVER, APP_SERVER) if server.startswith(one)), "")
+
+
 def may_see(run: dict, groups) -> bool:
     """A run may have seen data that a rule hides from some of the team, so its output is for those who see it too."""
     return run["claims"] <= claims_in(groups)
@@ -112,6 +122,7 @@ class Scheduler:
         self.history = None  # what remembers how results were made
         self.pages = None  # what teams have published
         self.usage = None  # what counts how much each team uses
+        self.apps = None  # what looks after live apps
         self._looking, self._tidied, self._hub_is_up = asyncio.Lock(), 0.0, False
 
     def start(self):
@@ -143,7 +154,8 @@ class Scheduler:
                 except Exception:
                     return
                 self._hub_is_up = True
-            steps = (self._add_due, self._follow, self._react, self._start_followers, self._notice_late)
+            steps = (self._add_due, self._follow, self._look_after_apps, self._react, self._start_followers)
+            steps = (*steps, self._notice_late)
             for step in (*steps, self._start_waiting, self._tidy):
                 try:
                     await step()
@@ -175,14 +187,16 @@ class Scheduler:
                 for run in waiting:
                     self._end(run, FAILED, "The team has no job account any more.", final=True)
                 continue
-            places = team.jobs.max_running - sum(run["team"] == key and run["state"] != WAITING for run in active)
             going = {run["job_id"] for run in active if run["state"] != WAITING}
             # A job never overlaps itself, and a retry waits for its time.
             ready = [
                 run for run in waiting if run["job_id"] not in going and (run["not_before"] or run["created"]) <= now()
             ]
-            for run in ready[: max(0, places)]:
-                await self._start(run, team)
+            for kind, most in ((JOB, team.jobs.max_running), (APP, team.jobs.apps.max_running)):
+                ours = [run for run in active if run["team"] == key and run["kind"] == kind]
+                places = most - sum(run["state"] != WAITING for run in ours)
+                for run in [run for run in ready if run["kind"] == kind][: max(0, places)]:
+                    await self._start(run, team)
 
     async def _start(self, run: dict, team):
         job = self.store.job(run["team"], run["job_name"])
@@ -200,7 +214,7 @@ class Scheduler:
                 )
                 return
         elif not job or job["id"] != run["job_id"]:
-            self._end(run, STOPPED, "The job was deleted.", tell=False)
+            self._end(run, STOPPED, "It was deleted.", tell=False)
             return
         elif not (run := self._as_the_job_is_now(run, job, claims)):
             return
@@ -208,7 +222,7 @@ class Scheduler:
             return
         try:
             await self._ask("POST", f"/users/{quote(account, safe='')}", ignore=(409,))
-            address = f"/users/{quote(account, safe='')}/servers/{SERVER}{run['id']}"
+            address = f"/users/{quote(account, safe='')}/servers/{server_name(run)}"
             await self._ask("POST", address, {"team": run["team"], "pack": run["pack"]}, timeout=90)
         except Exception as error:
             self._could_not_start(run, error)
@@ -217,7 +231,7 @@ class Scheduler:
         if job["release_id"] != run["release_id"] and job["release_id"]:
             run = self.store.renew(run["id"], job)
         if job["changed"] > run["created"]:
-            self._end(run, STOPPED, "The job was changed before this run could start.", tell=False)
+            self._end(run, STOPPED, "It was changed before this run could start.", tell=False)
             return None
         if extra := waits_for_approval(job, claims):
             self._end(run, FAILED, NEEDS_APPROVAL + _list(extra), final=True)
@@ -226,11 +240,13 @@ class Scheduler:
 
     def expected(self, username: str, server: str) -> tuple | None:
         """For the launch rules: the run that a session is for, if the scheduler is starting it now."""
-        run = self.store.run(server.removeprefix(SERVER)) if server.startswith(SERVER) else None
+        run = self.store.run(run_behind(server)) if run_behind(server) else None
         team = self.teams().get(run["team"]) if run and run["state"] == STARTING else None
         if not team or account_name(team) != username:
             return None
-        return run["team"], run["pack"], run["id"], run["image"], bool(run["repeat_of"])
+        if server != server_name(run):
+            return None
+        return run["team"], run["pack"], run["id"], run["image"], bool(run["repeat_of"]), run["kind"] == APP
 
     def _could_not_start(self, run: dict, error: Exception):
         reason, final = _why(error)
@@ -252,17 +268,16 @@ class Scheduler:
                 self._end(run, FAILED, _what_happened(spawner, run))
             elif not team or not team.jobs:
                 self._end(run, STOPPED, "The team has no job account any more.")
-            elif now() - run["started"] > timedelta(hours=team.jobs.max_hours) + GRACE:
+            elif run["kind"] == JOB and now() - run["started"] > timedelta(hours=team.jobs.max_hours) + GRACE:
                 self._end(run, STOPPED, f"It ran for the longest time allowed, {team.jobs.max_hours:g} hours.")
             elif (job := self.store.job(run["team"], run["job_name"])) and job["id"] == run["job_id"]:
                 if job["changed"] < run["created"] and (extra := waits_for_approval(job, run["claims"])):
                     self._end(run, STOPPED, NEEDS_APPROVAL + _list(extra))
-        going = {f"{SERVER}{run['id']}" for run in self.store.active() if run["state"] != WAITING}
+        going = {server_name(run) for run in self.store.active() if run["state"] != WAITING}
         for team in teams.values():
             user = self._account(team)
-            for name in [
-                name for name in (user.orm_spawners if user else ()) if name.startswith(SERVER) and name not in going
-            ]:
+            there = list(user.orm_spawners) if user else []
+            for name in [name for name in there if run_behind(name) and name not in going]:
                 await self._remove(account_name(team), name)
 
     def _account(self, team):
@@ -273,8 +288,15 @@ class Scheduler:
 
     def _spawner(self, run, team):
         user = self._account(team) if team else None
-        name = f"{SERVER}{run['id']}"
+        name = server_name(run)
         return user.spawners[name] if user and name in user.orm_spawners else None
+
+    def spawner_of(self, run: dict):
+        return self._spawner(run, self.teams().get(run["team"]))
+
+    async def _look_after_apps(self):
+        if self.apps:
+            await self.apps.look()
 
     async def _remove(self, account: str, server: str):
         address = f"/users/{quote(account, safe='')}/servers/{server}"
@@ -288,7 +310,7 @@ class Scheduler:
         teams = self.teams()
         for run in self.store.unhandled():
             job, team = self.store.job(run["team"], run["job_name"]), teams.get(run["team"])
-            if not job or job["id"] != run["job_id"] or not team or not team.jobs:
+            if not job or job["id"] != run["job_id"] or not team or not team.jobs or run["kind"] == APP:
                 self.store.handle(run)
                 continue
             # Whoever changed or paused the job doesn't expect the old code to come back.
@@ -365,18 +387,26 @@ class Scheduler:
     def audit(self, run: dict, state: str, reason: str = "", by: str = ""):
         result = audit.SUCCESS if state == SUCCEEDED or by else audit.FAILED
         about = {"target": run["job_name"], "run": run["id"], "state": state, "reason": reason, "result": result}
-        audit.write("job.end", by or audit.SYSTEM, run["team"], **about)
-        if self.usage:
+        audit.write(f"{run['kind']}.end", by or audit.SYSTEM, run["team"], **about)
+        if self.usage and run["kind"] == JOB:
             self.usage.run_ended(run, state)
 
     async def stop(self, run: dict, by: str) -> bool:
         if not self.store.change_run(run["id"], state=STOPPED, reason=f"Stopped by {by}."):
             return False
         self.audit(run, STOPPED, by=by)
+        await self._clear(run)
+        return True
+
+    async def finish(self, run: dict, state: str, reason: str):
+        """End a run now, and not in the next round."""
+        if self._end(run, state, reason):
+            await self._clear(run)
+
+    async def _clear(self, run: dict):
         team = self.teams().get(run["team"])
         if team and self._spawner(run, team):
-            await self._remove(account_name(team), f"{SERVER}{run['id']}")
-        return True
+            await self._remove(account_name(team), server_name(run))
 
     async def _tidy(self):
         moment = asyncio.get_running_loop().time()
