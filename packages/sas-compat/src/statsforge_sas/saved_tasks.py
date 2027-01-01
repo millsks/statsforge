@@ -58,7 +58,18 @@ def _checked(about: dict) -> dict:
         isinstance(one, list) and len(one) == 3 and all(isinstance(part, str) for part in one) for one in filters
     ):
         raise DataError("The filters can't be saved.")
-    return kept
+    joins = about.get("joins") or []  # files from before there were joins have none
+    if not isinstance(joins, list) or not all(_is_join(one) for one in joins):
+        raise DataError("The joined tables can't be saved.")
+    return kept | {"joins": [{name: one[name] for name in ("library", "table", "on", "keep")} for one in joins]}
+
+
+def _is_join(one) -> bool:
+    words = isinstance(one, dict) and all(isinstance(one.get(name), str) for name in ("library", "table", "keep"))
+    pairs = one.get("on") if words else None
+    return isinstance(pairs, list) and all(
+        isinstance(pair, list) and len(pair) == 2 and all(isinstance(name, str) for name in pair) for pair in pairs
+    )
 
 
 def saved() -> dict:

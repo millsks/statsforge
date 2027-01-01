@@ -111,6 +111,20 @@ def _chart(chosen, labels, called):
     return REPORT, f"report = Report({chosen['title'] or against!r})\n{call}\nreport\n"
 
 
+LISTED = 200  # what a report shows in a notebook
+
+
+def _rows(chosen, labels, called):
+    code, by = "", chosen["by"]
+    if by:
+        down = f", descending=[{by!r}]" if chosen["down"] else ""
+        code = f"table = sort(table, {by!r}{down})\n"
+    title = chosen["title"] or "Rows"
+    call = _call("report.table", f"table.head({LISTED})", repr(chosen["columns"]), labels=labels)
+    first = f"from statsforge_sas.datastep import sort\n{REPORT}" if by else REPORT
+    return first, f"{code}report = Report({title!r}, f'{{len(table):,}} rows')\n{call}\nreport\n"
+
+
 TITLE = Field("title", "Title", "text", hint="Leave it empty for one made from the columns")
 TASKS = {
     "means": Task(
@@ -155,6 +169,17 @@ TASKS = {
         ),
         _univariate,
     ),
+    "rows": Task(
+        "List rows",
+        "PROC PRINT",
+        (
+            Field("columns", "Columns", "columns", needed=True, hint=f"Shows the first {LISTED} rows"),
+            Field("by", "Sort by", "column"),
+            Field("down", "From high to low", "check"),
+            TITLE,
+        ),
+        _rows,
+    ),
     "chart": Task(
         "Chart",
         "PROC SGPLOT",
@@ -176,6 +201,14 @@ TASKS = {
         _chart,
     ),
 }
+
+
+def columns(library: str, table: str) -> list[dict]:
+    """The columns of a table that someone wants to join."""
+    from . import viewer
+    from .library import lib
+
+    return viewer.columns(lib(library)[table], [])
 
 
 def forms() -> list[dict]:
@@ -217,8 +250,94 @@ def _chosen(task: Task, given: dict, kinds: dict[str, str]) -> dict:
     return chosen
 
 
-def write(library: str, table: str, name: str, given: dict, where: list | None = None) -> str:
-    """The Python for a task."""
+MOST_JOINS = 5
+KEEP = {"left": "Every row of this table", "inner": "Only rows that have a match"}
+
+
+@dataclass
+class Joined:
+    """A table whose columns are added to the one on the screen."""
+
+    library: str
+    table: str
+    about: list[dict]  # its columns, as the viewer knows them
+    names: dict[str, str]  # what each is called after the join
+    left: list[str]
+    right: list[str]  # by their own names
+    keep: str
+
+
+def _together(about: list[dict], joins: list) -> tuple[list[dict], list[Joined]]:
+    """Every column after the joins, and the joins.
+
+    A column whose name is taken gets the name of its table too, such as ``REGION_customers``. The browser does the
+    same in ``allColumns``.
+    """
+    from . import viewer
+    from .database import DataError
+    from .library import lib
+
+    if not isinstance(joins, list) or len(joins) > MOST_JOINS:
+        raise DataError(f"A task can add columns from up to {MOST_JOINS} tables.")
+    columns, found = list(about), []
+    for one in joins:
+        if not isinstance(one, dict) or not all(isinstance(one.get(name), str) for name in ("library", "table")):
+            raise DataError("Choose the table to add columns from.")
+        pairs = one.get("on")
+        if not isinstance(pairs, list) or not all(
+            isinstance(pair, list) and len(pair) == 2 and all(isinstance(name, str) for name in pair) for pair in pairs
+        ):
+            raise DataError(f"The columns that match {one['table']} can't be read.")
+        if not pairs or not all(name for pair in pairs for name in pair):
+            raise DataError(f"Choose the columns that match in {one['table']}.")
+        if one.get("keep") not in KEEP:
+            raise DataError("Choose which rows to keep.")
+        theirs = viewer.columns(lib(one["library"])[one["table"]], [])
+        ours, other = {each["name"]: each["kind"] for each in columns}, {each["name"]: each["kind"] for each in theirs}
+        for left, right in pairs:
+            for name, kinds, place in ((left, ours, "your table"), (right, other, one["table"])):
+                if name not in kinds:
+                    raise DataError(f"There is no column {name!r} in {place}.")
+            if ours[left] != other[right]:
+                raise DataError(
+                    f"{left} can't be matched with {right} in {one['table']}, because one holds the kind "
+                    f"“{ours[left]}” and the other “{other[right]}”."
+                )
+        left, right = [list(side) for side in zip(*pairs, strict=True)]
+        if len(set(left)) < len(left) or len(set(right)) < len(right):
+            raise DataError(f"Each column can be matched once with {one['table']}.")
+        taken, names = {name.lower() for name in ours}, {}
+        for each in theirs:
+            name = each["name"]
+            shared = name in right and left[right.index(name)] == name
+            names[name] = name if shared or name.lower() not in taken else f"{name}_{one['table']}"
+        added = [each | {"name": names[each["name"]]} for each in theirs if each["name"] not in right]
+        if twice := {each["name"] for each in added} & set(ours):
+            raise DataError(f"{one['table']} was added before, and has the same columns: {', '.join(sorted(twice))}.")
+        columns += added
+        found.append(Joined(one["library"], one["table"], theirs, names, left, right, one["keep"]))
+    return columns, found
+
+
+def _joining(join: Joined, needed: list[str]) -> str:
+    """The code that reads another table and adds its columns."""
+    from . import viewer
+    from .database import DatabaseLibrary
+    from .library import lib
+
+    wanted = [name for name in join.names if name in join.right or join.names[name] in needed]
+    gateway = isinstance(lib(join.library), DatabaseLibrary)
+    read = viewer.python(join.library, join.table, [], join.about, gateway, wanted).partition("\n\n")[2]
+    code = read.replace("table = ", "other = ", 1)
+    if changed := {name: join.names[name] for name in wanted if join.names[name] != name}:
+        code += _call("other = other.rename", columns=changed) + "\n"
+    right = [join.names[name] for name in join.right]
+    sides = {"on": right} if right == join.left else {"left_on": join.left, "right_on": right}
+    return code + _call("table = table.merge", "other", how=join.keep, **sides) + "\n"
+
+
+def write(library: str, table: str, name: str, given: dict, where: list | None = None, joins: list | None = None):
+    """The Python for a task, and the tables that it joins."""
     from . import viewer
     from .database import DatabaseLibrary, DataError
     from .library import lib
@@ -226,38 +345,72 @@ def write(library: str, table: str, name: str, given: dict, where: list | None =
     if name not in TASKS:
         raise DataError("There is no such task.")
     task, source = TASKS[name], lib(library)
-    gateway = isinstance(source, DatabaseLibrary)
     where = [viewer._filter(one) for one in where or []]
     about = viewer.columns(source[table], where)
-    chosen = _chosen(task, given, {one["name"]: one["kind"] for one in about})
+    columns, joined = _together(about, joins or [])
+    chosen = _chosen(task, given, {one["name"]: one["kind"] for one in columns})
     used = []
     for field in task.fields:
         if field.kind in ("column", "columns"):
             value = chosen[field.name]
             used += value if isinstance(value, list) else [value] if value else []
     used = list(dict.fromkeys(used))
-    known = {one["name"]: one["label"] for one in about}
+    known = {one["name"]: one["label"] for one in columns}
     labels = {one: known[one] for one in used if known[one]}
     first, rest = task.write(chosen, labels, lambda one: labels.get(one, one))
-    read = viewer.python(library, table, where, about, gateway, used)
+    needed = list(dict.fromkeys([*used, *(name for join in joined for name in join.left)]))
+    own = {one["name"] for one in about}
+    gateway = isinstance(source, DatabaseLibrary)
+    read = viewer.python(library, table, where, about, gateway, [one for one in needed if one in own])
     start, _, body = read.partition("\n\n")
-    return f"{start}\n{first}\n\n{body}\n{rest}"
+    parts = [f"{start}\n{first}\n", body, *(_joining(join, needed) for join in joined), rest]
+    return "\n".join(parts), joined
 
 
-def run(library: str, table: str, task: str, choices: dict | None = None, where: list | None = None) -> dict:
+def _matches(before, other, after, join: Joined) -> tuple[str, str]:
+    """How many rows found a match, and a warning if some found several."""
+    right = [join.names[name] for name in join.right]
+    keys = other[right].drop_duplicates()
+    sides = {"left_on": join.left, "right_on": right}
+    matched = len(before[join.left].merge(keys, how="inner", **sides))
+    said = f"{matched:,} of {len(before):,} rows have a match in {join.table}."
+    if len(after) <= (len(before) if join.keep == "left" else matched):
+        return said, ""
+    return said, (
+        f"Some rows match more than one row in {join.table}, so they appear more than once, and totals count them each "
+        f"time. There are {len(after):,} rows now, from {len(before):,}."
+    )
+
+
+def run(
+    library: str,
+    table: str,
+    task: str,
+    choices: dict | None = None,
+    where: list | None = None,
+    joins: list | None = None,
+) -> dict:
     """Write the code for a task, run it, and return both the code and what a notebook would show."""
     from . import viewer
     from .database import DataError
     from .room import LargeData
 
-    code = write(library, table, task, choices or {}, where)
+    code, joined = write(library, table, task, choices or {}, where, joins)
     *steps, last = ast.parse(code).body
     names: dict = {}
+    nothing = f"There are no rows to work with. Remove a filter{', or check how the tables match' if joined else ''}."
+    said, several, left = [], [], list(joined)
     with warnings.catch_warnings(record=True) as caught, contextlib.redirect_stdout(sys.stderr):
         warnings.simplefilter("always")
         warnings.simplefilter("error", LargeData)
         try:
-            exec(compile(ast.Module(steps, []), "<task>", "exec"), names)  # noqa: S102
+            for step in steps:
+                before = names.get("table")
+                exec(compile(ast.Module([step], []), "<task>", "exec"), names)  # noqa: S102
+                if left and ast.unparse(step).startswith("table = table.merge("):
+                    words, warning = _matches(before, names["other"], names["table"], left.pop(0))
+                    said.append(words)
+                    several += [warning] if warning else []
             shown = eval(compile(ast.Expression(last.value), "<task>", "eval"), names)._repr_html_()  # noqa: S307
         except LargeData:
             raise DataError(
@@ -268,9 +421,9 @@ def run(library: str, table: str, task: str, choices: dict | None = None, where:
             raise DataError(str(error)) from None
         except Exception:
             if "table" in names and names["table"].empty:
-                raise DataError("There are no rows to work with. Remove a filter.") from None
+                raise DataError(nothing) from None
             raise
     if names["table"].empty:
-        raise DataError("There are no rows to work with. Remove a filter.")
+        raise DataError(nothing)
     notes = list(dict.fromkeys(str(one.message) for one in caught if viewer._ours(one)))
-    return {"code": code, "html": shown, "notes": notes}
+    return {"code": code, "html": shown, "notes": [*notes, *several], "said": " ".join(said)}

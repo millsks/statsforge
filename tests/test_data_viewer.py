@@ -38,6 +38,8 @@ def lab(tmp_path):
     pyreadstat.write_xport(alerts, folder / "alerts.xpt", column_labels=labels, file_format_version=5)
     alerts.head(3).to_parquet(folder / "small.parquet")
     alerts.head(40).rename(columns=str.lower).drop(columns="opened").to_parquet(folder / "february.parquet")
+    bosses = pd.DataFrame({"region": ["EAST", "WEST", "WEST"], "boss": ["Ana", "Ben", "Cam"], "alert": [1.0, 2.0, 3.0]})
+    bosses.to_parquet(folder / "bosses.parquet")
     (folder / "broken.sas7bdat").write_bytes(b"not a dataset")
     settings = {"fraud": {"kind": "sas", "path": str(folder)}, "warehouse": {"kind": "postgres"}}
     environment = {**os.environ, "HOME": str(tmp_path), "STATSFORGE_LIBRARIES": json.dumps(settings)}
@@ -278,4 +280,56 @@ def test_saving_a_task_and_running_it_again(lab):
         table.get_by_role("button", name="Delete").click()
         dialog.get_by_role("button", name="Delete").click()
         side.get_by_role("button", name="By day").wait_for(state="detached")
+        browser.close()
+
+
+def test_adding_columns_from_another_table(lab):
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        page = browser.new_context(viewport={"width": 1280, "height": 1100}).new_page()
+        page.goto(f"{lab}/lab?token=t")
+        page.get_by_role("tab", name="Data libraries").click(timeout=60_000)
+        side = page.locator("#statsforge-data")
+        side.get_by_role("button", name="fraud").click()
+        side.get_by_role("button", name="alerts").click()
+        page.get_by_text("The first 500 rows").wait_for()
+        table = page.locator(".sf-table:visible")
+        table.get_by_role("button", name="Analyze").click()
+        form = table.get_by_role("form", name="Task")
+        form.get_by_label("Task").select_option("totals")
+        form.get_by_role("button", name="Add columns from another table").click()
+        added = form.get_by_role("group", name="Added table 1")
+        added.get_by_label("Library").select_option("warehouse")
+        added.get_by_text("No data gateway is configured").wait_for()
+        added.get_by_label("Library").select_option("fraud")
+        added.get_by_label("Table", exact=True).select_option("bosses")
+        # Two columns have the same name in both, so it doesn't guess.
+        added.get_by_label("Your column").wait_for()
+        assert added.get_by_label("Your column").input_value() == ""
+        form.get_by_role("group", name="Group by").get_by_label("boss", exact=True).check()
+        form.get_by_role("button", name="Run").click()
+        table.get_by_text("Choose the columns that match in bosses.").wait_for()
+        added.get_by_label("Your column").select_option("REGION")
+        added.get_by_label("Column in bosses").select_option("region")
+        form.get_by_role("group", name="Group by").get_by_label("alert_bosses").wait_for()
+        form.get_by_role("button", name="Run").click()
+        result = page.frame_locator("iframe[title=Result]")
+        result.get_by_text("Ana").first.wait_for()
+        table.get_by_text("Done. 1,000 of 2,000 rows have a match in bosses.").wait_for()
+        table.get_by_text("Some rows match more than one row in bosses").wait_for()
+        assert not added.get_by_role("alert").count()
+        picture(page, "join")
+
+        # It is part of a saved task.
+        table.get_by_role("button", name="Save this task").click()
+        saving = table.get_by_role("form", name="Save this task")
+        saving.get_by_label("Name").fill("By boss")
+        saving.get_by_role("button", name="Save", exact=True).click()
+        side.get_by_role("button", name="By boss").wait_for()
+        added.get_by_role("button", name="Remove this table").click()
+        table.get_by_text("You changed something since this ran.").wait_for()
+        assert not form.get_by_label("boss", exact=True).count()
+        side.get_by_role("button", name="By boss").click()
+        table.get_by_text("Done. 1,000 of 2,000 rows").wait_for()
+        assert added.get_by_label("Column in bosses").input_value() == "region"
         browser.close()

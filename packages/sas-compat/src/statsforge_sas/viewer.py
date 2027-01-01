@@ -329,6 +329,10 @@ def main():
             from . import tasks
 
             answer = tasks.run(**asked)
+        elif asked.pop("columns", False):
+            from . import tasks
+
+            answer = {"columns": tasks.columns(**asked)}
         elif asked.get("index"):
             from . import catalog
 

@@ -128,11 +128,20 @@ class TasksHandler(DataHandler):
         named = ("library", "table", "task")
         if not isinstance(asked, dict) or not all(isinstance(asked.get(one), str) for one in named):
             raise web.HTTPError(400, "Say which library, table and task.")
-        choices, where = asked.get("choices") or {}, asked.get("where") or []
-        if not isinstance(choices, dict) or not isinstance(where, list):
+        choices, where, joins = asked.get("choices") or {}, asked.get("where") or [], asked.get("joins") or []
+        if not isinstance(choices, dict) or not isinstance(where, list) or not isinstance(joins, list):
             raise web.HTTPError(400, "The choices can't be read.")
-        request = {one: asked[one] for one in named} | {"choices": choices, "where": where}
+        request = {one: asked[one] for one in named} | {"choices": choices, "where": where, "joins": joins}
         await self._answer(request, seconds=TASK_SECONDS)
+
+
+class ColumnsHandler(DataHandler):
+    """The columns of another table, for joining it."""
+
+    @web.authenticated
+    async def get(self):
+        named = {one: self.get_query_argument(one) for one in ("library", "table")}
+        await self._answer(named | {"columns": True})
 
 
 class SavedTasksHandler(APIHandler):
@@ -239,6 +248,7 @@ def add_viewer(server):
             (url_path_join(base, "statsforge", "tables"), TablesHandler, turns),
             (url_path_join(base, "statsforge", "rows"), RowsHandler, turns),
             (url_path_join(base, "statsforge", "tasks"), TasksHandler, turns),
+            (url_path_join(base, "statsforge", "columns"), ColumnsHandler, turns),
             (url_path_join(base, "statsforge", "saved-tasks"), SavedTasksHandler),
             (url_path_join(base, "statsforge", "search"), SearchHandler, index),
             (url_path_join(base, "statsforge", "about"), AboutHandler, index),

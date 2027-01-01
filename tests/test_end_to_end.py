@@ -889,6 +889,17 @@ def test_the_data_viewer_follows_the_same_rules(site):
         assert "Amount in dollars" in made.json()["html"], made.text
         said = in_session(folder, "hal", FRAUD, made.json()["code"] + "print(report.parts[0][1].columns[1].values)")
         assert "[" in said and "Error" not in said, said
+        # Tables are joined with the same access.
+        joins = [{"library": "warehouse", "table": "customers", "on": [["region", "region"]], "keep": "inner"}]
+        about = {"library": "warehouse", "table": "alerts", "task": "freq", "choices": {"down": "account"}, "where": []}
+        token = next(one.value for one in browser.cookies if one.name == "_xsrf" and "/user/hal/" in one.path)
+        send = {"headers": {"X-XSRFToken": token}, "timeout": 120}
+        made = browser.post(base + "statsforge/tasks", json=about | {"joins": joins}, **send).json()
+        assert "have a match in customers" in made["said"] and "1111222233334444" not in made["html"], made
+        assert any("only part of 'customers'" in note for note in made["notes"])
+        found = browser.get(base + "statsforge/columns?library=warehouse&table=customers", timeout=60).json()
+        assert "region" in [one["name"] for one in found["columns"]]
+
         # Saved for the team, it is a choice that others make with their own access.
         token = next(one.value for one in browser.cookies if one.name == "_xsrf" and "/user/hal/" in one.path)
         about = {"library": "warehouse", "table": "alerts", "task": "freq", "choices": {"down": "region"}, "where": []}
