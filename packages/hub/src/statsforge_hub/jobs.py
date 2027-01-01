@@ -19,12 +19,13 @@ from .claims import claims_in
 from .job_access import JobAccessRefused, account_name
 from .job_alerts import EMAIL, LATE, QUIET_FOR, WORKS
 from .job_alerts import FAILED as FAILURE
-from .job_store import APP, FAILED, JOB, SKIPPED, STARTING, STOPPED, SUCCEEDED, WAITING, JobStore, now
+from .job_store import APP, FAILED, FORM, JOB, SKIPPED, STARTING, STOPPED, SUCCEEDED, WAITING, JobStore, now
 from .settings import Settings
 
 EVERY = 10  # seconds between looks
 SERVER = "run-"  # what a run's session is called, followed by the run's ID
-APP_SERVER = "app-"  # the same for an app. The gateways let such a session read, and never write.
+APP_SERVER, FORM_SERVER = "app-", "form-"  # the same for these. The gateways let them read, and never write.
+SERVERS = {JOB: SERVER, APP: APP_SERVER, FORM: FORM_SERVER}
 GIVE_UP = timedelta(hours=1)  # for a run that can't start because something isn't answering
 GRACE = timedelta(minutes=5)  # the run stops itself at its limit, and this is for one that doesn't
 FEWEST_MINUTES = 5
@@ -97,12 +98,26 @@ def waits_for_approval(job: dict, account: frozenset[str]) -> frozenset[str]:
 
 
 def server_name(run: dict) -> str:
-    return f"{APP_SERVER if run['kind'] == APP else SERVER}{run['id']}"
+    return f"{SERVERS[run['kind']]}{run['id']}"
 
 
 def run_behind(server: str) -> str:
     """The ID of the run that a session of a job account is for."""
-    return next((server.removeprefix(one) for one in (SERVER, APP_SERVER) if server.startswith(one)), "")
+    return next((server.removeprefix(one) for one in SERVERS.values() if server.startswith(one)), "")
+
+
+def only_reads(server: str) -> bool:
+    """Whether a session of a job account answers readers, so that nothing they do may change data."""
+    return server.startswith((APP_SERVER, FORM_SERVER))
+
+
+def longest(run: dict, team) -> tuple[timedelta | None, str]:
+    """How long a run may take, and the same for people. An app goes on for as long as somebody uses it."""
+    if run["kind"] == APP:
+        return None, ""
+    if run["kind"] == FORM:
+        return timedelta(minutes=team.jobs.forms.max_minutes), f"{team.jobs.forms.max_minutes:g} minutes"
+    return timedelta(hours=team.jobs.max_hours), f"{team.jobs.max_hours:g} hours"
 
 
 def may_see(run: dict, groups) -> bool:
@@ -123,6 +138,7 @@ class Scheduler:
         self.pages = None  # what teams have published
         self.usage = None  # what counts how much each team uses
         self.apps = None  # what looks after live apps
+        self.forms = None  # what looks after the reports that readers run
         self._looking, self._tidied, self._hub_is_up = asyncio.Lock(), 0.0, False
 
     def start(self):
@@ -188,14 +204,18 @@ class Scheduler:
                     self._end(run, FAILED, "The team has no job account any more.", final=True)
                 continue
             going = {run["job_id"] for run in active if run["state"] != WAITING}
-            # A job never overlaps itself, and a retry waits for its time.
+            # A job never overlaps itself, and a retry waits for its time. Several readers can run one form.
             ready = [
-                run for run in waiting if run["job_id"] not in going and (run["not_before"] or run["created"]) <= now()
+                run
+                for run in waiting
+                if (run["job_id"] not in going or run["kind"] == FORM)
+                and (run["not_before"] or run["created"]) <= now()
             ]
-            for kind, most in ((JOB, team.jobs.max_running), (APP, team.jobs.apps.max_running)):
+            places = {JOB: team.jobs.max_running, APP: team.jobs.apps.max_running, FORM: team.jobs.forms.max_running}
+            for kind, most in places.items():
                 ours = [run for run in active if run["team"] == key and run["kind"] == kind]
-                places = most - sum(run["state"] != WAITING for run in ours)
-                for run in [run for run in ready if run["kind"] == kind][: max(0, places)]:
+                free = most - sum(run["state"] != WAITING for run in ours)
+                for run in [run for run in ready if run["kind"] == kind][: max(0, free)]:
                     await self._start(run, team)
 
     async def _start(self, run: dict, team):
@@ -228,7 +248,8 @@ class Scheduler:
             self._could_not_start(run, error)
 
     def _as_the_job_is_now(self, run: dict, job: dict, claims) -> dict | None:
-        if job["release_id"] != run["release_id"] and job["release_id"]:
+        # A form may ask something else now, so the choices that someone made don't have to fit it.
+        if job["release_id"] != run["release_id"] and job["release_id"] and run["kind"] != FORM:
             run = self.store.renew(run["id"], job)
         if job["changed"] > run["created"]:
             self._end(run, STOPPED, "It was changed before this run could start.", tell=False)
@@ -246,7 +267,7 @@ class Scheduler:
             return None
         if server != server_name(run):
             return None
-        return run["team"], run["pack"], run["id"], run["image"], bool(run["repeat_of"]), run["kind"] == APP
+        return run["team"], run["pack"], run["id"], run["image"], bool(run["repeat_of"]), run["kind"]
 
     def _could_not_start(self, run: dict, error: Exception):
         reason, final = _why(error)
@@ -264,12 +285,13 @@ class Scheduler:
                 continue
             team = teams.get(run["team"])
             spawner = self._spawner(run, team)
+            most, in_words = longest(run, team) if team and team.jobs else (None, "")
             if spawner is None or not (spawner.pending or spawner.ready):
                 self._end(run, FAILED, _what_happened(spawner, run))
             elif not team or not team.jobs:
                 self._end(run, STOPPED, "The team has no job account any more.")
-            elif run["kind"] == JOB and now() - run["started"] > timedelta(hours=team.jobs.max_hours) + GRACE:
-                self._end(run, STOPPED, f"It ran for the longest time allowed, {team.jobs.max_hours:g} hours.")
+            elif most and now() - run["started"] > most + GRACE:
+                self._end(run, STOPPED, f"It ran for the longest time allowed, {in_words}.")
             elif (job := self.store.job(run["team"], run["job_name"])) and job["id"] == run["job_id"]:
                 if job["changed"] < run["created"] and (extra := waits_for_approval(job, run["claims"])):
                     self._end(run, STOPPED, NEEDS_APPROVAL + _list(extra))
@@ -310,7 +332,7 @@ class Scheduler:
         teams = self.teams()
         for run in self.store.unhandled():
             job, team = self.store.job(run["team"], run["job_name"]), teams.get(run["team"])
-            if not job or job["id"] != run["job_id"] or not team or not team.jobs or run["kind"] == APP:
+            if not job or job["id"] != run["job_id"] or not team or not team.jobs or run["kind"] != JOB:
                 self.store.handle(run)
                 continue
             # Whoever changed or paused the job doesn't expect the old code to come back.
@@ -388,7 +410,7 @@ class Scheduler:
         result = audit.SUCCESS if state == SUCCEEDED or by else audit.FAILED
         about = {"target": run["job_name"], "run": run["id"], "state": state, "reason": reason, "result": result}
         audit.write(f"{run['kind']}.end", by or audit.SYSTEM, run["team"], **about)
-        if self.usage and run["kind"] == JOB:
+        if self.usage and run["kind"] != APP:  # it looks at those while they run
             self.usage.run_ended(run, state)
 
     async def stop(self, run: dict, by: str) -> bool:

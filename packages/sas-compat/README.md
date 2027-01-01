@@ -22,7 +22,7 @@ It needs Python 3.14 or later. Making PDF reports also needs Pango, which [Weasy
 
 This is one part of [Statsforge](https://github.com/millsks/statsforge), an open platform for teams moving from SAS to Python, built on JupyterHub and JupyterLab. It's at an early stage, and isn't ready for real data.
 
-Team libraries, schedules, alerts and live apps use the platform, so those functions work only in a session there. To run one, follow the [install guide](https://github.com/millsks/statsforge/blob/main/docs/guides/install.md).
+Team libraries, schedules, alerts, live apps and forms use the platform, so those functions work only in a session there. To run one, follow the [install guide](https://github.com/millsks/statsforge/blob/main/docs/guides/install.md).
 
 ## License
 

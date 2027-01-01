@@ -147,6 +147,17 @@ Statsforge sends no timings to a tracing system.
 | `app.end` | An app stopped. The reason says why | `run`, `state` |
 | `app.take-down` | An app was taken down | Nothing more |
 | `app.put-back` | An app from a release was put back, after someone took it down | Nothing more |
+| `form.publish` | A form was published, or a new version of it | `code` |
+| `form.share` | A form was opened to people outside the team, or closed again | `shared` |
+| `form.approve` | Someone allowed a form to see more than its author | Nothing more |
+| `form.open` | Someone opened a form | Nothing more |
+| `form.ask` | Someone asked for its report, with these choices | `run`, `choices` |
+| `form.start` | The report started | `run`, `pack` |
+| `form.end` | The report ended | `run`, `state` |
+| `form.view` | Someone opened their result | `run` |
+| `form.download` | Someone downloaded a file from their result | `run`, `file` |
+| `form.take-down` | A form was taken down | Nothing more |
+| `form.put-back` | A form from a release was put back, after someone took it down | Nothing more |
 | `release.send` | A pipeline sent a release | `commit` |
 | `release.use` | A release came into use | `commit` |
 | `release.approve` | Someone approved a release | `commit` |

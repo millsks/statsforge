@@ -15,6 +15,7 @@ from .job import AWAY, FAILED, REFUSED, SUCCEEDED, TOO_LONG, Away, Refused, Stat
 
 MANIFEST = "statsforge-jobs.toml"
 MOST_BYTES = 20 << 20
+KINDS = {"jobs": "a job", "apps": "an app", "forms": "a form"}
 
 
 def git(folder: Path, *command: str) -> bytes:
@@ -27,21 +28,22 @@ def git(folder: Path, *command: str) -> bytes:
     return done.stdout
 
 
-def check(folder: Path) -> tuple[dict, dict]:
-    """Find the usual mistakes without asking Statsforge, such as in a pull request. Returns the jobs and the apps."""
+def check(folder: Path) -> tuple[dict, dict, dict]:
+    """Find the usual mistakes without asking Statsforge, such as in a pull request. Returns jobs, apps and forms."""
     try:
         content = tomllib.loads((folder / MANIFEST).read_text(encoding="utf-8"))
     except OSError:
         raise Refused(f"There is no {MANIFEST} in {folder}.") from None
     except ValueError as error:
         raise Refused(f"{MANIFEST}: {error}") from None
-    jobs, apps = content.get("jobs", {}), content.get("apps", {})
-    tables = isinstance(jobs, dict) and isinstance(apps, dict)
-    if not isinstance(content.get("name"), str) or not tables or not (jobs or apps):
-        raise Refused(f"{MANIFEST} needs a name, and at least one job as [jobs.<name>] or app as [apps.<name>].")
-    if both := jobs.keys() & apps.keys():
-        raise Refused(f"{', '.join(sorted(both))} can't be a job and an app.")
-    for name, job in (jobs | apps).items():
+    tables = {what: content.get(what, {}) for what in KINDS}
+    written = all(isinstance(table, dict) for table in tables.values())
+    if not isinstance(content.get("name"), str) or not written or not any(tables.values()):
+        raise Refused(f"{MANIFEST} needs a name, and at least one [jobs.<name>], [apps.<name>] or [forms.<name>].")
+    names = [name for table in tables.values() for name in table]
+    if twice := {name for name in names if names.count(name) > 1}:
+        raise Refused(f"{', '.join(sorted(twice))} can only be one of a job, an app and a form.")
+    for name, job in [item for table in tables.values() for item in table.items()]:
         file = job.get("file") if isinstance(job, dict) else None
         if not isinstance(file, str) or not (folder / file).is_file():
             raise Refused(f"{name}: there is no file {file!r}.")
@@ -51,11 +53,10 @@ def check(folder: Path) -> tuple[dict, dict]:
         ):
             raise Refused(f"{name}: there is no pixi.toml with a pixi.lock in {project!r}.")
     for environment, changes in content.get("environments", {}).items():
-        if unknown := set(changes.get("jobs", {})) - set(jobs):
-            raise Refused(f"environments.{environment} changes {', '.join(sorted(unknown))}, which isn't a job.")
-        if unknown := set(changes.get("apps", {})) - set(apps):
-            raise Refused(f"environments.{environment} changes {', '.join(sorted(unknown))}, which isn't an app.")
-    return jobs, apps
+        for what, a_what in KINDS.items():
+            if unknown := set(changes.get(what, {})) - set(tables[what]):
+                raise Refused(f"environments.{environment} changes {', '.join(sorted(unknown))}, which isn't {a_what}.")
+    return tuple(tables.values())
 
 
 def pack_up(folder: Path) -> dict:
@@ -116,7 +117,7 @@ def add_options(parser):
 def run(args) -> int:
     try:
         if args.action == "check":
-            for what, found in zip(("job", "app"), check(args.folder), strict=True):
+            for what, found in zip(("job", "app", "form"), check(args.folder), strict=True):
                 if found:
                     print(f"{MANIFEST} has {len(found)} {what}{'s' if len(found) > 1 else ''}: {', '.join(found)}")
             return SUCCEEDED

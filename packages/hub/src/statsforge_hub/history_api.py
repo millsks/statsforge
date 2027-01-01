@@ -11,7 +11,7 @@ from tornado import web
 from .git_api import GATEWAY
 from .history import BY_HAND, CHECK, JOB, READ, REPORT, SAVE, HistoryStore, by_hand_id, parse_moment, table_place
 from .job_access import is_account
-from .jobs import APP_SERVER, SERVER
+from .jobs import SERVER, only_reads
 from .jobs_api import _Handler
 from .needed import Needed
 
@@ -39,8 +39,8 @@ class _History(_Handler):
             "about": "{}",
         }
         empty = dict.fromkeys(("job", "release", "commit", "source", "code_hash", "lock_hash"), "") | {"due": None}
-        if is_account(person) and server.startswith(APP_SERVER):
-            raise web.HTTPError(400, "A live app makes no results that are kept.")
+        if is_account(person) and only_reads(server):
+            raise web.HTTPError(400, "Live apps and forms make no results that are traced.")
         if is_account(person) and server.startswith(SERVER):
             run = self.store.run(server.removeprefix(SERVER))
             if run is None or run["team"] != team.key:

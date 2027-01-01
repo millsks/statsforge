@@ -16,7 +16,7 @@ Fraud alerts by region: https://statsforge.example.com/hub/pages/retail-banking/
 Opens for your team.
 ```
 
-People can sort, zoom and hover where the page offers that. No Python runs for them, so they see the data as it was when the page was published. The top of the page says when that was. If people need answers to questions of their own, publish a [live app](live-apps.md).
+People can sort, zoom and hover where the page offers that. No Python runs for them, so they see the data as it was when the page was published. The top of the page says when that was. If people need answers to questions of their own, publish a [form](forms.md) or a [live app](live-apps.md).
 
 ## What you can publish
 

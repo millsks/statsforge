@@ -48,8 +48,15 @@ def tell_hub(what: str, body: dict) -> dict | None:
         return None
 
 
+def _traced() -> bool:
+    """Live apps and forms answer readers. What they show isn't a result that anyone traces later."""
+    return not (os.environ.get("STATSFORGE_APP") or os.environ.get("STATSFORGE_FORM"))
+
+
 def _tell(**body) -> str:
     global _record
+    if not _traced():
+        return ""
     if answer := tell_hub("history/reported", {"program": _PROGRAM, **body}):
         _record = answer.get("record")
     return _record if answer and _record else ""
@@ -116,7 +123,7 @@ def _content(file) -> str:
 
 def record() -> str:
     """The number of this run's record. A report keeps it in its properties, so that its record can be found."""
-    if not _in_session():
+    if not _in_session() or not _traced():
         return ""
     describe()
     return os.environ.get("STATSFORGE_JOB") or _record or _tell()

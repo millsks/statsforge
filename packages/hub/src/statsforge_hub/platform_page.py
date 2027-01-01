@@ -14,7 +14,7 @@ from . import audit
 from .apps import state_of
 from .claims import PLATFORM_GROUP
 from .job_access import is_account
-from .job_store import APP, JOB
+from .job_store import APP, FORM
 from .settings import DataRule, Settings, Team, amount, storage_folder
 from .usage import size
 
@@ -198,14 +198,14 @@ class Look(_Page):
             open_sessions = sessions(self.users, seen, now)
             counts = {team: sum(one["team"].key == team for one in open_sessions) for team in seen.teams}
             runs = self.runs(seen, now)
-            about |= {"sessions": open_sessions, "counts": counts, "runs": [run for run in runs if run["kind"] == JOB]}
+            about |= {"sessions": open_sessions, "counts": counts, "runs": [run for run in runs if run["kind"] != APP]}
             about["apps"] = self.apps([run for run in runs if run["kind"] == APP], now)
             about["said"] = {"session": "The session is stopping.", "run": "The run was stopped."}.get(
                 self.get_query_argument("stopped", "")
             )
         if section == "pages":
             about["pages"] = self.scheduler.pages.of(seen.teams)
-            about["apps"] = self.store.apps(seen.teams)
+            about["apps"] = [*self.store.apps(seen.teams), *self.store.apps(seen.teams, FORM)]
         if section == "usage":
             usage, days = self.scheduler.usage, self.days()
             about |= {

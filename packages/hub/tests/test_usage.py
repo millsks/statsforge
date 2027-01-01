@@ -75,7 +75,7 @@ def test_a_computer_that_slept_adds_little(usage):
 
 
 def test_runs_count_when_they_end(usage):
-    run = {"team": FRAUD, "started": now() - timedelta(hours=2)}
+    run = {"team": FRAUD, "kind": "job", "started": now() - timedelta(hours=2)}
     usage.run_ended(run, SUCCEEDED)
     usage.run_ended(run, FAILED)
     usage.run_ended(run | {"started": None}, FAILED)  # it never started
@@ -117,7 +117,7 @@ def test_earlier_days(usage, monkeypatch):
     first, team = today(), SETTINGS.team(FRAUD)
     usage.tables({"fraud": 100})
     usage.reported(team, GB, 5)
-    usage.run_ended({"team": FRAUD, "started": now()}, SUCCEEDED)
+    usage.run_ended({"team": FRAUD, "kind": "job", "started": now()}, SUCCEEDED)
     monkeypatch.setattr(module, "today", lambda: first + timedelta(days=10))
     usage.reported(team, 2 * GB, 9)
     week, month = usage.of([FRAUD], 7), usage.of([FRAUD], 30)
@@ -134,7 +134,7 @@ def test_earlier_days(usage, monkeypatch):
 
 def test_a_line_for_each_team_and_day(usage):
     look(usage, people(ana=[FRAUD], ben=[CREDIT]), 61)
-    usage.run_ended({"team": FRAUD, "started": now() - timedelta(hours=1)}, FAILED)
+    usage.run_ended({"team": FRAUD, "kind": "job", "started": now() - timedelta(hours=1)}, FAILED)
     usage.reported(SETTINGS.team(FRAUD), GB, 77)
     usage.tables({"fraud": 100})
     lines = list(csv.DictReader(io.StringIO(usage.as_csv([FRAUD], 7))))
@@ -154,6 +154,7 @@ def test_a_line_for_each_team_and_day(usage):
             "folder_bytes": "77",
             "database_bytes": "100",
             "app_hours": "0",
+            "form_hours": "0",
         }
     ]
 

@@ -104,7 +104,7 @@ def test_a_check_for_pull_requests_needs_nothing_else(repository, capsys):
         ("name = ", "statsforge-jobs.toml:"),
         (MANIFEST.replace("load.py", "gone.py"), "no file 'gone.py'"),
         (MANIFEST.replace("uat.jobs.load", "uat.jobs.lode"), "changes lode"),
-        (MANIFEST + '[apps.load]\nfile = "load.py"\n', "can't be a job and an app"),
+        (MANIFEST + '[apps.load]\nfile = "load.py"\n', "can only be one of"),
         (MANIFEST + '[apps.explore]\nfile = "gone.py"\n', "explore: there is no file 'gone.py'"),
         (MANIFEST + "[environments.uat.apps.explore]\nshare = true\n", "changes explore, which isn't an app"),
     ):

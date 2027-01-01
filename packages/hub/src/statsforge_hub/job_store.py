@@ -32,7 +32,8 @@ PREFIX = "statsforge_job"  # the names of these tables start with this, so the h
 WAITING, STARTING, RUNNING = "waiting", "starting", "running"
 SUCCEEDED, FAILED, STOPPED, SKIPPED = "succeeded", "failed", "stopped", "skipped"
 ACTIVE = (WAITING, STARTING, RUNNING)
-JOB, APP = "job", "app"  # an app runs like a job, but for as long as people use it
+# An app runs like a job, but for as long as people use it. A form is a report that readers run with their own choices.
+JOB, APP, FORM = "job", "app", "form"
 FORGET_AFTER = timedelta(days=90)  # runs of a job that was deleted
 
 metadata = MetaData()
@@ -71,10 +72,11 @@ JOBS = Table(
     Column("project", String(200), nullable=False, server_default=""),  # a folder in the release with its own packages
     Column("lock_hash", String(64), nullable=False, server_default=""),  # of the lock file there
     Column("kind", String(8), nullable=False, server_default=JOB),
-    # Only for apps
+    # Only for apps and forms
     Column("title", String(200), nullable=False, server_default=""),
     Column("shared", Boolean, nullable=False, server_default=false()),
     Column("always_on", Boolean, nullable=False, server_default=false()),
+    Column("ask", Text, nullable=False, server_default="[]"),  # what a form asks its readers, in order
     UniqueConstraint("team", "name"),
 )
 RUNS = Table(
@@ -160,8 +162,8 @@ ALERTS = Table(
     Column("done", DateTime),
     Column("problem", Text, nullable=False),
 )
-_JSON = ("about", "parameters")
-_LISTS = ("about", "covers", "approved_for", "claims", "follows", "notify", "parameters")
+_JSON = ("about", "ask", "parameters")
+_LISTS = ("about", "ask", "covers", "approved_for", "claims", "follows", "notify", "parameters")
 ENDED = (SUCCEEDED, FAILED, STOPPED, SKIPPED)
 
 
@@ -233,9 +235,9 @@ class JobStore:
     def jobs(self, team: str, kind: str = JOB) -> list[dict]:
         return self._all(select(JOBS).where(JOBS.c.team == team, JOBS.c.kind == kind).order_by(JOBS.c.name))
 
-    def apps(self, teams=None) -> list[dict]:
+    def apps(self, teams=None, kind: str = APP) -> list[dict]:
         """Of these teams, or of all. Without their code."""
-        query = select(*(column for column in JOBS.c if column.name != "code")).where(JOBS.c.kind == APP)
+        query = select(*(column for column in JOBS.c if column.name != "code")).where(JOBS.c.kind == kind)
         if teams is not None:
             query = query.where(JOBS.c.team.in_(list(teams)))
         return self._all(query.order_by(JOBS.c.team, JOBS.c.title))

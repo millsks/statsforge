@@ -2042,7 +2042,7 @@ def test_people_use_a_live_app(site):
         return done.stdout + done.stderr
 
     said = talk(inside)
-    assert "alerts, first" in said and "A live app can only read data." in said, said
+    assert "alerts, first" in said and "can only read data." in said, said
 
     # A new version replaces the one that runs, at the same address.
     publish("second")
@@ -2071,6 +2071,133 @@ def test_people_use_a_live_app(site):
     stop_all(url, "ana")
     for event, person in (("publish", "ana"), ("share", "ana"), ("open", "vic"), ("take-down", "pat")):
         assert audited(folder, f"app.{event}", {"user.name": person, "statsforge.target.name": "explore"}), event
+
+
+FORM = """
+import sys
+from statsforge_sas import forms, lib
+from statsforge_sas.report import Report
+chosen = forms.chosen({"region": "West", "least": 0, "how": "well"})
+print("asked by", forms.reader(), chosen)
+if chosen["how"] == "badly":
+    sys.exit("a secret")
+if chosen["how"] == "quietly":
+    sys.exit()
+alerts = lib("warehouse")["alerts"].read()
+alerts = alerts[(alerts["region"] == chosen["region"]) & (alerts["amount"] >= chosen["least"])]
+try:
+    lib("warehouse")["made_by_a_form"].save(alerts.head(1))
+    said = "saved"
+except Exception as error:
+    said = str(error)
+report = Report(f"Alerts in {chosen['region']}").text(f"For {forms.reader()}. {said}").table(alerts)
+forms.show(report, "alerts.xlsx")
+"""
+
+
+def test_people_run_a_report_with_their_own_choices(site):
+    """Only what they were asked reaches it, it can't change anything, and nobody else sees what they got."""
+    url, folder = site
+    browsers = {name: sign_in(url, name)[0] for name in ("ana", "fay", "ben", "vic", "pat")}
+    vic, address = browsers["vic"], f"{url}/hub/forms/{FRAUD}/alerts-by-region"
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    program = folder / "by_region.py"
+    program.write_text(FORM)
+    ask = (
+        "{'region': forms.choice(['EAST', 'WEST'], help='Where it was'), "
+        "'least': forms.number(0, min=0, label='At least'), 'how': forms.choice(['well', 'badly', 'quietly'], 'well')}"
+    )
+    said = in_session(
+        folder,
+        "ana",
+        FRAUD,
+        "from statsforge_sas import forms\nprint(forms.publish("
+        f"'alerts-by-region', {str(program)!r}, title='Alerts <by> region', ask={ask}, share=True))",
+    )
+    assert f"Alerts <by> region: {address}\nOpens for your team, and people with its viewer claim." in said, said
+    region, other = "EAST", "WEST"
+
+    def run(browser, **answers):
+        data = {"_xsrf": xsrf(browser, "/hub/")} | {f"ask.{name}": value for name, value in answers.items()}
+        return browser.post(address, data=data, timeout=30)
+
+    def finished(browser, page):
+        for _ in range(240):
+            now = browser.get(f"{page.url}/state", timeout=30).json()
+            if now["state"] != "going":
+                return now
+            time.sleep(0.5)
+        raise AssertionError(now)
+
+    form = vic.get(f"{address}?region={other}&least=5", timeout=30)
+    assert form.ok and f'<option value="{other}" selected>' in form.text and 'value="5"' in form.text
+    assert "Alerts &lt;by&gt; region" in form.text and "Where it was" in form.text
+    assert "Alerts &lt;by&gt; region" in vic.get(f"{url}/hub/pages", timeout=30).text
+    assert browsers["ben"].get(address, timeout=30).status_code == run(browsers["ben"]).status_code == 404
+
+    wrong = run(vic, region="Mars", least="<b>", how="well")
+    assert wrong.status_code == 400 and "Choose one from the list." in wrong.text and "Enter a number" in wrong.text
+    assert "<b>" not in wrong.text and "&lt;b&gt;" in wrong.text  # what they typed is still there
+    page = run(vic, region=region, least="1", how="well", library="payroll")
+    assert page.ok and "/results/" in page.url, page.text
+    assert "already have a report" in run(vic, region=region, least="1", how="well").text
+    now = finished(vic, page)
+    wrote = in_session(folder, "ana", FRAUD, "from statsforge_sas import forms\nforms.log('alerts-by-region')")
+    assert now == {"state": "ready", "said": ""}, wrote
+    assert f"asked by vic {{'region': '{region}', 'least': 1, 'how': 'well'}}" in wrote, wrote
+
+    shown = vic.get(f"{page.url}/content", timeout=30, headers={"Sec-Fetch-Dest": "iframe"})
+    assert f"Alerts in {region}" in shown.text and "For vic. A live app or a form can only read data." in shown.text
+    policy = shown.headers["Content-Security-Policy"]
+    assert policy.startswith("sandbox allow-scripts allow-downloads; default-src 'none'")
+    assert vic.get(f"{page.url}/content", timeout=30, headers={"Sec-Fetch-Dest": "document"}).url == page.url
+    file = vic.get(f"{page.url}/files/alerts.xlsx", timeout=30)
+    assert file.content.startswith(b"PK") and file.headers["Content-Disposition"].startswith("attachment")
+    assert (
+        "alerts.xlsx" in vic.get(page.url, timeout=30).text
+        and "Your earlier results" in vic.get(address, timeout=30).text
+    )
+    # Not for the team, its author or an administrator either.
+    for person in ("ana", "fay", "ben", "pat"):
+        for more in ("", "/state", "/content", "/files/alerts.xlsx"):
+            answer = browsers[person].get(f"{page.url}{more}", timeout=30, headers={"Sec-Fetch-Dest": "iframe"})
+            assert answer.status_code == 404, (person, more)
+        assert "Your earlier results" not in browsers[person].get(address, timeout=30).text
+
+    # A date that someone chose can go straight into a filter.
+    days = (
+        "from datetime import date\nimport pandas as pd\nfrom statsforge_sas import lib\nw = lib('warehouse')\n"
+        "w['days'].save(pd.DataFrame({'day': pd.to_datetime(['2026-11-30', '2026-12-01']), 'n': [1, 2]}))\n"
+        "print('FOUND', *w['days'].read(where=[('day', '>=', date(2026, 12, 1)), ('n', 'in', pd.Series([1, 2]))])['n'])"
+    )
+    assert "FOUND 2\n" in (said := in_session(folder, "ana", FRAUD, days)), said
+
+    # What goes wrong is for the team to look at, and not for the reader.
+    fay = browsers["fay"]
+    for how, words in (("badly", "couldn't be made"), ("quietly", "nothing to show")):
+        broken = run(fay, region=region, least="0", how=how)
+        now = finished(fay, broken)
+        assert now["state"] == "ended" and words in now["said"] and "secret" not in now["said"]
+        assert "secret" not in fay.get(broken.url, timeout=30).text
+    runs = in_session(
+        folder, "ana", FRAUD, "from statsforge_sas import forms\nprint(forms.runs('alerts-by-region').to_csv())"
+    )
+    assert runs.count("fay") == 2 and runs.count(",succeeded,") == 2 and runs.count(",failed,") == 1, runs
+
+    # Whoever loses the form loses their results with it, and gets both back.
+    in_session(folder, "ana", FRAUD, "from statsforge_sas import forms\nforms.unshare('alerts-by-region')")
+    assert vic.get(address, timeout=30).status_code == vic.get(page.url, timeout=30).status_code == 404
+    in_session(folder, "ana", FRAUD, "from statsforge_sas import forms\nforms.share('alerts-by-region')")
+    assert vic.get(page.url, timeout=30).ok
+    pat = browsers["pat"]
+    assert "(form)" in pat.get(f"{url}/hub/platform/pages", timeout=30).text
+    data = {"_xsrf": xsrf(pat, "/hub/"), "back": "platform"}
+    assert pat.post(f"{address}/take-down", data=data, timeout=30).url == f"{url}/hub/platform/pages"
+    assert vic.get(address, timeout=30).status_code == vic.get(page.url, timeout=30).status_code == 404
+    stop_all(url, "ana")
+    about = {"statsforge.target.name": "alerts-by-region"}
+    for event, person in (("publish", "ana"), ("open", "vic"), ("ask", "vic"), ("view", "vic"), ("download", "vic")):
+        assert audited(folder, f"form.{event}", about | {"user.name": person}), event
 
 
 def test_a_sas_program_is_followed_until_it_is_retired(site):

@@ -173,7 +173,7 @@ parameters = { smallest = 0 }  # show everything, so that small test amounts app
 
 **Jobs can share code.** The top of the repository is on Python's path, so `from alerts import large` finds `alerts.py`. In a notebook too.
 
-**[Live apps](live-apps.md#publish-through-a-release)** go in the same file, as `[apps.<name>]`. Jobs and apps can't have the same name.
+**[Live apps](live-apps.md#publish-through-a-release) and [forms](forms.md#publish-through-a-release)** go in the same file, as `[apps.<name>]` and `[forms.<name>]`. No two of a team's jobs, apps and forms can have the same name.
 
 **Leave out** data, results and passwords. The limit is 20 MB, compressed. Links aren't allowed, and files in Git LFS or submodules don't come along.
 

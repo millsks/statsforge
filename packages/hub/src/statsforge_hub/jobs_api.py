@@ -16,8 +16,18 @@ from . import audit, job_chains
 from .job_access import JobAccessRefused, is_account
 from .job_alerts import TEST
 from .job_options import check, check_code
-from .job_store import ACTIVE, APP, FAILED, JOB, RUNNING, STARTING, STOPPED, SUCCEEDED, now
-from .jobs import APP_SERVER, SERVER, JobError, claims_in, may_see, next_time, run_behind, waits_for_approval
+from .job_store import ACTIVE, APP, FAILED, FORM, JOB, RUNNING, STARTING, STOPPED, SUCCEEDED, now
+from .jobs import (
+    SERVER,
+    JobError,
+    claims_in,
+    longest,
+    may_see,
+    next_time,
+    only_reads,
+    run_behind,
+    waits_for_approval,
+)
 from .launch import has_write_role
 from .settings import SettingsError, check_notify
 
@@ -69,8 +79,8 @@ class _Handler(APIHandler):
             raise web.HTTPError(403, self.readers)
         run = self.store.run(server.removeprefix(SERVER)) if is_account(user.name) else None
         if is_account(user.name) and (run is None or run["team"] != key):
-            if server.startswith(APP_SERVER):
-                raise web.HTTPError(403, "A live app can only read data.")
+            if only_reads(server):
+                raise web.HTTPError(403, "A live app or a form can only read data.")
             raise web.HTTPError(403, "This session has no job to run.")
         return user, team, run, groups
 
@@ -129,13 +139,13 @@ class _Handler(APIHandler):
         """What has this name now, if it's of the same kind."""
         found = self.store.job(team.key, name)
         if found and found["kind"] != self.kind:
-            what = "an app" if found["kind"] == APP else "a job"
+            what = {APP: "an app", FORM: "a form", JOB: "a job"}[found["kind"]]
             raise web.HTTPError(409, f"The team already has {what} called {name!r}.")
         return found
 
     def _by_hand(self, team, job: dict | None):
         """Whether someone may change this from a notebook."""
-        what = "apps" if self.kind == APP else "jobs"
+        what = f"{self.kind}s"
         if job and job["release_id"]:
             raise web.HTTPError(403, f"It comes from the release {job['release']}. Change it in Git instead.")
         if team.jobs.releases_only:
@@ -346,12 +356,12 @@ class Run(_Handler):
         self.answer(_shown_run(self.store.run(run_id)))
 
 
-def _why(state: str, code, team) -> str:
+def _why(state: str, code, run, team) -> str:
     """In the hub's own words. The reason goes into emails, so a job doesn't get to write it."""
     if state == SUCCEEDED:
         return ""
     if state == STOPPED:
-        return f"It ran for the longest time allowed, {team.jobs.max_hours:g} hours."
+        return f"It ran for the longest time allowed, {longest(run, team)[1]}."
     if isinstance(code, bool) or not isinstance(code, int):
         return "Statsforge couldn't run it. Its log may say more."
     if code < 0:
@@ -393,8 +403,8 @@ class OwnRun(_Handler):
         team = self.scheduler.teams()[run["team"]]
         release = self.store.release(run["release_id"]) if run["release_id"] else None
         bundle = release["bundle"] if release else b""
-        live = run["kind"] == APP
-        if self.scheduler.history and not live:
+        most, traced = longest(run, team)[0], run["kind"] == JOB and bool(self.scheduler.history)
+        if traced:
             if run["repeat_of"]:
                 bundle = self.scheduler.history.bundle_of(run["repeat_of"])
             image = getattr(self.current_user.spawners[f"{SERVER}{run['id']}"], "image", "")
@@ -403,8 +413,9 @@ class OwnRun(_Handler):
             {
                 "bundle": base64.b64encode(bundle).decode(),
                 "repeat": bool(run["repeat_of"]),
-                "say_packages": bool(self.scheduler.history) and not run["project"] and not live,
-                "origin": "/".join(self.scheduler.settings.hub["public_url"].split("/")[:3]) if live else "",
+                "say_packages": traced and not run["project"],
+                "origin": "/".join(self.scheduler.settings.hub["public_url"].split("/")[:3]),
+                "form": self.scheduler.forms.for_run(run) if run["kind"] == FORM else None,
                 "release": run["release"],
                 "project": run["project"],
                 "mirrors": self.scheduler.settings.mirrors(team) if run["project"] else {},
@@ -415,7 +426,7 @@ class OwnRun(_Handler):
                 "parameters": run["parameters"],
                 "due": run["due"],
                 "time_zone": run["time_zone"],
-                "seconds": None if live else team.jobs.max_hours * 3600,
+                "seconds": most.total_seconds() if most else None,
             }
         )
 
@@ -432,8 +443,8 @@ class OwnRun(_Handler):
         values = {"log": str(body.get("log", ""))[-MOST_LOG:].replace("\x00", "")}
         state = body.get("state")
         if state in (SUCCEEDED, FAILED, STOPPED):
-            values |= {"state": state, "reason": _why(state, body.get("code"), team), "tell": True}
-            if body.get("output"):
+            values |= {"state": state, "reason": _why(state, body.get("code"), run, team), "tell": True}
+            if body.get("output") and run["kind"] == JOB:  # only the reader of a form may see what it found
                 try:
                     output = base64.b64decode(body["output"], validate=True)
                 except binascii.Error, ValueError:

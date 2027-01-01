@@ -318,7 +318,7 @@ def test_nothing_else_can_start_an_accounts_session(store, hub):
     account = account_name(FRAUD)
     assert hub.scheduler.expected(account, f"run-{run['id']}") is None  # it is waiting
     hub.look()
-    assert hub.scheduler.expected(account, f"run-{run['id']}") == (FRAUD.key, "science", run["id"], "", False, False)
+    assert hub.scheduler.expected(account, f"run-{run['id']}") == (FRAUD.key, "science", run["id"], "", False, "job")
     assert hub.scheduler.expected(account_name(CREDIT), f"run-{run['id']}") is None
     assert hub.scheduler.expected(account, "run-x") is None and hub.scheduler.expected(account, "") is None
 

@@ -1,0 +1,56 @@
+{% extends "page.html" %}
+{% block title %}{{ result.title if result else form.title }} - Statsforge{% endblock title %}
+{% block main %}
+  <div class="container-fluid">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+      <div>
+        <h1 class="h4 mb-0">{{ result.title if result else form.title }}</h1>
+        <div class="small text-secondary">{% for label, value in said %}{{ label }}: <strong>{{ value }}</strong>{% if not loop.last %} &middot; {% endif %}{% endfor %}</div>
+        <div class="small text-secondary">From {{ team.title }}{% if result %}, made {{ result.created.strftime("%Y-%m-%d %H:%M") }} UTC. Only you can see this{% endif %}.
+          <a href="{{ again }}">Change the choices</a> &middot; <a href="{{ pages }}">All pages</a></div>
+      </div>
+      {% if result and result.files %}
+        <div class="d-flex flex-wrap gap-2" role="group" aria-label="Downloads">
+          {% for file in result.files %}<a class="btn btn-sm btn-outline-primary" href="{{ place }}/results/{{ run }}/files/{{ file.name | urlencode }}" download>{{ file.name }}</a>{% endfor %}
+        </div>
+      {% elif now.state == "going" %}
+        <form method="post" action="{{ place }}/results/{{ run }}/stop">
+          <input type="hidden" name="_xsrf" value="{{ xsrf }}">
+          <button class="btn btn-sm btn-outline-danger" type="submit">Stop</button>
+        </form>
+      {% endif %}
+    </div>
+    {% if result %}
+      {# Whatever the team's program made. The sandbox keeps it away from the reader's sign-in. #}
+      <iframe src="{{ place }}/results/{{ run }}/content" title="{{ result.title }}" sandbox="{{ frame }}" referrerpolicy="no-referrer"
+        style="width: 100%; height: calc(100vh - 170px); min-height: 400px; border: 1px solid var(--bs-border-color); background: #fff"></iframe>
+    {% else %}
+      <p id="form-state" role="status" class="text-center py-5">{{ now.said }}</p>
+    {% endif %}
+  </div>
+{% endblock main %}
+{% block script %}
+  {{ super() }}
+  {% if now.state == "going" %}
+  <script>
+    (() => {
+      const state = document.getElementById("form-state");
+      async function ask() {
+        try {
+          const answer = await fetch({{ (place ~ "/results/" ~ run ~ "/state") | tojson }});
+          if (answer.redirected || answer.status === 403) { state.textContent = "Your sign-in has ended. Open this page again."; return; }
+          if (answer.status === 404) { location.reload(); return; }
+          if (!answer.ok) throw new Error(answer.status);
+          const now = await answer.json();
+          if (now.state !== "going") { location.reload(); return; }
+          if (state.textContent !== now.said) state.textContent = now.said;
+        } catch (error) {  // the hub is away for a moment, and the report goes on
+          state.textContent = "Statsforge isn't answering. This page tries again by itself.";
+        }
+        setTimeout(ask, 2000);
+      }
+      setTimeout(ask, 2000);
+    })();
+  </script>
+  {% endif %}
+{% endblock script %}

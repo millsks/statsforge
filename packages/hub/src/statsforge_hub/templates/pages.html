@@ -12,6 +12,13 @@
             <div class="small text-secondary">Answers with data as it is now{% if app.shared %}, shared outside the team{% endif %}</div>
           </li>
         {% endfor %}
+        {% for form in one.forms %}
+          <li class="list-group-item">
+            <a href="{{ base_url }}forms/{{ form.team }}/{{ form.name }}">{{ form.title }}</a>
+            <span class="badge text-bg-primary ms-1">You choose</span>
+            <div class="small text-secondary">Runs with what you enter{% if form.shared %}, shared outside the team{% endif %}</div>
+          </li>
+        {% endfor %}
         {% for page in one.pages %}
           <li class="list-group-item">
             <a href="{{ place }}/{{ page.team }}/{{ page.name }}">{{ page.title }}</a>

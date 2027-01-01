@@ -14,6 +14,7 @@ Statsforge doesn't make backups. Your company's own tools do that, for the datab
 | [Descriptions of tables](catalog.md) | The table `statsforge_catalog`, in the same schema | Gone, unless you have saved them as a file |
 | [SAS programs and their approvals](retire-sas-programs.md) | The tables that start with `statsforge_program`, in the same schema | Gone, with the evidence for each switch |
 | [Published pages](published-pages.md) | The table `statsforge_pages`, in the same schema | Gone, until someone publishes them again |
+| Results of [forms](forms.md) | The tables `statsforge_form_results` and `statsforge_form_files`, in the same schema | Gone. People run the report again. |
 | [What each team used](platform-page.md#usage) | The tables that start with `statsforge_usage`, in the same schema | Gone. Counting starts again. |
 | [How results were made](history.md) | The tables that start with `statsforge_history`, in the same schema | Gone. Nothing can bring them back. |
 | [Copies of what jobs read](history.md#keep-copies-of-the-data) | The place in `data.copies`, if you set one | Gone. Old runs can only be repeated with the data of today. |

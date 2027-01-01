@@ -2,7 +2,7 @@
 
 This is one part of [Statsforge](https://github.com/millsks/statsforge), an open platform for teams moving from SAS to Python, built on JupyterHub and JupyterLab. It's at an early stage, and isn't ready for real data.
 
-It starts people's sessions, jobs and live apps, as processes on one computer or as pods on Kubernetes and OpenShift.
+It starts people's sessions, jobs, live apps and forms, as processes on one computer or as pods on Kubernetes and OpenShift.
 
 To run the platform, don't install this package by itself. Follow the [install guide](https://github.com/millsks/statsforge/blob/main/docs/guides/install.md), which gets every part from conda channels with Pixi. Some parts aren't Python packages, so `pip` can't install them.
 

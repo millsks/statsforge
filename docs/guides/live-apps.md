@@ -30,7 +30,7 @@ Explore alerts: https://statsforge.example.com/hub/apps/retail-banking/fraud-ana
 Opens for your team.
 ```
 
-Use a page if people only look, and an app if they ask questions. A page opens at once and uses no memory. An app has to start, and keeps memory while people use it.
+Use a page if people only look, and an app if they ask questions. A page opens at once and uses no memory. An app has to start, and keeps memory while people use it. If people choose once and want a result to keep, use a [form](forms.md).
 
 ## What you need
 
@@ -83,7 +83,7 @@ This prints what the app wrote the last time it ran, and why it ended. Readers s
 | The page is empty | Mark what to show with `.servable()`. Also look at the log for an error in your code. |
 | `No module named 'panel'` | Name a pack that has Panel |
 | The app stops, and the log just ends | It may have run out of memory. Read fewer rows or columns, or ask an administrator for a higher limit. |
-| `A live app can only read data` | Save from a [job](jobs.md), and let the app read the result |
+| `A live app or a form can only read data` | Save from a [job](jobs.md), and let the app read the result |
 | A link doesn't open | An app is [sealed off](#why-an-app-is-safe-to-open), so write the address as text |
 
 ## Take it down

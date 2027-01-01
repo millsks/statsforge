@@ -316,7 +316,7 @@ def test_the_hub_never_deletes_a_folder():
 def test_an_app_reads_the_team_folder_and_has_limits_of_its_own():
     launch = make(user="job:retail-banking:fraud-analytics")
     team = dataclasses.replace(launch.team, jobs=JobAccount("a", apps=AppLimits(mem_limit="512M", cpu_limit=0.1)))
-    settings = pod_settings(dataclasses.replace(launch, team=team, job="ab12", app=True), {})
+    settings = pod_settings(dataclasses.replace(launch, team=team, job="ab12", kind="app"), {})
     assert next(one for one in settings["volume_mounts"] if one["name"] == "team")["readOnly"] is True
     assert (settings["mem_limit"], settings["cpu_limit"]) == ("512M", 0.1)
     assert (settings["mem_guarantee"], settings["cpu_guarantee"]) == ("512M", 0.1)

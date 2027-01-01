@@ -28,34 +28,26 @@ STEADY = timedelta(minutes=10)  # one that ran for longer didn't fail because of
 REST, LONGEST_REST = 60, 1800  # seconds before the next try after a failure, which double each time
 
 
-def check_app(name: str, asked: dict, team: Team, settings: Settings) -> dict:
-    """The values to store for an app. Raises JobError."""
+def check_served(name: str, asked: dict, team: Team, settings: Settings, what: str) -> dict:
+    """What apps and forms have in common. ``what`` is one of the two, for people. Raises JobError."""
     if not is_slug(name):
-        raise JobError("Name the app with lowercase letters, numbers and single hyphens.")
+        raise JobError(f"Name the {what} with lowercase letters, numbers and single hyphens.")
     title = asked.get("title") or name.replace("-", " ").capitalize()
     if not isinstance(title, str) or not title.strip() or len(title) > LONGEST_TITLE:
-        raise JobError(f"Give the app a title of up to {LONGEST_TITLE} characters.")
+        raise JobError(f"Give the {what} a title of up to {LONGEST_TITLE} characters.")
     pack = asked.get("pack") or ""
     if pack not in settings.organizations[team.organization].packs:
         raise JobError(f"This organization has no pack called {pack!r}.")
     parameters = asked.get("parameters") or {}
     if not isinstance(parameters, dict) or len(as_json(parameters)) > MOST_PARAMETERS:
         raise JobError("Parameters are names with values, and at most 64 KB together.")
-    for option in ("share", "always_on"):
-        if not isinstance(asked.get(option, False), bool):
-            raise JobError(f"{option} is true or false.")
-    limits = team.jobs.apps
-    if not limits.max_running:
-        raise JobError("This team can't have live apps. An administrator can allow them.")
-    if asked.get("always_on") and not limits.always_on:
-        raise JobError("This team's apps stop when nobody uses them. An administrator can allow always_on.")
+    if not isinstance(asked.get("share", False), bool):
+        raise JobError("share is true or false.")
     return {
-        "kind": APP,
         "title": title.strip(),
         "pack": pack,
         "parameters": parameters,
         "shared": asked.get("share", False),
-        "always_on": asked.get("always_on", False),
         "schedule": "",
         "time_zone": "",
         "retries": 0,
@@ -64,6 +56,19 @@ def check_app(name: str, asked: dict, team: Team, settings: Settings) -> dict:
         "notify": [],
         "follows": [],
     }
+
+
+def check_app(name: str, asked: dict, team: Team, settings: Settings) -> dict:
+    """The values to store for an app. Raises JobError."""
+    found = check_served(name, asked, team, settings, "app")
+    if not isinstance(asked.get("always_on", False), bool):
+        raise JobError("always_on is true or false.")
+    limits = team.jobs.apps
+    if not limits.max_running:
+        raise JobError("This team can't have live apps. An administrator can allow them.")
+    if asked.get("always_on") and not limits.always_on:
+        raise JobError("This team's apps stop when nobody uses them. An administrator can allow always_on.")
+    return found | {"kind": APP, "ask": [], "always_on": asked.get("always_on", False)}
 
 
 class Tickets:
@@ -124,6 +129,10 @@ class Apps:
         run = self.running(app)
         if run and run["state"] != WAITING:  # it may hold something from when the account could see more
             return claims_needed(self.scheduler.settings, team, run["claims"])
+        return claims_needed(self.scheduler.settings, team, await self.account_claims(team))
+
+    async def account_claims(self, team: Team) -> frozenset[str]:
+        """What the team's job account may see. Asked once a minute at most, however many people come."""
         found, until = self._accounts.get(team.key, (frozenset(), 0))
         if until < self.clock():
             groups = await self.scheduler.authenticator.job_groups(team)
@@ -131,7 +140,7 @@ class Apps:
                 raise JobAccessRefused("The team's job account has no entitlement for the team.")
             found = claims_in(groups)
             self._accounts[team.key] = found, self.clock() + 60
-        return claims_needed(self.scheduler.settings, team, found)
+        return found
 
     async def may_open(self, app: dict, reader) -> bool:
         team = self.scheduler.teams().get(app["team"])

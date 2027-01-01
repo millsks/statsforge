@@ -1,4 +1,4 @@
-"""Runs a scheduled job or a live app inside its own session, and tells the hub how it went.
+"""Runs a scheduled job, a live app or a form inside its own session, and tells the hub how it went.
 
 The session's server starts this in a thread. The code runs in a process of its own, with the
 pack's Python, or with exactly the packages that its release locks.
@@ -85,6 +85,8 @@ def run(ask, home: Path, every: float = EVERY, door=None):
     if job.get("bundle"):
         environment["STATSFORGE_RELEASE"] = job["release"]
         environment["PYTHONPATH"] = os.pathsep.join(filter(None, (str(folder), environment.get("PYTHONPATH"))))
+    if job.get("form"):
+        environment["STATSFORGE_FORM"] = json.dumps(job["form"])
     if job.get("repeat"):
         environment["STATSFORGE_REPEAT"] = "1"
     if notebook:

@@ -18,7 +18,7 @@ from statsforge_hub.job_store import APP, FAILED, RUNNING, STARTING, STOPPED, WA
 from statsforge_hub.jobs import JobError, Scheduler
 from statsforge_hub.launch import resolve_job
 from statsforge_hub.pages import Reader
-from statsforge_hub.settings import AppLimits, JobAccount, Pack, SettingsError, Team, _apps
+from statsforge_hub.settings import AppLimits, JobAccount, Pack, SettingsError, Team, _served
 
 LIBRARY = {"warehouse": {"kind": "postgres", "schema": "fraud"}}
 RULE = SimpleNamespace(schema="fraud", claims={"pii"})
@@ -333,7 +333,7 @@ def test_jobs_and_apps_stay_apart(hub):
 def test_an_app_only_reads_and_has_limits_of_its_own(store):
     hub = Hub(store, mem_limit="512M", cpu_limit=0.5)
     given = hub.settings, account_name(hub.team), hub.groups, hub.team.key, "visual", "a1"
-    job, app = resolve_job(*given), resolve_job(*given, app=True)
+    job, app = resolve_job(*given), resolve_job(*given, kind=APP)
     assert job.can_write and job.limits["mem_limit"] == "4G"
     assert not app.can_write
     assert app.limits == {"cpu_limit": 0.5, "mem_limit": "512M", "cpu_request": 0.25, "mem_request": "512M"}
@@ -354,8 +354,8 @@ def test_an_app_only_reads_and_has_limits_of_its_own(store):
 )
 def test_settings_that_make_no_sense_are_refused(options, message):
     with pytest.raises(SettingsError, match=message):
-        _apps("apps", options)
-    assert _apps("apps", {"max_running": 0}).max_running == 0
+        _served("apps", options, AppLimits)
+    assert _served("apps", {"max_running": 0}, AppLimits).max_running == 0
 
 
 @pytest.mark.parametrize(
@@ -399,7 +399,7 @@ def test_a_release_brings_apps():
         "file": "explore.py", "title": "Explore", "share": True, "parameters": {}, "kind": APP,
     }  # fmt: skip
     wrong = {
-        '[apps.load]\nfile = "a.py"': "can't be a job and an app",
+        '[apps.load]\nfile = "a.py"': "can only be one of",
         '[apps.b]\nfile = "a.py"\nschedule = "0 1 * * *"': "unknown setting schedule",
         "[environments.prod.apps.load]\nshare = true": "isn't an app",
         '[environments.prod.apps.explore]\nfile = "b.py"': "can't change file",
