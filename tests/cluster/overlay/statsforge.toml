@@ -20,6 +20,7 @@ token_auth_method = "client_secret_basic"
 home_storage_class = "shared-files"
 home_size = "1Gi"
 team_size = "1Gi"
+scratch_size = "4Gi"
 
 [data]
 copies = "/var/lib/statsforge/copies"

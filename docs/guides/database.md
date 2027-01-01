@@ -75,7 +75,7 @@ Results follow `PROC MEANS`, with one difference:
 - **Rows with a missing group are kept,** as their own group. `PROC MEANS` drops them unless you add the `MISSING` option. To drop them, use `where=[("region", "!=", None)]`.
 - **Groups are sorted,** with missing first and capital letters before small ones.
 
-Readers can use totals too. Medians and other percentiles aren't available yet, so read the column for those.
+Readers can use totals too. Medians and other percentiles aren't available yet, so read the column for those. For rows that don't fit in memory, see [Work with tables that are larger than memory](large-tables.md).
 
 ## Who can do what
 

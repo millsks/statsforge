@@ -7,6 +7,7 @@ import os
 import tempfile
 import time
 import warnings
+from contextlib import contextmanager
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -15,7 +16,7 @@ import pyarrow as pa
 import requests
 from urllib3.exceptions import NewConnectionError
 
-from . import records
+from . import records, room
 from .sources import authority
 
 
@@ -137,24 +138,53 @@ class DatabaseTable:
         groups = [by] if isinstance(by, str) else list(by or [])
         return self._ask({"by": groups, "stats": pairs, "where": [list(item) for item in where or []], "limit": limit})
 
+    def on_disk(self, columns: list[str] | None = None, where: list[tuple] | None = None, limit: int | None = None):
+        """The rows in files on the session's disk, for a table that is too large for memory."""
+        from . import large
+
+        request = {"columns": columns, "where": [list(item) for item in where or []], "limit": limit}
+        with self._rows(request) as (reader, _):
+            return large.write(reader, self.name, reader.schema)
+
     def _ask(self, request: dict) -> pd.DataFrame:
+        with self._rows(request) as (reader, count):
+            found, warned = [], False
+            for batch in reader:
+                found.append(batch)
+                if not warned and count and batch.num_rows:
+                    # Arrow's table and the one for pandas are in memory at the same time.
+                    room.warn_if_large(f"Reading {self.name}", 2 * batch.nbytes / batch.num_rows * count, 3)
+                    warned = True
+            return pa.Table.from_batches(found, reader.schema).to_pandas()
+
+    @contextmanager
+    def _rows(self, request: dict):
         with self.library._call("POST", self.name, json=request, stream=True) as response:
             limits = [
                 LIMITS[name] for name in response.headers.get("X-Statsforge-Limits", "").split(",") if name in LIMITS
             ]
             if limits:
                 message = f"Your access shows only part of {self.name!r}: {', '.join(limits)}. Totals are affected too."
-                warnings.warn(message, LimitedData, stacklevel=3)
+                warnings.warn(message, LimitedData, stacklevel=5)
             response.raw.decode_content = True
             records.describe()
-            return pa.ipc.open_stream(response.raw).read_all().to_pandas()
+            yield pa.ipc.open_stream(response.raw), int(response.headers.get("X-Statsforge-Rows", 0))
 
     def save(self, frame: pd.DataFrame, mode: str = "create") -> int:
-        """Save rows and return how many. ``mode`` is create, append or replace."""
-        table = pa.Table.from_pandas(frame, preserve_index=False)
+        """Save rows and return how many. ``mode`` is create, append or replace. Takes a table on disk too."""
+        from .large import DiskTable
+
+        large = isinstance(frame, DiskTable)
+        table = None if large else pa.Table.from_pandas(frame, preserve_index=False)
         with tempfile.TemporaryFile() as body:
-            with pa.ipc.new_stream(body, table.schema) as writer:
-                writer.write_table(table, max_chunksize=20_000)
+            if large:
+                options = pa.ipc.IpcWriteOptions(compression="zstd")
+                with pa.ipc.new_stream(body, frame.schema, options=options) as writer:
+                    for batch in frame.batches(20_000):
+                        writer.write_batch(batch)
+            else:
+                with pa.ipc.new_stream(body, table.schema) as writer:
+                    writer.write_table(table, max_chunksize=20_000)
             body.seek(0)
             records.describe()
             return self.library._call("PUT", self.name, params={"mode": mode}, data=body).json()["rows"]

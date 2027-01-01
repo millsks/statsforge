@@ -35,11 +35,11 @@ def get(*what):
     return json.loads(cluster.kubectl("get", *what, "-o", "json"))
 
 
-def execute(pod, *command, container=None):
+def execute(pod, *command, container=None, seconds=120):
     """Run something in a pod, the way its owner could. Returns whether it worked, and what it printed."""
     chosen = ("-c", container) if container else ()
     line = ["kubectl", "--context", cluster.context(), "-n", cluster.NAMESPACE, "exec", pod, *chosen, "--", *command]
-    done = subprocess.run(line, capture_output=True, text=True, timeout=120)
+    done = subprocess.run(line, capture_output=True, text=True, timeout=seconds)
     return done.returncode == 0, done.stdout + done.stderr
 
 
@@ -618,6 +618,32 @@ def entitle(hub, user, teams):
 def test_sessions_reserve_less_than_they_may_use(sessions):
     resources = sessions["ana"].pod["spec"]["containers"][0]["resources"]
     assert (resources["requests"]["cpu"], resources["limits"]["cpu"]) == ("250m", "500m")
+
+
+LARGER = """
+import numpy as np, pandas as pd
+from statsforge_sas import datastep, large, procedures, room
+draw = np.random.default_rng(1)
+def parts():
+    for _ in range(100):
+        values = {f"v{n}": draw.integers(0, 100, 50_000).astype(float) for n in range(50)}
+        yield pd.DataFrame({"key": draw.integers(0, 10**9, 50_000), **values})
+table = large.save(parts(), "wide")
+ordered = datastep.sort(table, "key")
+total = ordered.sql("SELECT count(*) AS n, sum(v1) AS v1 FROM data")
+fit = procedures.reg(ordered, "v1", ["v2", "v3"]).tables["NObs"]["count"].iloc[1]
+keys = ordered.head(1000)["key"]
+free = room.free_memory()
+print(len(ordered), total["n"].iloc[0], fit, keys.is_monotonic_increasing, table._need(table.columns) // 2 > 2 * 10**9,
+      free < 10**9, str(table.path).startswith("/scratch/"))
+"""
+
+
+def test_a_table_that_is_larger_than_the_session(sessions):
+    """5 million rows with 51 numbers are 2 GB, and this session is ended if it uses more than 1 GB."""
+    worked, printed = python(sessions["fay"].name, LARGER, seconds=500)
+    assert worked and printed.split()[-7:] == ["5000000", "5000000", "5000000", *["True"] * 4], printed
+    assert execute(sessions["fay"].name, "ls", "/scratch") == (True, "")  # and nothing is left
 
 
 def test_an_unused_session_stops_and_its_pod_goes(sessions, hub, url):

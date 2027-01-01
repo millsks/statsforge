@@ -905,6 +905,7 @@ def load_settings(path: str | Path) -> Settings:
     kubernetes = data.get("kubernetes", {})
     team_size = _size("kubernetes", "team_size", kubernetes.get("team_size", "50Gi"))
     _size("kubernetes", "home_size", kubernetes.get("home_size", "10Gi"))
+    _size("kubernetes", "scratch_size", kubernetes.get("scratch_size", "20Gi"))
     organizations = {}
     for org_name, org in data.get("organizations", {}).items():
         where = f"organizations.{org_name}"

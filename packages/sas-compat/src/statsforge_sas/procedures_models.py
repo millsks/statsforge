@@ -4,9 +4,11 @@ import math
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from .datastep import _find as find_columns
-from .procedures import FOUR, P, Result, _alpha, _label, _names, _rows, _scipy
+from .large import DiskTable
+from .procedures import FOUR, P, Result, _alpha, _holds_numbers, _label, _names, _rows, _scipy
 from .report import _is_number, _lower, _plain
 from .report_plots import MOST_POINTS, fit_diagnostics, fitted_line, numbers_in, residuals_by, roc
 
@@ -36,39 +38,35 @@ def reg(
     plots: add the fit diagnostics, and the residuals by each ``x`` column.
 
     ``output`` has your rows with predicted, residual, student, rstudent, leverage and cooksd. A row with a missing
-    value isn't used, as in SAS, but still gets a prediction if only ``y`` is missing.
+    value isn't used, as in SAS, but still gets a prediction if only ``y`` is missing. For a table on disk there is no
+    ``output``, and the rows are never in memory together.
     """
     y, names = _model(data, y, x)
     _alpha(alpha)
     stats, labels = _scipy(), _lower(labels)
-    columns = {}
     for name in names:
-        if not _is_number(data[name]) and not pd.api.types.is_bool_dtype(data[name].dtype):
+        kept = data.schema.field(name).type if isinstance(data, DiskTable) else data[name].dtype
+        logical = pa.types.is_boolean(kept) if isinstance(data, DiskTable) else pd.api.types.is_bool_dtype(kept)
+        if not _holds_numbers(data, name) and not logical:
             raise TypeError(f"{name} has to hold numbers. PROC REG has no CLASS statement either.")
-        columns[name] = numbers_in(data, name)
-    target = numbers_in(data, y)
-    design = np.column_stack([*([np.ones(len(data))] if intercept else []), *columns.values()])
-    known = ~np.isnan(design).any(axis=1)
-    used = known & ~np.isnan(target)
-    a, b = design[used], target[used]
-    n, size = a.shape
     terms = [*(["Intercept"] if intercept else []), *map(str, names)]
-    if n <= size:
-        raise ValueError(f"The model needs more than {_rows(size)} without missing values, and there are {n:,}.")
-    q, inverse, estimates = _least_squares(a, b, terms)
-    fitted = a @ estimates
-    left = b - fitted
-    sse, error_df = float(left @ left), n - size
-    center = b.mean() if intercept else 0.0
-    total, model_df = float(((b - center) ** 2).sum()), size - intercept
+    size, fit = len(terms), None
+    if isinstance(data, DiskTable):
+        found = _fit_in_parts(data, y, names, intercept, terms)
+    else:
+        fit = _Fit(data, y, names, intercept, terms)
+        found = fit.numbers
+    n, estimates, inverse, sse, total, mean, spread = found
+    error_df, model_df = n - size, size - intercept
     if total <= 0:
         raise ValueError(f"Every value of {y} is the same, so there is nothing to explain.")
     if sse < total * 1e-24:
-        sse, left = 0.0, np.zeros(n)
+        sse = 0.0
+        if fit:
+            fit.left = np.zeros(n)
     ssm, mse = total - sse, sse / error_df
     covariance = inverse @ inverse.T * mse
     errors = np.sqrt(np.diag(covariance))
-    leverage = (q**2).sum(axis=1)
     title = _label(labels, y)
     result = Result(f"Regression of {title}")
     _counts(result, len(data), n)
@@ -90,8 +88,8 @@ def reg(
     words = {"source": "Source", "df": "DF", "ss": "Sum of Squares", "ms": "Mean Square", "f": "F Value", "p": "Pr > F"}
     result._add("ANOVA", "Analysis of variance", anova, words, {"ss": "best11.", "ms": "best11.", "f": "12.2", "p": P})
 
-    mean, share = float(b.mean()), ssm / total
-    fit = pd.DataFrame(
+    share = ssm / total
+    quality = pd.DataFrame(
         {
             "statistic": ["Root MSE", "Dependent Mean", "Coeff Var", "R-Square", "Adj R-Sq"],
             "value": [
@@ -104,7 +102,7 @@ def reg(
         }
     )
     kinds = {"value": ["best9.", "best9.", "best9.", FOUR, FOUR]}
-    result._add("FitStatistics", "Fit", fit, {"statistic": "Statistic", "value": "Value"}, kinds)
+    result._add("FitStatistics", "Fit", quality, {"statistic": "Statistic", "value": "Value"}, kinds)
     if not intercept:
         result._note("Without an intercept, R-Square compares with zero, not with the mean.")
 
@@ -114,7 +112,6 @@ def reg(
     words |= {"t": "t Value", "p": "Pr > |t|", "vif": "Variance Inflation"}
     kinds = {"estimate": "best9.", "stderr": "best9.", "t": "12.2", "p": P, "vif": "12.5"}
     if vif:
-        spread = ((a - a.mean(axis=0) * intercept) ** 2).sum(axis=0)
         found["vif"] = spread * (inverse**2).sum(axis=1)
     if clb:
         reach = stats.t.isf(alpha / 2, error_df) * errors
@@ -124,7 +121,11 @@ def reg(
     result._add("ParameterEstimates", "Parameter estimates", _named(found, labels), words, kinds)
     result.tables["ParameterEstimates"] = found
 
-    result.output = _with_residuals(data, design, known, used, estimates, left, leverage, mse, error_df)
+    if not fit:
+        result._note("The table is on disk, so there are no charts, and no output with a prediction for each row.")
+        return result
+    a, b, left, used = fit.a, fit.b, fit.left, fit.used
+    result.output = _with_residuals(data, fit.design, fit.known, used, estimates, left, fit.leverage, mse, error_df)
     if plots and mse > 0:
         if n > MOST_POINTS:
             result._note(f"The charts are left out above {MOST_POINTS:,} rows.")
@@ -138,9 +139,69 @@ def reg(
                     return points @ estimates, limit * np.sqrt(mse * spread), limit * np.sqrt(mse * (1 + spread))
 
                 result.parts.append(fitted_line(a[:, 1], b, line, _label(labels, names[0]), title, _share(alpha)))
-            result.parts.append(fit_diagnostics(result.output, target, size, title))
-            result.parts.append(residuals_by({_label(labels, name): one[used] for name, one in columns.items()}, left))
+            result.parts.append(fit_diagnostics(result.output, fit.target, size, title))
+            shown = {_label(labels, name): one[used] for name, one in fit.columns.items()}
+            result.parts.append(residuals_by(shown, left))
     return result
+
+
+class _Fit:
+    """Least squares in memory, with everything that is known about each row."""
+
+    def __init__(self, data, y, names, intercept, terms):
+        self.columns = {name: numbers_in(data, name) for name in names}
+        self.target = numbers_in(data, y)
+        ones = [np.ones(len(data))] if intercept else []
+        self.design = np.column_stack([*ones, *self.columns.values()])
+        self.known = ~np.isnan(self.design).any(axis=1)
+        self.used = self.known & ~np.isnan(self.target)
+        self.a, self.b = a, b = self.design[self.used], self.target[self.used]
+        _enough(len(a), len(terms))
+        q, inverse, estimates = _least_squares(a, b, terms)
+        self.left = b - a @ estimates
+        self.leverage = (q**2).sum(axis=1)
+        center = b.mean() if intercept else 0.0
+        spread = ((a - a.mean(axis=0) * intercept) ** 2).sum(axis=0)
+        total = float(((b - center) ** 2).sum())
+        self.numbers = len(a), estimates, inverse, float(self.left @ self.left), total, float(b.mean()), spread
+
+
+def _enough(n, size):
+    if n <= size:
+        raise ValueError(f"The model needs more than {_rows(size)} without missing values, and there are {n:,}.")
+
+
+def _fit_in_parts(data, y, names, intercept, terms):
+    """The same numbers for a table on disk, which goes by four times. A part's R says all about it that counts."""
+
+    def parts():
+        for piece in data.pieces(columns=[*names, y]):
+            ones = [np.ones(len(piece))] if intercept else []
+            a = np.column_stack([*ones, *(numbers_in(piece, name) for name in names)])
+            b = numbers_in(piece, y)
+            used = ~np.isnan(a).any(axis=1) & ~np.isnan(b)
+            if used.any():
+                yield a[used], b[used]
+
+    n, squares, sums, both = 0, 0.0, 0.0, 0.0
+    for a, b in parts():
+        n, both = n + len(a), both + b.sum()
+        squares, sums = squares + (a**2).sum(axis=0), sums + a.sum(axis=0)
+    _enough(n, len(terms))
+    scale, mean = np.sqrt(squares), float(both / n)
+    scale[scale == 0] = 1
+
+    r, total, spread = np.empty((0, len(terms) + 1)), 0.0, 0.0
+    for a, b in parts():
+        r = np.linalg.qr(np.vstack([r, np.column_stack([a / scale, b])]), mode="r")
+        total += float(((b - mean * intercept) ** 2).sum())
+        spread = spread + ((a - sums / n * intercept) ** 2).sum(axis=0)
+    inverse = _inverse(r[: len(terms), : len(terms)], terms)
+    estimates = inverse @ r[: len(terms), -1]
+    missed = sum(((a / scale).T @ (b - a / scale @ estimates) for a, b in parts()), np.zeros(len(terms)))
+    estimates = estimates + inverse @ (inverse.T @ missed)  # once more, for the last digits
+    sse = sum(float(((b - a / scale @ estimates) ** 2).sum()) for a, b in parts())
+    return n, estimates / scale, inverse / scale[:, None], sse, total, mean, spread
 
 
 def _model(data, y, x):
@@ -177,16 +238,20 @@ def _least_squares(a, b, terms):
     empty = size == 0
     size[empty] = 1
     q, r = np.linalg.qr(a / size)
+    inverse = _inverse(r, terms)
+    estimates = inverse @ (q.T @ b)
+    estimates = estimates + inverse @ (q.T @ (b - a / size @ estimates))  # once more, for the last digits
+    return q, inverse / size[:, None], estimates / size
+
+
+def _inverse(r, terms):
     own = np.abs(np.diag(r))
     if (own < SINGULAR).any():
         name = terms[int(np.argmax(own < SINGULAR))]
         before = ", ".join(terms[: terms.index(name)])
         why = f"can be worked out from {before}" if before else "is always zero"
         raise ValueError(f"{name} {why}, so the model can't tell them apart. Leave it out.")
-    inverse = np.linalg.solve(r, np.eye(len(r)))
-    estimates = inverse @ (q.T @ b)
-    estimates = estimates + inverse @ (q.T @ (b - a / size @ estimates))  # once more, for the last digits
-    return q, inverse / size[:, None], estimates / size
+    return np.linalg.solve(r, np.eye(len(r)))
 
 
 def _with_residuals(data, design, known, used, estimates, left, leverage, mse, error_df):
@@ -246,6 +311,8 @@ def logistic(
     if param not in ("effect", "ref"):
         raise ValueError('param is "effect" or "ref".')
     stats, labels = _scipy(), _lower(labels)
+    if isinstance(data, DiskTable):  # this one goes over the rows many times, so its own columns have to fit
+        data = data.read(list(dict.fromkeys([y, *names])))
     references = class_ if isinstance(class_, dict) else dict.fromkeys([class_] if isinstance(class_, str) else class_)
     grouped = {find_columns(data, name)[0]: value for name, value in references.items()}
     if extra := set(grouped) - set(names):
