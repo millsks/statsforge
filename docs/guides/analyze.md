@@ -21,9 +21,28 @@ To leave out rows, add a filter above the form, as you would for looking at rows
 | Count values | PROC FREQ | How often each value appears, or a table of two columns, with a chi-square test |
 | Totals by group | PROC TABULATE | Sums, means or shares, down the side and across the top |
 | Look at one column closely | PROC UNIVARIATE | Moments, quantiles, extreme values, a histogram and a box plot |
+| List rows | PROC PRINT | The first 200 rows with the columns you choose, sorted if you like |
 | Chart | PROC SGPLOT | Column, bar, line, pie, scatter, histogram or box |
 
 The results are those of the [procedures](procedures.md) and [reports](reports.md) that notebooks use. Nobody has compared the procedures with SAS on real data yet, so [check your own](compare-with-sas.md) before you rely on them.
+
+## Add columns from another table
+
+A task can use columns from up to five other tables, like a join in PROC SQL or a merge in a DATA step. They can be in any of your team's libraries, so a SAS file can be joined with a database table.
+
+1. Click **Add columns from another table**, above the fields of the task.
+2. Choose its library and the table.
+3. Say how rows match, such as `CUSTOMER` in your table and `ID` in the other. Both columns have to hold the same kind of value. Choose **Match another column too** if it takes more than one.
+4. Choose what to keep: every row of your table, or only the rows that have a match.
+
+Its columns are then in the lists of every task. If your table already has a column with the same name, the other one gets the name of its table too, such as `REGION_customers`.
+
+**Check two things when it has run:**
+
+- **How many rows found a match,** above the result. If it's far fewer than you expect, look at how the two columns are written. `00123` doesn't match `123`, and upper and lower case matter.
+- **A warning that rows match more than once.** If a customer is in the other table twice, each of that customer's rows appears twice, and totals count them twice. Use a table with one row for each customer, or match another column too.
+
+The filters above the form are for your own table. As in SAS, rows where the matching column is missing match each other.
 
 ## Keep a result
 
@@ -42,7 +61,7 @@ From a notebook you can also save the result [as Excel, PowerPoint, Word or PDF]
 
 **To change one,** choose it, change the form or the filters, and save it again. **Delete** is next to the save button.
 
-The filters are saved with the task. A result isn't, so save that from a notebook. Saved tasks run when someone clicks them. To run one on a schedule, open it in a notebook and [make a job](jobs.md).
+The filters and the joined tables are saved with the task. A result isn't, so save that from a notebook. Saved tasks run when someone clicks them. To run one on a schedule, open it in a notebook and [make a job](jobs.md).
 
 **Who can use it:** your own tasks are only yours, and show only in sessions for the team you made them in. Everyone on the team can run shared ones, and members can also change or delete them. A shared task gives nobody access to data: each person's own access decides what it finds.
 
@@ -55,7 +74,7 @@ A task reads every row that matches your filters, and not only the rows on the s
 
 ## What it can't do yet
 
-It can't join tables or run regressions. [Issue 47](https://github.com/millsks/statsforge/issues/47) has what comes next. You can do both in a notebook.
+It can't run regressions, filter the other tables in a join, or save a result as a new table. [Issue 47](https://github.com/millsks/statsforge/issues/47) has what comes next. You can do all of these in a notebook.
 
 To let other people run a report with their own choices, publish a [form](forms.md).
 

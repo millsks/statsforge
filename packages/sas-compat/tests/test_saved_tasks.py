@@ -16,6 +16,7 @@ ABOUT = {
     "task": "freq",
     "choices": {"down": "REGION", "across": "", "chisq": True},
     "where": [["AMOUNT", ">", "10"]],
+    "joins": [{"library": "risk", "table": "customers", "on": [["ID", "ID"]], "keep": "left"}],
 }
 
 
@@ -82,6 +83,8 @@ def test_a_name_stays_in_its_folder(folders):
         {"where": [["AMOUNT", ">"]]},
         {"where": "AMOUNT"},
         {"where": [["AMOUNT", ">", 5]]},
+        {"joins": [{"library": "risk"}]},
+        {"joins": [{"library": "risk", "table": "customers", "on": [["ID"]], "keep": "left"}]},
         {"choices": {"title": "x" * 200_000}},
     ],
 )
@@ -100,6 +103,15 @@ def test_a_damaged_file_hides_no_others(folders):
     found = saved_tasks.saved()
     assert [one["name"] for one in found["saved"]] == ["copy", "good"]
     assert found["notes"] == [f"The team’s file {name}.json in saved-tasks isn't a task." for name in ("bad", "list")]
+
+
+def test_a_file_from_before_there_were_joins(folders):
+    saved_tasks.save("old", True, {name: value for name, value in ABOUT.items() if name != "joins"})
+    file = folders / "team" / "saved-tasks" / "old.json"
+    about = json.loads(file.read_text(encoding="utf-8"))
+    del about["joins"]
+    file.write_text(json.dumps(about), encoding="utf-8")
+    assert saved_tasks.saved()["saved"][0]["joins"] == []
 
 
 def test_without_a_team_folder(monkeypatch):

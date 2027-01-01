@@ -72,6 +72,10 @@
 .sf-task{flex:1;min-height:0;display:flex;flex-wrap:wrap;overflow:auto;border-top:1px solid var(--jp-border-color2)}
 .sf-left{flex:1 1 260px;max-width:360px;max-height:100%;overflow:auto;box-sizing:border-box;padding:10px 12px}
 .sf-left,.sf-task form{display:flex;flex-direction:column;gap:12px}
+.sf-join{border:1px solid var(--jp-border-color2);border-radius:3px;padding:8px 10px;display:grid;gap:8px}
+.sf-join label{display:grid;gap:3px;min-width:0}
+.sf-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center}
+.sf-data .sf-plain{justify-self:start;align-self:start}
 .sf-save{display:flex;flex-wrap:wrap;gap:6px}
 .sf-fields{display:contents}
 .sf-left>label,.sf-task form>label,.sf-fields>label,.sf-task fieldset{display:grid;gap:3px;border:0;margin:0;padding:0;min-width:0}
@@ -366,6 +370,7 @@
 
     // --- Forms that write Python ---------------------------------------------------------------
 
+    let libraryNames = [];
     let forms; // tasks.py says what each one asks
     const analyze = (from, table, where, columns, refilter) => {
       const node = make('div', { className: 'sf-task' });
@@ -424,7 +429,7 @@
       const left = make('div', { className: 'sf-left', hidden: true }, later, form, buttons, saving);
 
       const save = async (replace) => {
-        const about = { name: title.value.trim(), shared: team.checked, library: from, table, task: task.name, choices: choices(), where };
+        const about = { name: title.value.trim(), shared: team.checked, library: from, table, task: task.name, choices: choices(), where, joins: plainJoins() };
         try {
           await ask('saved-tasks', { ...about, replace: replace ?? Boolean(same(about, loaded)) });
         } catch (error) {
@@ -458,14 +463,22 @@
         if (!task) return;
         if (asking) stop();
         const missing = new Set();
+        joins.length = 0;
         const match = (name, numbers) => {
-          const all = columns();
+          const all = allColumns();
           const found = all.find((each) => each.name === name) ?? all.find((each) => each.name.toLowerCase() === name.toLowerCase());
           if (found && (!numbers || found.kind === 'number')) return found.name;
           missing.add(name);
           return '';
         };
         const filters = one.where.map(([name, ...rest]) => [match(name), ...rest]).filter(([name]) => name);
+        for (const { on, ...rest } of structuredClone(one.joins)) {
+          const join = { ...rest, on: [] };
+          await readColumns(join);
+          join.on = on.map(([ours, theirs]) => [match(ours), join.columns?.some((each) => each.name === theirs) ? theirs : '']);
+          joins.push(join);
+        }
+        const broken = joins.find((join) => join.problem || join.on.some((pair) => pair.includes('')));
         task = forms.find((each) => each.name === one.task);
         pick.value = task.name;
         delete given[task.name];
@@ -479,18 +492,103 @@
         }
         loaded = one;
         listKept();
+        drawJoins();
         draw();
         if (!await refilter(filters)) return; // the message is above the form
         if (loaded !== one) return;
-        if (!missing.size) return run();
+        if (!missing.size && !broken) return run();
         changed();
-        problem.replaceChildren(make('p', { className: 'sf-problem', textContent: `This table has no ${missing.size === 1 ? 'column' : 'columns'} ${[...missing].join(', ')} of the right kind, so that part of the task was left out. Check the form and the filters, then click Run.` }));
+        problem.replaceChildren(make('p', { className: 'sf-problem', textContent: broken && !missing.size ? `Columns from ${broken.table} can’t be added as they were. Check how the tables match, then click Run.` : `This table has no ${missing.size === 1 ? 'column' : 'columns'} ${[...missing].join(', ')} of the right kind, so that part of the task was left out. Check the form and the filters, then click Run.` }));
       };
 
       node.append(left, make('div', { className: 'sf-result' }, problem, notes, status, frame, made));
 
+      // Other tables whose columns are added to this one, before the task starts.
+      const joins = [];
+      const plainJoins = () => joins.map((join) => ({ library: join.library, table: join.table, on: join.on, keep: join.keep }));
+      // As _together in tasks.py does it. ``until`` leaves out that join and those after it.
+      const allColumns = (until = joins.length) => {
+        const all = [...columns()];
+        for (const join of joins.slice(0, until)) {
+          const taken = new Set(all.map((one) => one.name.toLowerCase()));
+          const used = join.on.map((pair) => pair[1]);
+          const added = (join.columns ?? []).filter((one) => !used.includes(one.name));
+          all.push(...added.map((one) => ({ ...one, name: taken.has(one.name.toLowerCase()) ? `${one.name}_${join.table}` : one.name })));
+        }
+        return all;
+      };
+      const joined = make('div', { className: 'sf-fields' });
+      const addJoin = make('button', { type: 'button', className: 'sf-plain', textContent: 'Add columns from another table', on: { click: () => {
+        joins.push({ library: from, table: '', on: [['', '']], keep: 'left' });
+        drawJoins();
+        joined.lastElementChild.querySelector('select').focus();
+      } } });
+      const readColumns = async (join) => {
+        Object.assign(join, { problem: '', columns: undefined });
+        const wanted = join.table;
+        if (!wanted) return;
+        try {
+          const found = await ask(`columns?library=${encodeURIComponent(join.library)}&table=${encodeURIComponent(wanted)}`);
+          if (join.table === wanted) join.columns = found.columns;
+        } catch (error) {
+          if (join.table === wanted) join.problem = error.message;
+        }
+      };
+      const tablesOf = {}; // the names in each library, once they're known
+      const reading = {};
+      const readTables = async (join) => {
+        const wanted = join.library; // someone may choose another one before the answer comes
+        try {
+          reading[wanted] ??= ask(`tables?library=${encodeURIComponent(wanted)}`);
+          tablesOf[wanted] = (await reading[wanted]).tables;
+        } catch (error) {
+          if (join.library === wanted) join.problem = error.message;
+        }
+        delete reading[wanted];
+        drawJoins();
+      };
+      const redraw = () => { drawJoins(); draw(); changed(); };
+      const list = (label, options, value, change) => {
+        const made = make('select', { attributes: { 'aria-label': label }, on: { change: (event) => change(event.target.value) } }, ...options.map(([each, words]) => new Option(words ?? each, each)));
+        made.value = value;
+        return made;
+      };
+      const drawJoins = () => {
+        joined.replaceChildren(...joins.map((join, place) => {
+          const there = tablesOf[join.library];
+          if (!there && !join.problem) readTables(join);
+          const pickLibrary = list('Library', libraryNames.map((name) => [name]), join.library, (value) => {
+            Object.assign(join, { library: value, table: '', columns: undefined, on: [['', '']], problem: '' });
+            redraw();
+          });
+          const pickTable = list('Table', [['', there ? 'Choose a table' : 'Reading…'], ...(there ?? [join.table].filter(Boolean)).map((name) => [name])], join.table, async (value) => {
+            Object.assign(join, { table: value, on: [['', '']] });
+            await readColumns(join);
+            // If one column has the same name in both, that is most likely the one that matches.
+            const ours = allColumns(place);
+            const both = (join.columns ?? []).flatMap((one) => ours.filter((own) => own.name.toLowerCase() === one.name.toLowerCase() && own.kind === one.kind).map((own) => [own.name, one.name]));
+            if (both.length === 1) join.on = both;
+            redraw();
+          });
+          const named = ({ name, label }) => [name, label ? `${name} (${label})` : name];
+          const pairs = join.on.map((pair) => make('div', { className: 'sf-pair' },
+            list('Your column', [['', 'Your column'], ...allColumns(place).map(named)], pair[0], (value) => { pair[0] = value; redraw(); }), '=',
+            list(`Column in ${join.table}`, [['', 'Its column'], ...(join.columns ?? []).map(named)], pair[1], (value) => { pair[1] = value; redraw(); })));
+          const matching = join.columns ? [
+            make('span', { textContent: 'Rows match where' }), ...pairs,
+            make('button', { type: 'button', className: 'sf-plain', textContent: 'Match another column too', on: { click: () => { join.on.push(['', '']); drawJoins(); } } }),
+            make('label', {}, 'Keep', list('Keep', [['left', 'Every row of this table'], ['inner', 'Only rows that have a match']], join.keep, (value) => { join.keep = value; changed(); })),
+          ] : [];
+          return make('div', { className: 'sf-join', attributes: { role: 'group', 'aria-label': `Added table ${place + 1}` } },
+            make('label', {}, 'Library', pickLibrary), make('label', {}, 'Table', pickTable), ...matching,
+            ...(join.problem ? [make('p', { className: 'sf-problem', textContent: join.problem, attributes: { role: 'alert' } })] : []),
+            make('button', { type: 'button', className: 'sf-plain', textContent: 'Remove this table', on: { click: () => { joins.splice(place, 1); redraw(); addJoin.focus(); } } }));
+        }));
+        addJoin.hidden = joins.length >= 5;
+      };
+
       const choices = () => given[task.name] ??= Object.fromEntries(task.fields.map((one) => [one.name, one.kind.endsWith('s') ? [...one.start ?? []] : one.start ?? '']));
-      const asked = () => JSON.stringify([task.name, choices(), where]);
+      const asked = () => JSON.stringify([task.name, choices(), where, plainJoins()]);
 
       const many = (one, chosen, options) => make('fieldset', {}, make('legend', { textContent: one.label }),
         make('div', { className: 'sf-list' }, ...options.map(([value, words]) => make('label', {}, make('input', {
@@ -503,7 +601,7 @@
 
       const draw = () => {
         const chosen = choices();
-        const fits = (one) => columns().filter(({ kind }) => !one.numbers || kind === 'number').map(({ name, label }) => [name, label ? `${name} (${label})` : name]);
+        const fits = (one) => allColumns().filter(({ kind }) => !one.numbers || kind === 'number').map(({ name, label }) => [name, label ? `${name} (${label})` : name]);
         fields.replaceChildren(...task.fields.map((one) => {
           if (one.only.length && !one.only[1].includes(chosen[one.only[0]])) return '';
           const set = (value, again) => { chosen[one.name] = value; if (again) draw(); changed(); };
@@ -533,7 +631,7 @@
 
       const changed = () => {
         if (!task || asking) return;
-        if (known !== JSON.stringify(columns())) { known = JSON.stringify(columns()); draw(); }
+        if (known !== JSON.stringify(columns())) { known = JSON.stringify(columns()); drawJoins(); draw(); }
         if (ran) status.textContent = ran === asked() ? '' : 'You changed something since this ran. Click Run for a new result.';
       };
 
@@ -548,7 +646,7 @@
         go.textContent = 'Stop';
         node.setAttribute('aria-busy', 'true');
         try {
-          const found = await ask('tasks', { library: from, table, task: task.name, choices: choices(), where }, mine.signal);
+          const found = await ask('tasks', { library: from, table, task: task.name, choices: choices(), where, joins: plainJoins() }, mine.signal);
           if (asking !== mine) return;
           ({ code } = found);
           ran = now;
@@ -556,7 +654,7 @@
           frame.hidden = made.hidden = false;
           text.textContent = code;
           notes.replaceChildren(...found.notes.map((words) => make('p', { className: 'sf-note', textContent: words })));
-          status.textContent = 'Done.';
+          status.textContent = `Done. ${found.said}`.trim();
         } catch (error) {
           if (asking !== mine) return;
           ran = code = '';
@@ -592,7 +690,7 @@
         if (task) return;
         pick.replaceChildren(...forms.map((one) => new Option(`${one.title} (${one.sas})`, one.name)));
         [task] = forms;
-        form.replaceChildren(make('label', {}, 'Task', pick), fields, go);
+        form.replaceChildren(make('label', {}, 'Task', pick), joined, addJoin, fields, go);
         known = JSON.stringify(columns());
         draw();
         listKept();
@@ -677,6 +775,7 @@
     const refresh = async () => {
       try {
         const { libraries } = await ask('libraries');
+        libraryNames = libraries.map((one) => one.name);
         names.replaceChildren(...libraries.map(branch));
         find.hidden = !libraries.length;
         if (!libraries.length) names.replaceChildren(make('li', { className: 'sf-say', textContent: 'Your team has no libraries yet.' }));
