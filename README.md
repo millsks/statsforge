@@ -5,6 +5,13 @@
   </picture>
 </h1>
 
+[![CI](https://img.shields.io/github/actions/workflow/status/millsks/statsforge/ci.yml?branch=main&label=CI)](https://github.com/millsks/statsforge/actions/workflows/ci.yml?query=branch%3Amain)
+[![Platform: Python 3.14 or later](https://img.shields.io/badge/platform-Python%203.14%2B-3776AB?logo=python&logoColor=white)](#python-versions)
+[![Scanner: Python 3.11 or later](https://img.shields.io/badge/scanner-Python%203.11%2B-3776AB?logo=python&logoColor=white)](#python-versions)
+[![Scanner on PyPI](https://img.shields.io/pypi/v/statsforge?label=scanner%20on%20PyPI)](https://pypi.org/project/statsforge/)
+[![Installs with Pixi](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/prefix-dev/pixi/main/assets/badge/v0.json)](https://pixi.sh)
+[![License: Apache 2.0](https://img.shields.io/github/license/millsks/statsforge)](LICENSE)
+
 An open-source, multi-tenant Python analytics platform for teams moving off SAS. It is built on JupyterHub and JupyterLab, and everything installs through [Pixi](https://pixi.sh).
 
 **It isn't ready for real data yet.** The main parts work and are tested, also on a small Kubernetes cluster. It hasn't been tried on OpenShift, with a real identity provider or inside a company. See the [known limits](#known-limits).
@@ -36,6 +43,15 @@ statsforge scan path/to/programs --report scan.md
 ```
 
 The [guide](docs/guides/scan-sas-programs.md) explains the report. It's the only part published so far. You can already [build the other packages](docs/guides/install.md) and install the whole platform from them.
+
+## Python versions
+
+| Part | Python |
+| --- | --- |
+| The platform: hub, gateways, sessions and the `statsforge_sas` library | **3.14 or later** |
+| The `statsforge` command, with the SAS scanner | 3.11 or later |
+
+You don't need to install Python for the platform, because Pixi brings its own. If you read or edit the code, set your editor to Python 3.14. Older versions report syntax errors that aren't there, such as for [`except OSError, ValueError:`](https://peps.python.org/pep-0758/), which needs no parentheses since 3.14.
 
 ## Run it
 
