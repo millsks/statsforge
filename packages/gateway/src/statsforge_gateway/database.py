@@ -14,7 +14,7 @@ import psycopg
 import pyarrow as pa
 from psycopg import sql
 from psycopg.types.numeric import FloatLoader
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 
 from .access import Caller
 from .history import Fingerprint
@@ -115,6 +115,8 @@ class Database:
             raise RequestError(403, "The Statsforge database role doesn't have permission for that.") from None
         except (psycopg.DataError, psycopg.IntegrityError, psycopg.errors.UndefinedFunction) as error:
             raise RequestError(400, error.diag.message_primary or "The data doesn't fit that table.") from None
+        except PoolTimeout:
+            raise RequestError(503, "The data gateway is busy, so your turn didn't come. Try again soon.") from None
         except psycopg.Error as error:
             raise RequestError(503, f"The database couldn't do that ({type(error).__name__}).") from error
 

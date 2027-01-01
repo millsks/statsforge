@@ -10,6 +10,7 @@ import os
 import time
 from dataclasses import dataclass
 from urllib.parse import quote, urlencode
+from weakref import WeakValueDictionary
 
 from statsforge_hub import audit, certificates
 from statsforge_hub.claims import CLAIM_GROUP, WRITER_ROLES
@@ -17,6 +18,7 @@ from statsforge_hub.settings import Settings, storage_folder
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 
 SERVER_SCOPE = "access:servers!server="
+ASK_AT_ONCE = 100  # questions to the hub. Tornado's own limit of 10 is soon reached when the hub is busy.
 ACCOUNT = "job:"  # what the hub calls the account of a team's jobs, before the team's name
 RUN = "run-"  # what a job's session is called, followed by the run's ID
 
@@ -39,6 +41,20 @@ class Caller:
 
 def is_run(caller: Caller) -> bool:
     return caller.username.startswith(ACCOUNT) and caller.server.startswith(RUN)
+
+
+class Turns:
+    """Lets each person do a few things at a time, so that nobody has to wait for someone else's long reads.
+
+    Each run of a job counts by itself, because one account runs all the jobs of a team.
+    """
+
+    def __init__(self, at_once: int):
+        self.at_once, self._people = at_once, WeakValueDictionary()
+
+    def of(self, caller: Caller) -> asyncio.Semaphore:
+        key = caller.username, caller.server if is_run(caller) else ""
+        return self._people.setdefault(key, asyncio.Semaphore(self.at_once))
 
 
 def record(event: str, caller: Caller | None, request, **about):
@@ -107,6 +123,7 @@ class HubClient:
     def __init__(self, api_url: str, token: str, cache_seconds: float = 10, tls=None):
         self.tls = tls
         self.api_url, self._token, self.cache_seconds = api_url.rstrip("/"), token, cache_seconds
+        self._client = None
         self._cache: dict[bytes, tuple[float, Caller]] = {}
         self._asking: dict[bytes, asyncio.Task] = {}
 
@@ -141,7 +158,9 @@ class HubClient:
             connect_timeout=5,
             ssl_options=self.tls,
         )
-        response = await AsyncHTTPClient().fetch(request)
+        if not self._client:
+            self._client = AsyncHTTPClient(force_instance=True, max_clients=ASK_AT_ONCE)
+        response = await self._client.fetch(request)
         return json.loads(response.body or b"{}")
 
     async def record(self, events: list[dict]):

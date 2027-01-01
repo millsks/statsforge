@@ -233,6 +233,8 @@ dev = { cmd = "statsforge dev", description = "Run everything on this computer" 
 stop = { cmd = "statsforge stop", description = "Stop anything left running" }
 reset = { cmd = "statsforge reset", description = "Delete all local data" }
 test = { cmd = "pytest", description = "Run all tests" }
+load-test = { cmd = "python tests/performance/load.py", description = "See how many people one copy can serve" }
+time-work = { cmd = "python tests/performance/work.py", description = "Time common work on large tables" }
 hooks = { cmd = "pre-commit install --hook-type commit-msg", description = "Check commit messages as you write them" }
 lint = { cmd = "ruff check . && ruff format --check .", description = "Check style" }
 fmt = { cmd = "ruff check --fix . && ruff format .", description = "Fix style" }

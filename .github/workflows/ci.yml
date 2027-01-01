@@ -53,6 +53,11 @@ jobs:
           STATSFORGE_QUICKSTART_URL: http://127.0.0.1:8000
       - run: pixi run stop
       - run: pixi run reset --yes
+      # Only whether everyone gets an answer. The times of a shared computer mean nothing.
+      - run: pixi run load-test --people 20 --real 1 --seconds 15 --pause 5
+      - run: pixi run time-work --rows 20000 --times 1
+      - if: failure()
+        run: tail -n 300 .dev/load/log.txt || true
       - if: failure()
         name: What the programs are doing
         run: |

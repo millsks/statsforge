@@ -108,6 +108,7 @@ Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a vis
 - [See how a result was made](docs/guides/history.md), and do an old run again
 - [Logs](docs/guides/logs.md) and [audit records](docs/guides/audit.md): who did what, for Splunk or any other logging system
 - [Change settings while people work](docs/guides/change-settings.md): teams, limits, packs and data rules, without a restart
+- [How large an installation has to be](docs/guides/sizing.md): processors, memory, and how long common work takes
 - [Find and describe data](docs/guides/catalog.md): search tables and columns, and write down what they mean
 - [Retire SAS programs](docs/guides/retire-sas-programs.md): a list of each team's programs, with evidence and approvals
 - [Published pages](docs/guides/published-pages.md): share finished results with people who don't write code

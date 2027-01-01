@@ -1,16 +1,22 @@
 """How results are linked with what they were made from."""
 
+import asyncio
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy
+from tornado import web
 
 pytest.importorskip("cronsim", reason="The hub doesn't run here")
 
 from statsforge_hub import history
-from statsforge_hub.history import EVENTS, HistoryStore, by_hand_id, table_place
+from statsforge_hub.history import EVENTS, MAKERS, HistoryStore, by_hand_id, table_place
+from statsforge_hub.history_api import Records
 from statsforge_hub.settings import SettingsError, load_settings
 
 ROOT = Path(__file__).parents[3]
@@ -238,3 +244,54 @@ def test_copies_are_not_a_library(tmp_path):
     file.write_text(text + '\n[object_storage]\nendpoint = "https://s3.example.com"\n', encoding="utf-8")
     with pytest.raises(SettingsError, match="can't be inside each other"):
         load_settings(file)
+
+
+def test_many_programs_at_once(store):
+    one, two = maker("a"), maker("b")
+    store.add_all([(one, event("read", "raw")), (two, event("read", "raw")), (one, event("save", "clean"))])
+    (clean,) = store.made(FRAUD.key, place=place("clean"))
+    assert clean["by"]["id"] == "a" and names(clean["read"]) == ["raw"]
+    store.add_all([])
+
+
+def test_a_program_that_two_sides_speak_of_at_the_same_moment(store):
+    """The gateway's records are stored beside the hub's other work, so a session's can arrive meanwhile."""
+    with ThreadPoolExecutor(8) as threads:
+        for number in range(20):
+            one = maker(f"m{number}")
+            list(threads.map(lambda table, one=one: store.add(one, [event("save", table)]), ("x", "y", "z", "w")))
+    with store.engine.connect() as connection:
+        counted = (sqlalchemy.select(sqlalchemy.func.count()).select_from(table) for table in (MAKERS, EVENTS))
+        counts = [connection.execute(query).scalar() for query in counted]
+    assert counts == [20, 80]
+
+
+def test_the_records_of_a_removed_team_do_not_stop_the_others(store):
+    answers, looked = [], []
+    given = {"person": "ana", "server": "", "started": "now", "program": "", "kind": "save", "library": "warehouse"}
+    given |= {"table": "alerts", "at": "2026-01-01T00:00:00+00:00"}
+    gone, mine = given | {"team": "retail-banking/gone"}, given | {"team": FRAUD.key}
+
+    def find(team, *about):
+        looked.append(about)
+        return maker("a")
+
+    def post(*events):
+        handler = SimpleNamespace(
+            current_user=SimpleNamespace(kind="service", name="data-gateway"),
+            get_json_body=lambda: {"events": list(events)},
+            scheduler=SimpleNamespace(settings=SETTINGS),
+            log=logging.getLogger("test"),
+            maker=find,
+            history=store,
+            answer=answers.append,
+            _event=Records._event,
+        )
+        asyncio.run(Records.post(handler))
+
+    post(mine, gone, mine | {"table": "other"})
+    assert answers == [{}] and len(looked) == 1  # the same session is looked up once
+    assert store.made(FRAUD.key, place=place("alerts")) and store.made(FRAUD.key, place=place("other"))
+    with pytest.raises(web.HTTPError):
+        post(mine | {"table": "third"}, mine | {"kind": "report"})
+    assert not store.made(FRAUD.key, place=place("third"))

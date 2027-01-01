@@ -94,7 +94,7 @@ class History:
     async def _send_all(self):
         while True:
             batch = [await self._waiting.get()]
-            while len(batch) < 200 and not self._waiting.empty():
+            while len(batch) < 50 and not self._waiting.empty():
                 batch.append(self._waiting.get_nowait())
             await self._send([event for event, _ in batch])
             for _, done in batch:

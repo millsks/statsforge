@@ -105,3 +105,11 @@ def test_a_command_on_someones_own_computer_uses_the_local_secrets(tmp_path, mon
     assert SecretFiles.for_command(settings).folder == tmp_path / "etc"
     monkeypatch.setenv("STATSFORGE_SECRETS", str(tmp_path / "mine"))
     assert SecretFiles.for_command(settings).folder == tmp_path / "mine"
+
+
+def test_the_gateways_limits_are_whole_numbers(tmp_path):
+    good = "postgresql://reader@127.0.0.1:5432/statsforge"
+    assert settings_with(tmp_path, good).data["reads_per_person"] == 4
+    for wrong in ("0", "2.5", '"many"', "501"):
+        with pytest.raises(SettingsError, match=r"data\.max_connections must be a whole number"):
+            settings_with(tmp_path, f'{good}"\nmax_connections = {wrong} # "')

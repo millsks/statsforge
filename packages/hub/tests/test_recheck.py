@@ -322,3 +322,28 @@ async def test_a_refused_refresh_token_is_still_a_refusal(site):
     site.idp.valid, site.idp.secret, site.idp.refusal = "expired", "changed", (401, {"error": "invalid_grant"})
     assert await site.later() == []
     assert await site.later(24 * HOUR) == [FRAUD]
+
+
+def test_a_recheck_leaves_room_for_people_who_sign_in():
+    """Tornado's own limit is 10 requests at a time, and that is also how many a recheck makes."""
+    most = now = 0
+
+    class Slow(web.RequestHandler):
+        async def get(self):
+            nonlocal most, now
+            now += 1
+            most = max(most, now)
+            await asyncio.sleep(0.3)
+            now -= 1
+            self.finish({})
+
+    async def check():
+        socket, port = bind_unused_port()
+        server = HTTPServer(web.Application([("/", Slow)]))
+        server.add_socket(socket)
+        authenticator = StatsforgeAuthenticator(client_id="x")
+        await asyncio.gather(*(authenticator.httpfetch(f"http://127.0.0.1:{port}/") for _ in range(40)))
+        server.stop()
+
+    asyncio.run(check())
+    assert most > 30

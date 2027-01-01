@@ -10,9 +10,9 @@ from jupyterhub.utils import maybe_future
 from oauthenticator.generic import GenericOAuthenticator
 from oauthenticator.oauth2 import OAuthLoginHandler, OAuthLogoutHandler
 from tornado import web
-from tornado.httpclient import HTTPClientError
+from tornado.httpclient import AsyncHTTPClient, HTTPClientError
 from tornado.ioloop import PeriodicCallback
-from traitlets import Any, Callable, Enum, Float, Instance, List, Set, Unicode
+from traitlets import Any, Callable, Enum, Float, Instance, List, Set, Unicode, default
 
 from . import audit
 from .claims import CLAIM_GROUP, PLATFORM_GROUP, VIEWER, EntitlementRules, as_list
@@ -22,6 +22,7 @@ from .recheck import AccessRecheck, stop_long_sessions
 from .secretfiles import SecretError
 from .settings import TOKEN_AUTH_METHODS
 
+SIGN_IN_AT_ONCE = 100  # requests to the sign-in service
 ADDRESSES = {
     "authorize_url": "authorization_endpoint",
     "token_url": "token_endpoint",
@@ -155,6 +156,11 @@ class StatsforgeAuthenticator(GenericOAuthenticator):
         self._job_sign_in = JobSignIn(
             self.httpfetch, lambda team: self.read_job_secret(team), self.job_scopes, self.job_audience
         )
+
+    @default("http_client")
+    def _default_http_client(self):
+        """Tornado's own asks 10 questions at a time. A recheck can need those, and then people who sign in wait."""
+        return AsyncHTTPClient(force_instance=True, max_clients=SIGN_IN_AT_ONCE)
 
     def get_handlers(self, app):
         # JupyterHub has no startup hook for an authenticator. This runs once, inside its event loop.
