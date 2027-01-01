@@ -6,10 +6,14 @@ build-backend = "hatchling.build"
 name = "statsforge-sas"
 version = "0.1.0"
 description = "Read SAS files and team libraries in Python, and compare results with SAS output"
+readme = "README.md"
 requires-python = ">=3.14"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Kevin Mills" }]
+keywords = ["sas", "migration", "statistics", "analytics"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
@@ -30,7 +34,12 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/millsks/statsforge"
+Documentation = "https://github.com/millsks/statsforge/tree/main/docs"
 Issues = "https://github.com/millsks/statsforge/issues"
+Changelog = "https://github.com/millsks/statsforge/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "jupyter", "README.md", "LICENSE"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/statsforge_sas", "src/statsforge_session"]

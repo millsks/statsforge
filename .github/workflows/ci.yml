@@ -67,7 +67,7 @@ jobs:
       - if: failure()
         run: cat dev.log
 
-  # The package for PyPI, built and used the way someone without the repository would.
+  # The packages for PyPI, built and used the way someone without the repository would.
   package:
     runs-on: ubuntu-latest
     steps:
@@ -76,7 +76,7 @@ jobs:
         with:
           pixi-version: v0.87.0
           locked: true
-          environments: release
+          environments: release release-python
       - run: pixi run -e release package
 
   # The whole platform, installed from conda packages in an empty folder outside this repository.

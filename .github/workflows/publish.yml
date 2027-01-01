@@ -1,5 +1,5 @@
-# Publishes the statsforge package to PyPI when release.yml pushes a tag such as v0.1.0.
-# See docs/guides/releasing.md. PyPI trusts this file's name and the environment below.
+# Publishes every package to PyPI when release.yml pushes a tag such as v0.2.0, once a maintainer approves.
+# See docs/guides/releasing.md. PyPI trusts this file's name and the environments below.
 name: Publish
 on:
   push:
@@ -18,21 +18,32 @@ jobs:
           pixi-version: v0.87.0
           locked: true
           cache: false # a release never uses files left by another run
-          environments: release
+          environments: release release-python
       - run: pixi run -e release package "$GITHUB_REF_NAME"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: dist
+          path: dist/pypi
           if-no-files-found: error
 
-  # Only this job can publish, and it runs no code from the repository.
+  # Only these jobs can publish, and they run no code from the repository. Each new name on PyPI needs a pending
+  # publisher, and PyPI tells those apart by the environment. So each package has one of its own.
   publish:
+    name: Publish ${{ matrix.package }}
     needs: build
+    strategy:
+      fail-fast: false # one that fails can run again by itself
+      matrix:
+        include:
+          - { package: statsforge, environment: pypi }
+          - { package: statsforge-sas, environment: pypi-sas }
+          - { package: statsforge-hub, environment: pypi-hub }
+          - { package: statsforge-gateway, environment: pypi-gateway }
+          - { package: statsforge-spawners, environment: pypi-spawners }
     runs-on: ubuntu-latest
     environment:
-      name: pypi
-      url: https://pypi.org/project/statsforge/
+      name: ${{ matrix.environment }}
+      url: https://pypi.org/project/${{ matrix.package }}/
     permissions:
       id-token: write
     steps:
@@ -41,3 +52,5 @@ jobs:
           name: dist
           path: dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/${{ matrix.package }}

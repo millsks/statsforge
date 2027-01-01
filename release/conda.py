@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 OUTPUT = ROOT / "dist" / "conda"
-FOLDERS = ("cli", "sas-compat", "hub", "gateway", "spawners")
+FOLDERS = ("cli", "sas-compat", "hub", "gateway", "spawners")  # check_package.py reads this too
 OLDEST = "3.11"  # conda-forge's own setting, which it supplies as python_min
 IMPORTS = {
     "statsforge": ["statsforge.main"],

@@ -28,7 +28,7 @@ This writes a first Python version of each program, and a test that compares it 
 
 ## The rest of Statsforge
 
-Statsforge is becoming an open platform for teams moving from SAS to Python, built on JupyterHub and JupyterLab. That part isn't in this package yet, and isn't ready for real data. To try it, [run it from the repository](https://github.com/millsks/statsforge#run-it).
+Statsforge is becoming an open platform for teams moving from SAS to Python, built on JupyterHub and JupyterLab. It's at an early stage, and isn't ready for real data. Its other parts are packages of their own, and the [install guide](https://github.com/millsks/statsforge/blob/main/docs/guides/install.md) shows how to get them all.
 
 The other commands, such as `statsforge dev`, work only inside a copy of the repository.
 
