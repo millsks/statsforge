@@ -196,6 +196,8 @@ The hub labels session pods itself. Put the `app` label on the Deployment's pod.
 
 The gateway also asks for 1Gi of temporary disk space and may use up to 20Gi, for large tables. Always set a request beside a limit, or Kubernetes reserves the whole limit.
 
+[How large an installation has to be](sizing.md) has totals for 25, 100 and 500 sessions.
+
 A session reserves less than it may use, because most sessions wait for their owner most of the time. These are the settings for a team:
 
 | Setting | Default | Meaning |

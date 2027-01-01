@@ -57,36 +57,50 @@ class _History(_Handler):
 class Records(_History):
     """From the data gateway: what it read and saved for sessions."""
 
-    def post(self):
+    async def post(self):
         caller = self.current_user
         if getattr(caller, "kind", "") != "service" or caller.name != GATEWAY:
             raise web.HTTPError(403, "Only the data gateway can add these.")
-        for given in (self.get_json_body() or {}).get("events", []):
+        events = (self.get_json_body() or {}).get("events", [])
+        if any(given["kind"] not in (READ, SAVE) or not PROGRAM.fullmatch(given["program"]) for given in events):
+            raise web.HTTPError(400, "That isn't a record.")
+        makers, found = {}, []
+        for given in events:
             team = self.scheduler.settings.team(given["team"])
-            if team is None or given["kind"] not in (READ, SAVE) or not PROGRAM.fullmatch(given["program"]):
-                raise web.HTTPError(400, "That isn't a record.")
-            try:
-                maker = self.maker(team, given["person"], given["server"], given["started"], given["program"])
-            except web.HTTPError as error:  # a run that was deleted in the meantime
-                self.log.warning("A record has no maker: %s", error.log_message)
+            if team is None:  # removed in the meantime, and the records of other teams still count
+                self.log.warning("A record is of a team that isn't there any more: %s", given["team"])
                 continue
-            kind = CHECK if maker.get("repeat_of") and given["kind"] == SAVE else given["kind"]
-            event = {
-                "kind": kind,
-                "place": table_place(team, given["library"], given["table"]),
-                "name": f"{given['library']}.{given['table'].lower()}",
-                "asked": json.dumps(given.get("asked") or {}),
-                "asked_hash": given.get("asked_hash", ""),
-                "rows": given.get("rows"),
-                "fingerprint": given.get("fingerprint", ""),
-                "limited": given.get("limited") is True,
-                "copy": given.get("copy", ""),
-                "rules": given.get("rules", ""),
-                "reported": False,
-                "at": parse_moment(given["at"]),
-            }
-            self.history.add(maker, [event])
+            about = given["person"], given["server"], given["started"], given["program"]
+            key = team.key, *about
+            if key not in makers:
+                try:
+                    makers[key] = self.maker(team, *about)
+                except web.HTTPError as error:  # a run that was deleted in the meantime
+                    self.log.warning("A record has no maker: %s", error.log_message)
+                    makers[key] = None
+                await asyncio.sleep(0)  # there can be many, and everyone else uses the hub too
+            if maker := makers[key]:
+                found.append((maker, self._event(team, maker, given)))
+        # The gateway waits for the answer before it sends more, so they stay in order.
+        await asyncio.to_thread(self.history.add_all, found)
         self.answer({})
+
+    @staticmethod
+    def _event(team, maker: dict, given: dict) -> dict:
+        return {
+            "kind": CHECK if maker.get("repeat_of") and given["kind"] == SAVE else given["kind"],
+            "place": table_place(team, given["library"], given["table"]),
+            "name": f"{given['library']}.{given['table'].lower()}",
+            "asked": json.dumps(given.get("asked") or {}),
+            "asked_hash": given.get("asked_hash", ""),
+            "rows": given.get("rows"),
+            "fingerprint": given.get("fingerprint", ""),
+            "limited": given.get("limited") is True,
+            "copy": given.get("copy", ""),
+            "rules": given.get("rules", ""),
+            "reported": False,
+            "at": parse_moment(given["at"]),
+        }
 
 
 class Reported(_History):

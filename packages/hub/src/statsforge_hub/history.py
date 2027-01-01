@@ -4,6 +4,7 @@ The data gateway tells the hub what it did itself. Sessions add what only they c
 and those records say so. Nobody can change a record. PostgreSQL only stores them.
 """
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -31,6 +32,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.exc import IntegrityError
 from yaml import YAMLError
 
 from .job_releases import lock_of, unpack
@@ -153,10 +155,19 @@ class HistoryStore:
 
     def add(self, maker: dict, events: list[dict]):
         """Add what one maker did, in order. The first time decides what is known about it."""
+        self.add_all([(maker, event) for event in events], [maker])
+
+    def add_all(self, pairs: list[tuple[dict, dict]], makers=()):
+        """The same for many makers, all or nothing. ``makers`` are kept even if they did nothing yet."""
         with self.engine.begin() as connection:
-            if connection.execute(select(MAKERS.c.id).where(MAKERS.c.id == maker["id"])).first() is None:
-                connection.execute(insert(MAKERS).values(created=now(), **maker))
-            for event in events:
+            makers = {maker["id"]: maker for maker in (*makers, *(maker for maker, _ in pairs))}
+            known = set(connection.execute(select(MAKERS.c.id).where(MAKERS.c.id.in_(makers))).scalars())
+            new = [{"created": now(), **maker} for key, maker in makers.items() if key not in known]
+            for one in new:  # they don't all have the same fields
+                # A session and the gateway can say at the same moment that the same program did something.
+                with contextlib.suppress(IntegrityError), connection.begin_nested():
+                    connection.execute(insert(MAKERS).values(**one))
+            for maker, event in pairs:
                 self._add(connection, maker, event)
 
     @staticmethod

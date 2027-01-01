@@ -882,6 +882,10 @@ def load_settings(path: str | Path) -> Settings:
         raise SettingsError("hub.db_schema: use lowercase letters, numbers and underscores")
     gateway = dict(data.get("data", {}))
     rules = gateway.pop("rules", {})
+    for name, usual in (("max_connections", 10), ("reads_per_person", 4)):
+        gateway[name] = value = gateway.get(name, usual)
+        if not isinstance(value, int) or not 0 < value <= 500:  # True is 1, which does no harm
+            raise SettingsError(f"data.{name} must be a whole number from 1 to 500")
     hub["database_url"] = _database_address("hub.database_url", hub.get("database_url"))
     for name in ("database_read_url", "database_write_url"):
         gateway[name] = _database_address(f"data.{name}", gateway.get(name))

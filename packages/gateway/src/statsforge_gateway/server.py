@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 from psycopg.conninfo import make_conninfo
 from statsforge_hub import audit, logs
@@ -15,7 +16,7 @@ from statsforge_hub.settings import GATEWAY_PORT, storage_folder
 from tornado import web
 from tornado.httpclient import HTTPClientError
 
-from .access import AccessDenied, HubClient, find_target, is_run, listen, record
+from .access import AccessDenied, HubClient, Turns, find_target, is_run, listen, record
 from .database import NEW_NAME, Database
 from .history import History, asked, moment
 from .objects import ObjectStorage
@@ -27,7 +28,8 @@ CHUNK = 1 << 20
 
 
 class Handler(web.RequestHandler):
-    def initialize(self, settings, hub, stores, max_bytes, history=None, repeats=None):
+    def initialize(self, settings, hub, stores, max_bytes, turns, history=None, repeats=None):
+        self.turns = turns
         self.statsforge, self.hub, self.stores, self.max_bytes = settings.current, hub, stores, max_bytes
         self.repeats = repeats
         self.history, self.program = history, self.request.headers.get("X-Statsforge-Program", "")
@@ -57,7 +59,8 @@ class Handler(web.RequestHandler):
         return await self.repeats.of(caller) if self.repeats else None
 
     async def run(self, function, *arguments):
-        return await asyncio.get_running_loop().run_in_executor(None, function, *arguments)
+        async with self.turns.of(self.caller):
+            return await asyncio.get_running_loop().run_in_executor(None, function, *arguments)
 
     def write_error(self, status_code, **kwargs):
         error = kwargs.get("exc_info", (None, None))[1]
@@ -208,9 +211,11 @@ class Health(web.RequestHandler):
         self.finish({"ok": True})
 
 
-def make_app(settings, hub, stores, max_bytes=2 << 30, history=None, repeats=None) -> web.Application:
+def make_app(
+    settings, hub, stores, max_bytes=2 << 30, history=None, repeats=None, reads_per_person=4
+) -> web.Application:
     context = {"settings": settings, "hub": hub, "stores": stores, "max_bytes": max_bytes, "history": history}
-    context["repeats"] = repeats
+    context |= {"repeats": repeats, "turns": Turns(reads_per_person)}
     return web.Application(
         [
             ("/health", Health),
@@ -243,9 +248,13 @@ async def serve():
     logs.setup(settings, "data-gateway")
     secrets = SecretFiles.from_environment()
     options = settings.data
+    # A thread waits for each answer. Python's own number depends on the processors, and can be less than the
+    # connections. The others are for object storage and copies.
+    threads = ThreadPoolExecutor(options["max_connections"] + 32)
+    asyncio.get_running_loop().set_default_executor(threads)
     database = Database(
         *addresses(options, secrets),
-        max_connections=options.get("max_connections", 10),
+        max_connections=options["max_connections"],
         statement_seconds=options.get("statement_seconds", 300),
         rules=settings.rules,
     )
@@ -265,7 +274,8 @@ async def serve():
     repeats = Repeats(hub, copies, NEW_NAME)
     history = History(hub)
     history.start()
-    app = make_app(settings, hub, stores, options.get("max_transfer_mb", 2048) << 20, history, repeats)
+    most = options.get("max_transfer_mb", 2048) << 20
+    app = make_app(settings, hub, stores, most, history, repeats, options["reads_per_person"])
     audit.start(settings, "data-gateway")
     listen(app, settings, options, GATEWAY_PORT)
     tidying = asyncio.ensure_future(repeats.delete_old_copies())

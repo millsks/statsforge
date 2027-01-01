@@ -96,6 +96,9 @@ def test_a_refusal_has_to_be_repeated(monkeypatch, answers, refused, asked):
     calls = []
 
     class Client:
+        def __init__(self, **options):
+            assert options["max_clients"] > 10  # Tornado's own limit, which is soon reached
+
         async def fetch(self, request):
             code = answers[len(calls)]
             calls.append(request.url)
