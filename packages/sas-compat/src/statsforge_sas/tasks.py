@@ -18,11 +18,12 @@ WIDE = 100  # characters in a line of the code
 class Field:
     name: str
     label: str
-    kind: str  # column, columns, choice, choices, check or text
+    kind: str  # column, columns, choice, choices, check, text or value
     numbers: bool = False  # only columns that hold numbers
     needed: bool = False
     options: dict | None = None
     start: object = None
+    of: str = ""  # for a value: the field with the column that it's from
     only: tuple = ()  # another field, and the values of it that this one belongs to
     hint: str = ""
 
@@ -111,6 +112,17 @@ def _chart(chosen, labels, called):
     return REPORT, f"report = Report({chosen['title'] or against!r})\n{call}\nreport\n"
 
 
+def _reg(chosen, labels, called):
+    given = ["table", repr(chosen["y"]), repr(chosen["x"])]
+    return _procedure(_call("proc.reg", *given, vif=chosen["vif"], clb=chosen["clb"], labels=labels))
+
+
+def _logistic(chosen, labels, called):
+    given = ["table", repr(chosen["y"]), repr(chosen["x"]), f"event={chosen['event']!r}"]
+    options = {"class_": chosen["class_"], "param": "ref" if chosen["param"] == "ref" else ""}
+    return _procedure(_call("proc.logistic", *given, **options, labels=labels))
+
+
 LISTED = 200  # what a report shows in a notebook
 
 
@@ -125,6 +137,8 @@ def _rows(chosen, labels, called):
     return first, f"{code}report = Report({title!r}, f'{{len(table):,}} rows')\n{call}\nreport\n"
 
 
+CODES = "Numbers that stand for a group, such as a branch number. Text always does."
+COMPARED = {"effect": "The average of all groups, as SAS does", "ref": "The last group"}
 TITLE = Field("title", "Title", "text", hint="Leave it empty for one made from the columns")
 TASKS = {
     "means": Task(
@@ -168,6 +182,29 @@ TASKS = {
             Field("normal", "Test for a normal distribution", "check"),
         ),
         _univariate,
+    ),
+    "reg": Task(
+        "Linear regression",
+        "PROC REG",
+        (
+            Field("y", "Column to explain", "column", numbers=True, needed=True),
+            Field("x", "Explained by", "columns", numbers=True, needed=True),
+            Field("clb", "Show confidence limits", "check"),
+            Field("vif", "Show how much the columns repeat each other (VIF)", "check"),
+        ),
+        _reg,
+    ),
+    "logistic": Task(
+        "Logistic regression",
+        "PROC LOGISTIC",
+        (
+            Field("y", "Column with the outcome", "column", needed=True, hint="It has to have two values"),
+            Field("event", "Value to predict", "value", of="y", needed=True, hint="Such as 1 or Y"),
+            Field("x", "Explained by", "columns", needed=True),
+            Field("class_", "Codes, not amounts", "columns", numbers=True, hint=CODES),
+            Field("param", "Compare each group with", "choice", options=COMPARED, start="effect"),
+        ),
+        _logistic,
     ),
     "rows": Task(
         "List rows",
@@ -221,6 +258,7 @@ def forms() -> list[dict]:
 
 def _chosen(task: Task, given: dict, kinds: dict[str, str]) -> dict:
     """Each choice, checked against the form and the table."""
+    from . import viewer
     from .database import DataError
 
     chosen = {}
@@ -238,6 +276,12 @@ def _chosen(task: Task, given: dict, kinds: dict[str, str]) -> dict:
         listed = list(dict.fromkeys(listed or []))
         if field.needed and not listed:
             raise DataError(f"Choose something for “{field.label}”.")
+        if field.kind == "value" and listed:
+            column = chosen[field.of]
+            if kinds[column] not in ("number", "text", "yes or no"):
+                raise DataError(f"{column} holds the kind “{kinds[column]}”, so it can't be used for “{field.label}”.")
+            chosen[field.name] = viewer._value(column, kinds[column], listed[0].strip())
+            continue
         for one in listed if field.kind != "text" else ():
             if field.kind in ("choice", "choices"):
                 if one not in field.options:
@@ -247,6 +291,10 @@ def _chosen(task: Task, given: dict, kinds: dict[str, str]) -> dict:
             elif field.numbers and kinds[one] != "number":
                 raise DataError(f"{one} doesn't hold numbers, so it can't be used for “{field.label}”.")
         chosen[field.name] = listed if several else listed[0].strip() if listed else ""
+    if task.write is _logistic:  # text is always a group
+        if extra := [one for one in chosen["class_"] if one not in chosen["x"]]:
+            raise DataError(f"Choose {extra[0]} under “Explained by” too, or not as a code.")
+        chosen["class_"] = [one for one in chosen["x"] if one in chosen["class_"] or kinds[one] != "number"]
     return chosen
 
 

@@ -614,7 +614,7 @@
           if (one.kind === 'check') {
             return make('label', { className: 'sf-check' }, make('input', { type: 'checkbox', checked: chosen[one.name] === true, on: { change: (event) => set(event.target.checked) } }), one.label);
           }
-          if (one.kind === 'text') return make('label', {}, one.label, make('input', { value: chosen[one.name], maxLength: 200, on: { input: (event) => set(event.target.value) } }), ...hint);
+          if (one.kind === 'text' || one.kind === 'value') return make('label', {}, one.label, make('input', { value: chosen[one.name], maxLength: 200, required: one.needed, on: { input: (event) => set(event.target.value) } }), ...hint);
           // Another field may depend on this one, so the form is drawn again and the focus comes back.
           const leads = task.fields.some((other) => other.only[0] === one.name);
           const list = make('select', { required: one.needed, on: { change: (event) => {

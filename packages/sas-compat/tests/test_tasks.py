@@ -49,6 +49,8 @@ EACH = {
     "means": {"var": ["AMOUNT", "SCORE"], "class_": ["REGION"]},
     "freq": {"down": "REGION", "across": "FLAG", "chisq": True},
     "totals": {"rows": ["REGION", "FLAG"], "value": "AMOUNT", "statistics": ["sum", "mean"], "count": True},
+    "reg": {"y": "AMOUNT", "x": ["SCORE"], "clb": True, "vif": True},
+    "logistic": {"y": "FLAG", "event": "Y", "x": ["SCORE", "REGION"], "param": "ref"},
     "rows": {"columns": ["REGION", "AMOUNT"], "by": "AMOUNT", "down": True},
     "univariate": {"var": "AMOUNT", "normal": True},
     "chart": {"x": "REGION", "y": "AMOUNT", "by": "FLAG"},
@@ -127,6 +129,11 @@ def test_without_labels(task, library):
         ("means", {"var": ["AMOUNT"], "statistics": ["sum); import os"]}, "isn't a choice for “Show”"),
         ("means", {"var": [["AMOUNT"]]}, "can't be read"),
         ("means", {"var": "AMOUNT"}, "can't be read"),
+        ("reg", {"y": "AMOUNT", "x": ["AMOUNT"]}, "in the model once"),
+        ("logistic", {"y": "FLAG", "x": ["SCORE"]}, "Choose something for “Value to predict”"),
+        ("logistic", {"y": "FLAG", "x": ["SCORE"], "event": "Q"}, "FLAG is never 'Q'. It has N, Y"),
+        ("logistic", {"y": "AMOUNT", "x": ["SCORE"], "event": "yes"}, "AMOUNT needs a number"),
+        ("logistic", {"y": "FLAG", "x": ["REGION"], "event": "Y", "class_": ["SCORE"]}, "Choose SCORE under"),
         ("freq", {"down": "GONE"}, "There is no column 'GONE'"),
         ("freq", {"down": "REGION", "across": "REGION"}, "two different columns"),
         ("chart", {"x": ""}, "Choose something for “Groups, or the x axis”"),
@@ -262,6 +269,15 @@ def test_the_columns_to_join(regions):
     command = [sys.executable, "-m", "statsforge_sas.viewer"]
     done = subprocess.run(command, input=json.dumps(request), capture_output=True, text=True)
     assert [one["name"] for one in json.loads(done.stdout)["columns"]] == ["REGION", "BOSS", "SCORE", "CODE"]
+
+
+def test_what_a_model_is_made_of(library, tmp_path):
+    code = asked("logistic", y="FLAG", event=" Y ", x=["REGION", "SCORE", "AMOUNT"], class_=[])["code"]
+    assert "'FLAG'" in code and "event='Y'" in code and "class_=['REGION']" in code and "param" not in code
+    coded = library.assign(FLAG=(library["FLAG"] == "Y").astype(int), CODE=np.resize([1, 2, 3, 4, 5], ROWS))
+    coded.to_parquet(tmp_path / "coded.parquet")
+    code = asked("logistic", table="coded", y="FLAG", event="1", x=["CODE", "SCORE"], class_=["CODE"])["code"]
+    assert "event=1" in code and "class_=['CODE']" in code
 
 
 def test_sorted_rows(library):

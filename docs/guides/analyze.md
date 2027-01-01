@@ -21,10 +21,14 @@ To leave out rows, add a filter above the form, as you would for looking at rows
 | Count values | PROC FREQ | How often each value appears, or a table of two columns, with a chi-square test |
 | Totals by group | PROC TABULATE | Sums, means or shares, down the side and across the top |
 | Look at one column closely | PROC UNIVARIATE | Moments, quantiles, extreme values, a histogram and a box plot |
+| Linear regression | PROC REG | Estimates, fit and the charts that SAS draws to check it |
+| Logistic regression | PROC LOGISTIC | Estimates, odds ratios and a ROC curve, for an outcome with two values |
 | List rows | PROC PRINT | The first 200 rows with the columns you choose, sorted if you like |
 | Chart | PROC SGPLOT | Column, bar, line, pie, scatter, histogram or box |
 
 The results are those of the [procedures](procedures.md) and [reports](reports.md) that notebooks use. Nobody has compared the procedures with SAS on real data yet, so [check your own](compare-with-sas.md) before you rely on them.
+
+**For a logistic regression,** you always say which value to predict. SAS takes the first one unless told, which is easy to overlook. Text columns count as groups. If a number is a code, such as a branch number, choose it under **Codes, not amounts** too. [Use SAS-style procedures](procedures.md) explains both regressions.
 
 ## Add columns from another table
 
@@ -74,7 +78,7 @@ A task reads every row that matches your filters, and not only the rows on the s
 
 ## What it can't do yet
 
-It can't run regressions, filter the other tables in a join, or save a result as a new table. [Issue 47](https://github.com/millsks/statsforge/issues/47) has what comes next. You can do all of these in a notebook.
+It can't filter the other tables in a join, save a result as a new table, or save the predictions of a model. [Issue 47](https://github.com/millsks/statsforge/issues/47) has what comes next. You can do all of these in a notebook.
 
 To let other people run a report with their own choices, publish a [form](forms.md).
 
