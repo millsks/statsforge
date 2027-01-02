@@ -34,7 +34,9 @@ def solution(number: str):
 def check(number: str, answer):
     """Print whether an answer is right. If it isn't, say what is different."""
     exercise = _find(number)
-    if answer is ... or (isinstance(answer, Report) and not answer.parts):
+    empty = isinstance(answer, Report) and not answer.parts
+    untouched = isinstance(answer, list) and answer and all(one is ... for one in answer)
+    if answer is ... or empty or untouched:
         print("Put your answer in place of the three dots, then run this cell again.")
         return
     right = work_out(exercise.solution)
@@ -67,6 +69,8 @@ def _kind(value) -> str:
         return "True or False"
     if isinstance(value, int | float | np.number):
         return "a number"
+    if value is None:
+        return "nothing. A function needs return to give something back"
     if callable(value):
         return "a function. Add () to call it"
     return "text" if isinstance(value, str) else f"a {type(value).__name__}"

@@ -419,6 +419,39 @@ def test_a_job_runs_as_the_team(site):
     assert "already a job" in in_session(folder, "ana", FRAUD, create)
 
 
+def test_the_job_of_the_course_works_as_its_lesson_says(site):
+    """Someone copies these blocks into cells. They aren't cells, because they use the team's real list of jobs."""
+    url, folder = site
+    assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
+    lesson = ROOT / "packages/sas-compat/src/statsforge_sas/course/lessons/4-2-scheduled-jobs.md"
+    text = lesson.read_text()
+    program = text[text.index("program = '") : text.index("write_text(program)")] + "write_text(program)"
+    blocks = re.findall(r"^```py\n(.*?)^```$", text, re.M | re.S)
+    assert len(blocks) == 6 and "monthly-deposits" in blocks[-1]
+    before = f"""
+import os
+from pathlib import Path
+import pandas as pd
+from statsforge_sas import jobs, lib
+from statsforge_sas.course import data, progress
+data.make(progress.folder() / "data")
+os.chdir({str(folder)!r})
+{program}
+for month in ["jan", "feb"]:
+    lib("course")[f"payments_{{month}}"].read().to_csv(f"payments_{{month}}.csv", index=False)
+"""
+    done = in_session(folder, "ana", FRAUD, before + "\n".join(blocks[:-1]) + "\nprint(len(jobs.all_jobs()), 'left')")
+    assert "Deposits of feb: 32,220.71" in done and "[succeeded]" in done, done
+    assert "payments_mar.csv" in done and "[failed]" in done, done
+    team = folder / ".dev" / "teams" / "retail-banking--fraud-analytics"
+    assert not (team / "course-abc").exists()
+    listed = "\nfrom statsforge_sas import jobs; print(jobs.all_jobs().to_dict())"
+    assert "course-abc" not in in_session(folder, "ana", FRAUD, listed)
+    # The settings of a real one are right too.
+    made = in_session(folder, "ana", FRAUD, before + blocks[-1] + listed + "\njobs.delete('monthly-deposits')")
+    assert "05:00" in made and "Traceback" not in made, made
+
+
 def test_a_notebook_job_keeps_what_it_showed(site):
     url, folder = site
     assert isinstance(start(stop_all(url, "ana"), url, "ana", FRAUD), str)
