@@ -15,8 +15,11 @@ from .reading import LEVELS, Lesson, lessons, menu_lessons
 
 def _file(lesson: Lesson) -> Path:
     level = next(number for number, name in LEVELS.items() if name == lesson.level)
-    place = ".".join(lesson.name.split("-")[:2])
-    return progress.folder() / f"{level} {lesson.level}" / f"{place} {lesson.title.replace(':', ' -')}.ipynb"
+    number = next(iter(lesson.exercises)).partition(".")[0]  # lessons are counted through all the levels
+    name = f"{number} {lesson.title.replace(':', ' -')}"
+    if number.startswith("P"):
+        name = f"Practice {number[1:]} - {lesson.title.partition(': ')[2]}"
+    return progress.folder() / f"{level} {lesson.level}" / f"{name.rstrip('.')}.ipynb"
 
 
 def state() -> dict:

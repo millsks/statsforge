@@ -49,12 +49,23 @@ NOTEBOOK = [
 ]
 
 
+ATTEMPTS = 3
+BROKE_OFF = ("error decoding response body", "error reading a body", "end of file before message length")
+
+
+def broke_off(said: str) -> bool:
+    """Whether Pixi failed because a download stopped halfway. Trying again helps then, and with nothing else."""
+    return any(words in said for words in BROKE_OFF)
+
+
 def _pixi(folder: Path, *arguments):
     # Whatever Pixi environment started this process must not be mistaken for the new project.
     environment = {name: value for name, value in os.environ.items() if not name.startswith(("PIXI_PROJECT", "CONDA_"))}
-    done = subprocess.run(
-        ["pixi", *arguments], cwd=folder, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
-    )
+    options = {"cwd": folder, "env": environment, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
+    for _ in range(ATTEMPTS):
+        done = subprocess.run(["pixi", *arguments], **options)
+        if not done.returncode or not broke_off(done.stdout):
+            break
     if done.returncode:
         raise ProjectError(f"Pixi couldn't finish `pixi {' '.join(arguments)}`:\n{done.stdout.strip()}")
 

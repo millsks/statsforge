@@ -21,6 +21,7 @@ import requests
 
 from .installed import installed
 from .jobs import ask_hub
+from .projects import ATTEMPTS, broke_off
 from .releases import unpack
 
 EVERY = 15  # seconds between reports of the log
@@ -104,7 +105,11 @@ def run(ask, home: Path, every: float = EVERY, door=None):
         environment = {name: value for name, value in environment.items() if not name.startswith(FROM_PIXI)}
         environment["PIXI_HOME"] = str(_mirrors(home / ".pixi", job.get("mirrors", {})))
         _say(log, f"Installing the packages in {job['project']}/pixi.lock")
-        code, late = follow(["pixi", "install", "--locked", "--manifest-path", str(project)], environment)
+        for _ in range(ATTEMPTS):
+            code, late = follow(["pixi", "install", "--locked", "--manifest-path", str(project)], environment)
+            if not code or late or not broke_off(_tail(log)):
+                break
+            _say(log, "A download broke off.")
         if code or late:
             _say(log, "The packages couldn't be installed, so the job didn't start.")
             ask("PUT", _outcome(code or 1, late, _tail(log), None))
