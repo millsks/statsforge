@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 import numpy as np
 import pandas as pd
 import pytest
+from statsforge_sas import datastep as ds
 from statsforge_sas import lib, libraries
 from statsforge_sas.course import check, checking, data, hint, progress, reading, solution
 
@@ -31,8 +32,15 @@ def said(what, *given) -> str:
     return shown.getvalue()
 
 
+def needs(one):
+    """PROC SQL takes DuckDB, which comes with a pack."""
+    if "import duckdb" in str(one):
+        pytest.importorskip("duckdb")
+
+
 @pytest.mark.parametrize("name", reading.lessons())
 def test_a_lesson_runs_from_top_to_bottom(name):
+    needs(reading.lessons()[name])
     made = json.loads(reading.lessons()[name].notebook())
     assert made["cells"][0]["source"].startswith("# ") and "course import check" in made["cells"][1]["source"]
     assert len({cell["id"] for cell in made["cells"]}) == len(made["cells"])
@@ -52,6 +60,7 @@ def test_a_lesson_runs_from_top_to_bottom(name):
 @pytest.mark.parametrize("number", EXERCISES)
 def test_an_exercise_can_be_solved(number):
     one = EXERCISES[number]
+    needs(one)
     assert one.solution and one.hint, "it needs a solution and a hint"
     assert said(check, number, checking.work_out(one.solution)) == "That's right.\n"
     assert number in progress.done()
@@ -63,6 +72,7 @@ MISTAKES = [(one.number, place) for one in EXERCISES.values() for place in range
 
 @pytest.mark.parametrize(("number", "place"), MISTAKES)
 def test_a_usual_mistake_is_explained(number, place):
+    needs(EXERCISES[number])
     why, code = EXERCISES[number].wrong[place]
     assert said(check, number, checking.work_out(code)).startswith(f"Not yet. {why}\n")
     assert number not in progress.done()
@@ -91,6 +101,28 @@ def test_what_the_lessons_say_about_the_data():
     assert (accounts["REGION"] == "").any() and accounts["SCORE"].isna().any()
     both = [len(lib("course")[f"payments_{month}"].read()) for month in ("jan", "feb")]
     assert min(both) > 50 and not set(lib("course")["regions"].read()["REGION"]) - set(accounts["REGION"])
+
+
+def test_what_the_lessons_say_about_python_and_sas():
+    left, right = pd.DataFrame({"ID": [1, 1, 1], "A": list("abc")}), pd.DataFrame({"ID": [1, 1], "B": ["x", "y"]})
+    with pytest.warns(UserWarning):
+        assert (len(left.merge(right, on="ID")), len(ds.merge(left, right, by="ID"))) == (6, 3)
+    day = pd.Series(pd.to_datetime(["2026-01-31"]))
+    assert ds.intck("month", day, pd.Timestamp("2026-02-01"))[0] == 1
+    assert ds.intnx("month", pd.Series(pd.to_datetime(["2026-03-31"])), 1, "same")[0] == pd.Timestamp("2026-04-30")
+    with pytest.raises(TypeError):
+        day + 30
+    assert pd.to_datetime(pd.Series([24000]))[0].year == 1970 and ds.from_sas_date(pd.Series([24000]))[0].year == 2025
+    gone = pd.DataFrame({"Q1": [np.nan], "Q2": [np.nan]})
+    assert ds.row_sum(gone["Q1"], gone["Q2"]).isna().all() and gone.sum(axis=1)[0] == 0
+
+
+def test_every_lesson_has_a_file_of_its_own():
+    service = pytest.importorskip("statsforge_sas.course.service", reason="sessions don't run here")
+    files = [service._file(lesson) for lesson in reading.lessons().values()]
+    assert len(set(files)) == len(files) and files[4].name == "Practice 1 - convert your first program.ipynb"
+    assert not any(".." in file.name for file in files)
+    assert not any(set(file.name) & set(':?*"<>|') for file in files)
 
 
 def test_links_in_the_lessons_lead_somewhere():
@@ -165,12 +197,12 @@ def test_opening_lessons(home):
     service = pytest.importorskip("statsforge_sas.course.service", reason="sessions don't run here")
     name = next(iter(reading.lessons()))
     file = service.prepare(name)
-    assert file.relative_to(home).as_posix() == "statsforge-course/1 Novice/1.1 Your first notebook.ipynb"
+    assert file.relative_to(home).as_posix() == "statsforge-course/1 Novice/1 Your first notebook.ipynb"
     file.write_text("mine")
     assert service.prepare(name) == file and file.read_text() == "mine"
     service.prepare(name, again=True)
     assert "Your first notebook" in file.read_text(encoding="utf-8")
-    assert (file.parent / "1.1 Your first notebook (earlier copy).ipynb").read_text() == "mine"
+    assert (file.parent / "1 Your first notebook (earlier copy).ipynb").read_text() == "mine"
     with pytest.raises(KeyError):
         service.prepare("../gone")
 

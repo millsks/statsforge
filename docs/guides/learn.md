@@ -18,10 +18,11 @@ Each exercise is checked at once. If an answer isn't right, the message says wha
 | --- | --- | --- |
 | **If you work in menus** | Look at a table, summarize and chart, join two tables and save the task | 40 minutes |
 | **Novice** | Your first notebook, libraries and SAS files, rows and columns, when something goes wrong, and a practice program | 90 minutes |
+| **Intermediate** | New columns and missing values, dates and formats, sorting and joining, PROC SQL, summaries, and a practice program | 2¼ hours |
 
 The menu path needs no code. Its steps use the [data viewer](data-viewer.md) and [forms that write Python](analyze.md).
 
-The next levels are being written: Intermediate, Advanced and Pro. They'll cover DATA step work, dates, PROC SQL, summaries, macros, reports, regressions, projects and jobs. Until then, the [conversion guide](convert-sas-programs.md) shows common SAS code beside Python.
+After Intermediate, people can convert most everyday SAS programs. The next levels are being written: Advanced and Pro. They'll cover macros, reports, regressions, projects and jobs. Until then, the [conversion guide](convert-sas-programs.md) shows common SAS code beside Python.
 
 ## The made-up data
 
