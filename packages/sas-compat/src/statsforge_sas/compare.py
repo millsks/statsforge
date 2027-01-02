@@ -106,7 +106,10 @@ class Comparison:
             blocks.append(("table", list(self.differences), rows))
         for name, rows in (("Statsforge", self.only_statsforge), ("SAS", self.only_sas)):
             if len(rows):
-                blocks += [("heading", f"Rows only in {name}"), ("text", f"{len(rows):,} rows.")]
+                blocks += [
+                    ("heading", f"Rows only in {name}"),
+                    ("text", f"{len(rows):,} {'row' if len(rows) == 1 else 'rows'}."),
+                ]
                 if values:
                     blocks.append(("table", list(rows), rows.head(SHOWN).to_numpy().tolist()))
         return blocks

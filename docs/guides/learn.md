@@ -19,14 +19,15 @@ Each exercise is checked at once. If an answer isn't right, the message says wha
 | **If you work in menus** | Look at a table, summarize and chart, join two tables and save the task | 40 minutes |
 | **Novice** | Your first notebook, libraries and SAS files, rows and columns, when something goes wrong, and a practice program | 90 minutes |
 | **Intermediate** | New columns and missing values, dates and formats, sorting and joining, PROC SQL, summaries, and a practice program | 2¼ hours |
+| **Advanced** | Macros, reports, regressions, a whole program with a comparison, and a practice program | 2 hours |
 
 The menu path needs no code. Its steps use the [data viewer](data-viewer.md) and [forms that write Python](analyze.md).
 
-After Intermediate, people can convert most everyday SAS programs. The next levels are being written: Advanced and Pro. They'll cover macros, reports, regressions, projects and jobs. Until then, the [conversion guide](convert-sas-programs.md) shows common SAS code beside Python.
+After Intermediate, people can convert most everyday SAS programs. After Advanced, they can show that a converted program is right. The last level, Pro, is being written. It'll cover projects, packages, Git and scheduled jobs. Until then, the [conversion guide](convert-sas-programs.md) shows common SAS code beside Python.
 
 ## The made-up data
 
-Opening a lesson adds the library `course`, which only you see. It has accounts, payments and regions of a bank that doesn't exist. To remove it, delete the folder `statsforge-course` from your files. That deletes your notebooks and progress too.
+Opening a lesson adds the library `course`, which only you see. It has accounts, payments and loans of a bank that doesn't exist. Two tables stand in for SAS output. They were worked out separately by SAS's rules, and not by SAS. To remove it, delete the folder `statsforge-course` from your files. That deletes your notebooks and progress too.
 
 If your team already has a library called `course`, the lessons can't use that name. Ask your administrator to choose another name for the team's library.
 
