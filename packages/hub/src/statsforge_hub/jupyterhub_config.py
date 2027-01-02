@@ -229,6 +229,8 @@ c.StatsforgeAuthenticator.when_ready = start_scheduler
 c.Spawner.apply_user_options = make_apply_user_options(settings, expected_run, job_name)
 c.Spawner.post_stop_hook = session_stopped
 c.Spawner.default_url = "/lab"
+# The first session on a new computer loads every package from a cold disk, which took over a minute on a slow one.
+c.Spawner.http_timeout = 120
 
 target = hub.get("spawner", "local")
 if target == "local":
@@ -249,7 +251,6 @@ elif target == "kubernetes":
     # The proxy is in the hub's own pod. Going out through the Service and back can fail, because the network rules
     # may not recognize the pod's own traffic. Sessions are elsewhere, so they do use the Service.
     c.JupyterHub.hub_connect_url = f"{http}://127.0.0.1:{internal_port}"
-    c.TeamKubeSpawner.http_timeout = 60  # a new session's name can take a few seconds to work
     c.TeamKubeSpawner.hub_connect_url = settings.kubernetes.get("hub_url", f"{http}://statsforge:{HUB_PORT}")
     c.ConfigurableHTTPProxy.should_start = False
     c.ConfigurableHTTPProxy.api_url = settings.kubernetes.get("proxy_api_url", f"{http}://127.0.0.1:{PROXY_API_PORT}")

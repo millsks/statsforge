@@ -148,7 +148,7 @@ def start(browser, url, user, team, name="", pack=PACK):
     if response.status_code != 302:
         return response
     base = f"{url}/user/{user}/" + (f"{name}/" if name else "")
-    for _ in range(120):
+    for _ in range(240):  # as long as the hub waits
         response = browser.get(base + "api/status", timeout=30)
         if response.ok and "application/json" in response.headers.get("Content-Type", ""):
             return base
