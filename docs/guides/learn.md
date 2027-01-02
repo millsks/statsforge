@@ -20,10 +20,13 @@ Each exercise is checked at once. If an answer isn't right, the message says wha
 | **Novice** | Your first notebook, libraries and SAS files, rows and columns, when something goes wrong, and a practice program | 90 minutes |
 | **Intermediate** | New columns and missing values, dates and formats, sorting and joining, PROC SQL, summaries, and a practice program | 2¼ hours |
 | **Advanced** | Macros, reports, regressions, a whole program with a comparison, and a practice program | 2 hours |
+| **Pro** | Projects, packages and Git, scheduled jobs, and a practice program | 95 minutes |
 
 The menu path needs no code. Its steps use the [data viewer](data-viewer.md) and [forms that write Python](analyze.md).
 
-After Intermediate, people can convert most everyday SAS programs. After Advanced, they can show that a converted program is right. The last level, Pro, is being written. It'll cover projects, packages, Git and scheduled jobs. Until then, the [conversion guide](convert-sas-programs.md) shows common SAS code beside Python.
+After Intermediate, people can convert most everyday SAS programs. After Advanced, they can show that a converted program is right. Pro is for people whose code others use, or whose programs run by themselves. For one SAS feature at a time, look in the [conversion guide](convert-sas-programs.md).
+
+Making a real job is optional in the Pro level. It takes a [job account](jobs.md#set-up-a-teams-job-account) for the team, and someone who is a member and not a reader. The lesson ends by deleting the job again. Its Git exercises stay on the person's own folder and need no Git server.
 
 ## The made-up data
 
@@ -38,5 +41,7 @@ What you finish is saved only in your own files, in `statsforge-course/progress.
 ## Change or add a lesson
 
 Each lesson is a Markdown file in `packages/sas-compat/src/statsforge_sas/course/lessons`. The note at the top of `reading.py` says how to write exercises, hints, solutions and usual mistakes. The menu path is in `menus.toml`.
+
+Python that can't run everywhere, such as making a job, goes in a `py` block. It's shown as text, and needs a test of its own.
 
 A test runs every cell, solves every exercise, and checks that each usual mistake gets its own message. Say nothing in a lesson that a test or the guides don't back up. If SAS users try a lesson and get stuck, please [tell us where](https://github.com/millsks/statsforge/issues/72).

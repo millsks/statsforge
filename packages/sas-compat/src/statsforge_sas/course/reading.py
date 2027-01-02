@@ -9,7 +9,7 @@ Python blocks become cells. What follows ``python`` says more about one:
     ```python wrong 2.1: Why  a usual mistake, and what to say about it
     ```hint 2.1               help before the answer
 
-Everything else, SAS code included, is text.
+Everything else is text, SAS code included. So is ``py``, for Python that can't run everywhere, such as making a job.
 """
 
 import json

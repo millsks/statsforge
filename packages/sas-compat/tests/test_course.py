@@ -3,6 +3,9 @@
 import io
 import json
 import re
+import runpy
+import subprocess
+import sys
 from contextlib import redirect_stdout
 
 import numpy as np
@@ -22,6 +25,8 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
     monkeypatch.delenv("STATSFORGE_LIBRARIES", raising=False)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", [*sys.path])  # a lesson adds a folder
+    monkeypatch.delitem(sys.modules, "bands", raising=False)
     assert libraries() == []
     data.make(progress.folder() / "data")
     return tmp_path
@@ -39,6 +44,17 @@ def needs(one):
         pytest.importorskip("duckdb")
 
 
+def as_python(code, names):
+    """What Jupyter does with lines for the terminal and with %run. A command that fails fails the test."""
+
+    def terminal(command):
+        print(subprocess.run(command, shell=True, check=True, capture_output=True, text=True).stdout)  # noqa: S602
+
+    names |= {"_terminal": terminal, "_run": runpy.run_path}
+    code = re.sub(r"^!(.+)$", lambda found: f"_terminal({found[1]!r})", code, flags=re.M)
+    return re.sub(r"^%run (.+)$", lambda found: f"_run({found[1]!r})", code, flags=re.M)
+
+
 @pytest.mark.parametrize("name", reading.lessons())
 def test_a_lesson_runs_from_top_to_bottom(name):
     needs(reading.lessons()[name])
@@ -50,11 +66,12 @@ def test_a_lesson_runs_from_top_to_bottom(name):
         for cell in made["cells"]:
             if cell["cell_type"] != "code":
                 continue
+            code = as_python(cell["source"], names)
             if "raises-exception" in cell["metadata"].get("tags", ()):
-                with pytest.raises((KeyError, TypeError)):
-                    exec(cell["source"], names)  # noqa: S102
+                with pytest.raises((KeyError, TypeError, ValueError)):
+                    exec(code, names)  # noqa: S102
             else:
-                exec(cell["source"], names)  # noqa: S102
+                exec(code, names)  # noqa: S102
     assert shown.getvalue().count("in place of the three dots") == len(reading.lessons()[name].exercises)
 
 
@@ -128,6 +145,44 @@ def test_what_the_lessons_say_about_loans():
     assert (first < expected).sum() == 3 and (first <= expected).all()
 
 
+def test_what_the_lessons_say_about_git(tmp_path):
+    """The lesson shows the older file again, and the newer version is still in the history."""
+    test_a_lesson_runs_from_top_to_bottom("4-1-projects-packages-and-git")
+    folder = tmp_path / "practice-bands"
+    assert "scores < 700" in (folder / "bands.py").read_text()
+
+    def git(*given):
+        return subprocess.run(["git", "-C", str(folder), *given], check=True, capture_output=True, text=True).stdout
+
+    assert "scores < 680" in git("show", "HEAD:bands.py") and len(git("log", "--oneline").splitlines()) == 2
+
+
+def test_the_program_of_the_job_lesson(tmp_path, monkeypatch):
+    test_a_lesson_runs_from_top_to_bottom("4-2-scheduled-jobs")
+    made = (tmp_path / "deposits_feb.txt").read_text()
+    payments = lib("course")["payments_feb"].read()
+    assert float(made) == pytest.approx(payments.loc[payments["TYPE"] == "D", "AMOUNT"].sum(), abs=0.01)
+    # Without a month, it goes by the time it was due, which has a time zone in a job.
+    (tmp_path / "deposits_feb.txt").unlink()
+    monkeypatch.setenv("STATSFORGE_JOB_DUE", "2026-03-01T11:00:00+00:00")
+    monkeypatch.setenv("STATSFORGE_JOB_TIME_ZONE", "America/Chicago")
+    runpy.run_path("deposits.py")
+    assert (tmp_path / "deposits_feb.txt").read_text() == made
+
+
+def test_the_practice_works_in_a_job_and_can_stop():
+    names: dict = {}
+    code = EXERCISES["P4.1"].solution
+    added = (
+        "    if table.empty:\n        raise ValueError(f'There are no deposits for {before:%B %Y}.')\n    return table"
+    )
+    exec(code.replace("    return table", added), names)  # noqa: S102
+    due = pd.Timestamp("2026-03-01 05:00", tz="America/Chicago").to_pydatetime()
+    assert checking.difference(names["targets"](due), names["answer"]) == ""
+    with pytest.raises(ValueError, match="no deposits for May 2026"):
+        names["targets"](pd.Timestamp("2026-06-01 05:00"))
+
+
 def test_reports_are_compared_by_what_they_show():
     def made(*parts, title="One"):
         report = Report(title)
@@ -178,6 +233,7 @@ TABLE = pd.DataFrame({"A": [1.0, 2.0, None], "B": ["x", "y", "z"]})
         (TABLE["A"], TABLE, "should be a table, and yours is a list of values"),
         (TABLE["A"].mean, 1.5, "yours is a function. Add () to call it"),
         ("1.5", 1.5, "should be a number, and yours is text"),
+        (None, 1.5, "yours is nothing. A function needs return"),
         (np.float64(1.5), 1.5, ""),
         (1.6, 1.5, "1.6, which isn't it"),
         (["b", "a"], ["a", "b"], ""),
