@@ -4,6 +4,8 @@ Statsforge doesn't run SAS programs, so each one has to be rewritten. This guide
 
 The Python here is run by a test, and prints what you see, without the row numbers. **It hasn't been checked against SAS yet**, so [compare your own results](compare-with-sas.md) before you rely on them. If you have SAS, [you can help check it](../../packages/sas-compat/sas-checks/README.md).
 
+New to Python? Start with the [hands-on course](learn.md), which runs inside JupyterLab.
+
 ## Work in this order
 
 1. **[Scan your programs](scan-sas-programs.md)** to see what they use and how hard each looks.

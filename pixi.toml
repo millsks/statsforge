@@ -172,7 +172,7 @@ playwright-python = "*"
 verapdf = "1.*"
 
 [feature.browser.tasks]
-check-viewer = { cmd = "pytest -v tests/test_data_viewer.py", description = "Check the data viewer, in a browser" }
+check-viewer = { cmd = "pytest -v tests/test_data_viewer.py tests/test_learn.py", description = "Check the data viewer and the course, in a browser" }
 check-logo = { cmd = "pytest -v tests/test_logo.py", description = "Check that people see the Statsforge logo, in a browser" }
 check-pdf = { cmd = "pytest -v tests/test_pdf_accessible.py", description = "Check that PDF reports are accessible, with veraPDF" }
 check-warning = { cmd = "pytest -v tests/test_idle_warning.py", description = "Check the warning before an idle session stops, in a browser" }

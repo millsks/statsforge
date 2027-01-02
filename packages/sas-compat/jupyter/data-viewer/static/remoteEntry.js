@@ -796,6 +796,7 @@
     app.shell.add(panel, 'left', { rank: 150 });
     refresh();
     readKept();
+    window.addEventListener('statsforge-libraries', refresh); // the course adds one
   };
 
   const extension = {

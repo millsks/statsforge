@@ -49,4 +49,5 @@ packages = ["src/statsforge_sas", "src/statsforge_session"]
 "jupyter/statsforge.json" = "etc/jupyter/jupyter_server_config.d/statsforge.json"
 "jupyter/labextension" = "share/jupyter/labextensions/statsforge"
 "jupyter/data-viewer" = "share/jupyter/labextensions/statsforge-data"
+"jupyter/learn" = "share/jupyter/labextensions/statsforge-learn"
 "jupyter/logo" = "share/jupyter/labextensions/statsforge-logo"
