@@ -6,6 +6,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from ..report import Report
+from ..report_chart import Chart
 from .progress import finished
 from .reading import exercises
 
@@ -32,7 +34,7 @@ def solution(number: str):
 def check(number: str, answer):
     """Print whether an answer is right. If it isn't, say what is different."""
     exercise = _find(number)
-    if answer is ...:
+    if answer is ... or (isinstance(answer, Report) and not answer.parts):
         print("Put your answer in place of the three dots, then run this cell again.")
         return
     right = work_out(exercise.solution)
@@ -55,6 +57,8 @@ def work_out(code: str):
 
 
 def _kind(value) -> str:
+    if isinstance(value, Report):
+        return "a report"
     if isinstance(value, pd.DataFrame):
         return "a table"
     if isinstance(value, pd.Series | pd.Index | np.ndarray | list | tuple):
@@ -74,6 +78,8 @@ def difference(answer, right, ordered: bool = False) -> str:
         return f"The answer should be {_kind(right)}, and yours is {_kind(answer)}."
     if isinstance(right, pd.DataFrame):
         return _tables(answer, right, ordered)
+    if isinstance(right, Report):
+        return _reports(answer, right)
     if _kind(right) == "a list of values":
         mine, theirs = list(answer), list(right)
         if len(mine) != len(theirs):
@@ -84,6 +90,31 @@ def difference(answer, right, ordered: bool = False) -> str:
             extra = _extra(mine, theirs)
         return f"One of your values doesn't belong: {_shown(extra[0])}." if extra else ""
     return "" if _same(answer, right) else f"Your answer is {_shown(answer)}, which isn't it."
+
+
+def _reports(answer: Report, right: Report) -> str:
+    """Compares what is in the tables and charts. Titles, labels and formats are up to people."""
+    mine, theirs = [part for _, part in answer.parts], [part for _, part in right.parts]
+    if len(mine) != len(theirs):
+        return f"Your report has {_count(len(mine), 'part')}, and there should be {len(theirs)}."
+    for one, other in zip(mine, theirs, strict=True):
+        charts = isinstance(one, Chart), isinstance(other, Chart)
+        if charts[0] != charts[1]:
+            return f"This should be {'a chart' if charts[1] else 'a table'}."
+        if charts[0]:
+            if one.kind != other.kind:
+                return f"Your chart is of the kind {one.kind}, and it should be {other.kind}."
+            one, other = one.table(), other.table()
+        columns = [[column.values for column in table.columns] for table in (one, other)]
+        if [len(columns[0]), len(columns[0][0])] != [len(columns[1]), len(columns[1][0])]:
+            shape = " and ".join([_count(len(columns[1][0]), "line"), _count(len(columns[1]), "column")])
+            found = f"{len(columns[0][0])} and {len(columns[0])}"
+            return f"Your table should have {shape}, with any total, and it has {found}."
+        for ours, expected in zip(*columns, strict=True):
+            for value, wanted in zip(ours, expected, strict=True):
+                if not _same(value, wanted):
+                    return f"Your report shows {_shown(value)}, where {_shown(wanted)} belongs."
+    return ""
 
 
 def _count(number: int, word: str) -> str:

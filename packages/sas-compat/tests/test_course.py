@@ -11,6 +11,7 @@ import pytest
 from statsforge_sas import datastep as ds
 from statsforge_sas import lib, libraries
 from statsforge_sas.course import check, checking, data, hint, progress, reading, solution
+from statsforge_sas.report import Report
 
 EXERCISES = reading.exercises()
 
@@ -115,6 +116,34 @@ def test_what_the_lessons_say_about_python_and_sas():
     assert pd.to_datetime(pd.Series([24000]))[0].year == 1970 and ds.from_sas_date(pd.Series([24000]))[0].year == 2025
     gone = pd.DataFrame({"Q1": [np.nan], "Q2": [np.nan]})
     assert ds.row_sum(gone["Q1"], gone["Q2"]).isna().all() and gone.sum(axis=1)[0] == 0
+
+
+def test_what_the_lessons_say_about_loans():
+    loans = lib("course")["loans"].read().replace("", np.nan)
+    groups = loans.groupby("SEGMENT")
+    assert groups["LOAN"].mean().idxmin() == "BUSINESS" and groups["LATE"].mean().idxmax() == "BUSINESS"
+    assert loans[["SCORE", "REGION"]].isna().any().all()
+    first = loans[loans["SCORE"] < 600].groupby("REGION").size()
+    expected = lib("course")["sas_risk"].read().set_index("REGION")["LOANS"]
+    assert (first < expected).sum() == 3 and (first <= expected).all()
+
+
+def test_reports_are_compared_by_what_they_show():
+    def made(*parts, title="One"):
+        report = Report(title)
+        for name, given in parts:
+            getattr(report, name)(TABLE.dropna(), **given)
+        return report
+
+    table, other = ("summary", {"rows": "B", "values": {"A": "sum"}}), ("summary", {"rows": "B", "values": {"A": "n"}})
+    chart, line = [("chart", {"kind": kind, "x": "B", "y": "A"}) for kind in ("column", "line")]
+    assert checking.difference(made(table, chart), made(table, chart, title="Two")) == ""
+    assert "1 part, and there should be 2" in checking.difference(made(table), made(table, chart))
+    assert "should be a chart" in checking.difference(made(table), made(chart))
+    assert "of the kind line, and it should be column" in checking.difference(made(line), made(chart))
+    assert "shows 1, where" in checking.difference(made(other), made(table))
+    assert "should be a report" in checking.difference(TABLE, made(table))
+    assert "three dots" in said(check, "11.1", Report("Empty"))
 
 
 def test_every_lesson_has_a_file_of_its_own():
