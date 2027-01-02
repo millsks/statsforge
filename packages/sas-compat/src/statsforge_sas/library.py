@@ -27,6 +27,8 @@ class Dataset:
 
     def _remember(self, rows: int | None = None):
         """The gateway doesn't see SAS files, so the session says that it read this one."""
+        if self.path.parent == _practice():  # someone who learns isn't being watched
+            return
         about = self.path.stat()
         records.report_read(f"{self.library}.{self.name}", f"file-dates:{about.st_size}:{about.st_mtime_ns}", rows)
 
@@ -242,16 +244,30 @@ class Library:
         return f"Library({self.name!r}: {', '.join(self) or 'empty'})"
 
 
+def _practice() -> Path:
+    from .course.progress import folder  # it needs nothing else from there
+
+    return folder() / "data"
+
+
+def configured() -> dict[str, dict]:
+    """The team's libraries, and the made-up data of the course if someone has started it."""
+    found = json.loads(os.environ.get("STATSFORGE_LIBRARIES", "{}"))
+    if "course" not in found and _practice().is_dir():
+        found["course"] = {"kind": "sas", "path": str(_practice())}
+    return found
+
+
 def libraries() -> list[str]:
     """Names of the libraries this session's team can use."""
-    return sorted(json.loads(os.environ.get("STATSFORGE_LIBRARIES", "{}")))
+    return sorted(configured())
 
 
 def lib(name: str):
-    configured = json.loads(os.environ.get("STATSFORGE_LIBRARIES", "{}"))
-    if name not in configured:
-        raise KeyError(f"No library {name!r} for this team. Found: {', '.join(sorted(configured)) or 'none'}")
-    settings = configured[name]
+    found = configured()
+    if name not in found:
+        raise KeyError(f"No library {name!r} for this team. Found: {', '.join(sorted(found)) or 'none'}")
+    settings = found[name]
     if settings["kind"] in ("postgres", "s3"):
         from .database import DatabaseLibrary, ObjectLibrary
 

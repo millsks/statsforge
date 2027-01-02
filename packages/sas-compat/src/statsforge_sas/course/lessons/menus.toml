@@ -1,0 +1,84 @@
+# The short path for people who use menus. Each lesson is a list of steps to follow in JupyterLab, with questions.
+# `answer` is what the course accepts, and `code` is how it was worked out, which a test runs.
+
+[[lesson]]
+name = "look"
+title = "Look at a table"
+minutes = 10
+intro = "You'll open a table, find out what its columns mean, and keep only some of its rows. You need no code."
+steps = [
+  "Click the table icon on the left, called **Data libraries**. It lists the data you can use.",
+  "Click **course**, then **accounts**. The table opens on the right.",
+  "Look at the headings. Under each name is its description, which comes from the SAS file. Rest the pointer on a heading to see more.",
+  "A dot is a missing number or date, as in SAS. An empty cell is missing text.",
+  "Above the table, choose the column **REGION** and the condition **is**. Type **EAST** and click **Add filter**. Upper and lower case matter.",
+  "The line above the table says how many rows match.",
+]
+
+[[lesson.question]]
+number = "M1.1"
+text = "How many accounts are in EAST?"
+answer = 15
+code = "answer = (accounts['REGION'] == 'EAST').sum()"
+
+[[lesson.question]]
+number = "M1.2"
+text = "Remove that filter by clicking it. How many accounts have no credit score? Use the condition “is missing”."
+answer = 7
+code = "answer = accounts['SCORE'].isna().sum()"
+
+[[lesson]]
+name = "summarize"
+title = "Summarize and chart"
+minutes = 15
+intro = "You'll get averages and totals from a form, and draw a chart. The form also shows the Python that it wrote."
+steps = [
+  "Open **accounts** in the library **course** again. Remove any filters.",
+  "Click **Analyze** at the top right. The form on the left has the tasks, with their SAS names.",
+  "For **Summary statistics**, tick **BALANCE** under “Columns to summarize” and **SEGMENT** under “For each group of”. Click **Run**.",
+  "The result appears on the right. Below it is the Python that made it. You don't need to read it, but you can copy it or open it in a notebook.",
+  "Change the task to **Chart**. For the groups choose **REGION**, and for the numbers **BALANCE**. Click **Run**.",
+]
+
+[[lesson.question]]
+number = "M2.1"
+text = "What is the average balance of the STUDENT accounts, to the nearest dollar?"
+answer = 802
+within = 1
+code = "answer = accounts[accounts['SEGMENT'] == 'STUDENT']['BALANCE'].mean()"
+
+[[lesson.question]]
+number = "M2.2"
+text = "In the chart, which region has the largest total balance?"
+answer = "NORTH"
+code = "answer = accounts.groupby('REGION')['BALANCE'].sum().idxmax()"
+
+[[lesson]]
+name = "join"
+title = "Join two tables, and save the task"
+minutes = 15
+intro = "Payments say which account they belong to, but not its region. You'll bring the region in from another table, and keep the task for next month."
+steps = [
+  "Open **payments_jan** in the library **course**, and click **Analyze**.",
+  "Choose the task **Totals by group**.",
+  "Click **Add columns from another table**. Keep the library **course**, and choose the table **accounts**.",
+  "**ACCT_ID** is in both tables, so the form has matched them already.",
+  "Under “Group by”, tick **REGION**. For “Column to add up”, choose **AMOUNT**. Click **Run**.",
+  "Look at the line above the result. It says how many payments found their account. The group “Missing” holds the others, and accounts without a region.",
+  "Click **Save this task**, call it **Payments by region** and save it.",
+  "Now open **payments_feb** and click **Analyze**. Choose your task under **Saved tasks**. It runs on February's payments.",
+]
+
+[[lesson.question]]
+number = "M3.1"
+text = "What did WEST add up to in January, to the nearest dollar?"
+answer = 11772
+within = 1
+code = "answer = jan[jan['REGION'] == 'WEST']['AMOUNT'].sum()"
+
+[[lesson.question]]
+number = "M3.2"
+text = "And in February?"
+answer = 12136
+within = 1
+code = "answer = feb[feb['REGION'] == 'WEST']['AMOUNT'].sum()"

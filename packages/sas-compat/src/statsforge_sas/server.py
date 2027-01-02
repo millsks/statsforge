@@ -44,6 +44,9 @@ def _load_jupyter_server_extension(server):
     from .viewer_server import add_viewer
 
     add_viewer(server)
+    from .course.service import add_course
+
+    add_course(server)
     if logo.in_session():
         logo.use_logo(server)
     try:

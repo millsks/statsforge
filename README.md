@@ -106,6 +106,7 @@ Start with [Meet Statsforge](docs/infographics/README.md#meet-statsforge), a vis
 
 **Use it**
 
+- [Learn Statsforge](docs/guides/learn.md): a hands-on course for SAS users, inside JupyterLab
 - [Read SAS files](docs/guides/read-sas-files.md), and [use SAS formats](docs/guides/formats.md)
 - [Convert SAS programs](docs/guides/convert-sas-programs.md), [DATA steps](docs/guides/data-step.md) and [procedures](docs/guides/procedures.md)
 - [Compare results with SAS](docs/guides/compare-with-sas.md)

@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 import sys
 import time
 from contextlib import suppress
@@ -15,6 +14,7 @@ from . import saved_tasks
 from .catalog import WRITTEN, find, write
 from .database import DataError
 from .jobs import JobError
+from .library import configured
 from .tasks import forms
 
 KINDS = {"sas": "SAS files", "postgres": "Database", "s3": "Object storage"}
@@ -26,8 +26,8 @@ AT_ONCE = 3  # each takes memory from the same session
 
 
 def libraries() -> list[dict]:
-    configured = json.loads(os.environ.get("STATSFORGE_LIBRARIES", "{}"))
-    return [{"name": name, "kind": KINDS.get(configured[name]["kind"], "")} for name in sorted(configured)]
+    found = configured()
+    return [{"name": name, "kind": KINDS.get(found[name]["kind"], "")} for name in sorted(found)]
 
 
 class LibrariesHandler(APIHandler):

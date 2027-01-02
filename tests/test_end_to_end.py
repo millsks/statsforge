@@ -889,6 +889,22 @@ def test_the_data_viewer_follows_the_same_rules(site):
         assert "Amount in dollars" in made.json()["html"], made.text
         said = in_session(folder, "hal", FRAUD, made.json()["code"] + "print(report.parts[0][1].columns[1].values)")
         assert "[" in said and "Error" not in said, said
+        # The course needs no setup. Its notebook is in the folder that JupyterLab shows, and its data is there.
+        token = next(one.value for one in browser.cookies if one.name == "_xsrf" and "/user/hal/" in one.path)
+        opened = browser.post(
+            base + "statsforge/course",
+            json={"lesson": "1-1-your-first-notebook"},
+            headers={"X-XSRFToken": token},
+            timeout=60,
+        ).json()
+        assert "path" in opened, opened
+        kept = browser.get(base + "api/contents/" + opened["path"] + "?content=0", timeout=30)
+        assert opened["path"].startswith("home/statsforge-course/") and kept.status_code == 200, (opened, kept.text)
+        said = in_session(
+            folder, "hal", FRAUD, "from statsforge_sas import lib; print(len(lib('course')['accounts'].read()))"
+        )
+        assert "60" in said, said
+
         # Tables are joined with the same access.
         joins = [{"library": "warehouse", "table": "customers", "on": [["region", "region"]], "keep": "inner"}]
         about = {"library": "warehouse", "table": "alerts", "task": "freq", "choices": {"down": "account"}, "where": []}

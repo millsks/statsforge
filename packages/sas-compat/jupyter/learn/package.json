@@ -1,0 +1,10 @@
+{
+  "name": "statsforge-learn",
+  "version": "0.1.0",
+  "description": "A hands-on course for people who know SAS and are new to Python",
+  "license": "Apache-2.0",
+  "jupyterlab": {
+    "extension": true,
+    "_build": { "load": "static/remoteEntry.js", "extension": "./extension" }
+  }
+}
