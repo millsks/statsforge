@@ -223,3 +223,23 @@ def test_waiting_for_a_table(monkeypatch):
     monkeypatch.setattr("statsforge_sas.library.lib", lambda name: {"alerts": Table()})
     jobs.wait_for_table("warehouse", "alerts", [("day", "=", "x")], every=0.01)
     assert answers == []
+
+
+def test_packages_are_fetched_again_if_a_download_breaks_off(tmp_path, monkeypatch):
+    fake, calls = tmp_path / "bin" / "pixi", tmp_path / "calls"
+    fake.parent.mkdir()
+    # It fails the first time it installs. What it runs later is only named.
+    fake.write_text(
+        f'#!/bin/sh\necho "$1" >> "{calls}"\n[ "$1" = install ] || exit 0\n'
+        f'[ "$(wc -l < "{calls}")" -ge 2 ] || {{ echo "error decoding response body"; exit 1; }}\n'
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:/usr/bin:/bin")
+    (tmp_path / "job" / "app").mkdir(parents=True)
+    told = []
+    job = {"job": "a", "file": "a.py", "code": "", "parameters": {}, "due": "", "time_zone": "", "seconds": 60}
+    job_runner.run(
+        lambda method, body=None: job | {"project": "app"} if method == "GET" else told.append(body), tmp_path
+    )
+    assert calls.read_text().split() == ["install", "install", "run"]
+    assert told[-1]["state"] == "succeeded" and "A download broke off." in told[-1]["log"]

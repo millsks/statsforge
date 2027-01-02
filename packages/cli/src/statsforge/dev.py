@@ -182,7 +182,8 @@ def setup(root: Path, all_packs: bool = False):
     for environment in ["postgres17", *environments]:
         say(f"Installing {environment}")
         command = ["pixi", "install", "--locked", "--manifest-path", str(root / "pixi.toml"), "-e", environment]
-        if subprocess.run(command).returncode:
+        # A download can break off. What did arrive is kept, so trying again is quick.
+        if all(subprocess.run(command).returncode for _ in range(3)):
             raise ProjectError(f"The {environment} environment didn't install. The message above says why.")
     if not project.own_database:
         say("Preparing PostgreSQL")

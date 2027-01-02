@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import sys
 import tomllib
 
 import pytest
@@ -133,3 +134,22 @@ def test_projects_get_everything_that_this_package_needs_from_conda():
     about = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
     supplied = {projects.OTHER_NAMES.get(name, name) for name in projects.BASICS}
     assert set(about["project"]["dependencies"]) - {"numpy"} <= supplied  # pandas brings NumPy
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for Pixi is a shell script")
+@pytest.mark.parametrize(
+    ("words", "calls"),
+    [("error decoding response body", 3), ("end of file before message length reached", 3), ("no such package", 1)],
+)
+def test_a_download_that_breaks_off_is_tried_again(words, calls, tmp_path, monkeypatch):
+    fake, log = tmp_path / "bin" / "pixi", tmp_path / "calls"
+    fake.parent.mkdir()
+    fake.write_text(f'#!/bin/sh\necho call >> "{log}"\necho "{words}"\n[ "$(wc -l < "{log}")" -ge 3 ]\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:/usr/bin:/bin")
+    if calls == 3:
+        projects._pixi(tmp_path, "install")  # the third time works
+    else:
+        with pytest.raises(projects.ProjectError, match=words):
+            projects._pixi(tmp_path, "install")
+    assert len(log.read_text().splitlines()) == calls
